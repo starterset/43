@@ -1,46 +1,50 @@
 # AGENTS.md
 
-## Project Overview
+## Scope and workflow
 
-- Target Java 25 LTS and Spring Boot 4.2.0.
-- Use the Gradle wrapper. Its version is declared in `gradle/wrapper/gradle-wrapper.properties`.
-- The current build applies the Java plugin and configures JUnit Jupiter 6. The source directories are empty.
-- Application setup still needs a Java 25 toolchain, the Spring Boot plugin and appropriate starters, and an
-  application entry point in `src/main/java`. Keep application configuration in `src/main/resources`.
-  Use `bash ./gradlew bootRun` once the plugin and application entry point are in place.
+- Use [docs/PRD.md](docs/PRD.md) for product requirements and [docs/PLAN.md](docs/PLAN.md) for slice order,
+  dependencies, and acceptance criteria.
+- Work on one plan slice at a time. Open only files relevant to the task. List the files you plan to change
+  before editing, and keep diffs focused on the slice.
+- Keep final summaries under 10 lines. Commit only when asked.
+- Leave `build/`, `target/`, `.idea/`, `.github/workflows/`, `application-prod.*`, and secrets untouched.
 
-## Build & Verification Commands
+## Build, test, and run
 
-Set `JAVA_HOME` to a JDK 25 installation before running the wrapper. Use `bash ./gradlew` on Linux, macOS,
-or WSL because the wrapper is tracked without execute permission. Use `gradlew.bat` on Windows.
+Set `JAVA_HOME` to a JDK 25 installation. Run commands from the repo root using the pinned Gradle wrapper.
+On Windows, replace `bash ./gradlew` with `gradlew.bat`.
 
-After modifying Java source files, run all three tasks with `bash ./gradlew testClasses test check`.
+| Purpose | Command |
+| --- | --- |
+| Build | `bash ./gradlew build` |
+| Run all tests | `bash ./gradlew test` |
+| Run one test class | `bash ./gradlew test --tests "am.mghon._43.ApplicationTests"` |
+| Run one test method | `bash ./gradlew test --tests "am.mghon._43.ApplicationTests.contextLoads"` |
+| Verify after Java changes | `bash ./gradlew testClasses test check` |
+| Run the application | `bash ./gradlew bootRun` |
 
-- `testClasses` compiles production and test sources.
-- `test` runs the tests on JUnit Platform.
-- `check` runs the build's verification tasks.
+## Stack and package conventions
 
-## Java 25 & Modern Coding Conventions
-Write idiomatic Java 25 code and avoid legacy boilerplate:
-- **Data & Immutability:** Use `record`s for DTOs, value objects, and immutable data carriers.
-- **Control Flow:** Use pattern matching for `instanceof` and `switch` expressions, including record patterns.
-- **Concurrency:** Prefer virtual threads for I/O-bound tasks when appropriate.
-- **Preview features:** Use preview features only when the build explicitly enables them for compilation and execution.
-- **Collections & Strings:** Use `SequencedCollection` methods (`getFirst()`, `getLast()`), `List.of()`, `Map.of()`, and text blocks (`"""`).
-- **Simple I/O:** Use `java.lang.IO` (`IO.println(...)`) for console/CLI utilities instead of `System.out.println` where appropriate.
-- **Null Safety:** Avoid returning `null` from public methods; use `Optional<T>` for absent return values.
+- Use [build.gradle](build.gradle) as the source of truth for the toolchain, plugins, and dependencies.
+  Verify APIs against the configured versions and official docs before using them.
+  [Spring Boot 4.2 reference](https://docs.spring.io/spring-boot/4.2/index.html) ·
+  [Java SE 25 API](https://docs.oracle.com/en/java/javase/25/docs/api/).
+- Ask before adding any dependency, including test dependencies.
+- Keep `Application` in `am.mghon._43`. Group code by feature under that root, for example
+  `am.mghon._43.inquiry` and `am.mghon._43.catalog`. Keep each feature's controller, service, and repository
+  together. Mirror the feature packages in `src/test/java`.
+- Use lowercase feature package names and feature-specific class names such as `InquiryController`,
+  `InquiryService`, `InquiryRepository`, and `InquiryForm`.
 
-## IntelliJ IDEA & Formatting Rules
-- **Indentation:** 4 spaces, UTF-8 encoding, 120-character max line length.
-- **Imports:** Do not use wildcard (`*`) imports.
-- **Dependencies:** Do not add new dependencies to `build.gradle` without explicit approval.
-- **Generated Files:** Never edit files inside `target/`, `build/`, or `.idea/`.
+## Code and tests
 
-## Testing Standards
-- Use JUnit Jupiter 6. Use JUnit assertions with the current build and prefer AssertJ once it is available.
-- Name test methods descriptively using `shouldDoSomethingWhenCondition` or `@DisplayName`.
-- When fixing a bug, write a failing regression test first, then apply the fix.
-
-## Boundaries & Git Hygiene
-- Do not modify CI/CD workflows (`.github/workflows/`), `application-prod.*`, or environment secrets.
-- Keep diffs focused strictly on the requested task; do not reformat unrelated files.
+- Use constructor injection and records for DTOs, including form objects. Apply Jakarta Bean Validation
+  constraints to every form and trigger validation on submission.
+- Keep controllers focused on HTTP handling. Put business rules in services.
+- Create a new versioned Flyway migration for every schema change. Never edit an applied migration.
+- Resolve all user-facing UI text, including validation errors, through message bundles in
+  `src/main/resources`.
+- Write JUnit Jupiter tests with each slice. Use PostgreSQL Testcontainers for database tests, including
+  migration coverage for persistence changes. For a bug fix, write a failing regression test first.
+- Use descriptive test names such as `shouldRejectSubmissionWhenConsentIsMissing` or use `@DisplayName`.
+- Report test output concisely. Include only failures and the details needed to act on them.

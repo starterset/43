@@ -1,7 +1,7 @@
 # Read Me First
 The following was discovered as part of building this project:
 
-* The original package name 'am.mghon.43' is invalid and this project uses 'am.mghon._3' instead.
+* The original package name 'am.mghon.43' is invalid and this project uses 'am.mghon._43' instead.
 
 # Getting Started
 
