@@ -1,0 +1,58 @@
+package am.mghon._43.staff;
+
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.nio.CharBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.Set;
+
+@Service
+class StaffAccountService {
+    private final StaffAccountRepository repository;
+    private final PasswordEncoder encoder;
+
+    StaffAccountService(StaffAccountRepository repository, PasswordEncoder encoder) {
+        this.repository = repository;
+        this.encoder = encoder;
+    }
+
+    private static void requireRoles(Set<StaffRole> roles) {
+        if (roles.isEmpty()) {
+            throw new IllegalArgumentException("At least one staff role is required");
+        }
+    }
+
+    @Transactional
+    public void provision(String login, char[] password, Set<StaffRole> roles) {
+        requireRoles(roles);
+        long id = repository.insert(login, encode(password));
+        repository.replaceRoles(id, roles);
+    }
+
+    @Transactional
+    public void assignRoles(String login, Set<StaffRole> roles) {
+        requireRoles(roles);
+        repository.replaceRoles(repository.lockAccount(login), roles);
+    }
+
+    @Transactional
+    public void resetPassword(String login, char[] password) {
+        String hash = encode(password);
+        repository.updatePassword(repository.lockAccount(login), hash);
+    }
+
+    @Transactional
+    public void disable(String login) {
+        repository.disable(repository.lockAccount(login));
+    }
+
+    private String encode(char[] password) {
+        CharBuffer chars = CharBuffer.wrap(password);
+        if (chars.isEmpty() || StandardCharsets.UTF_8.encode(chars.duplicate()).remaining() > 72) {
+            throw new IllegalArgumentException("Password must contain 1 to 72 UTF-8 bytes");
+        }
+        return encoder.encode(chars);
+    }
+}

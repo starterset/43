@@ -1,0 +1,20 @@
+<!doctype html>
+<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<head th:fragment="head(title)">
+    <meta charset="utf-8">
+    <meta content="width=device-width, initial-scale=1" name="viewport">
+    <title th:text="${title}"></title>
+    <link rel="stylesheet" th:href="@{/assets/tailwind.css}">
+    <script defer th:src="@{/assets/htmx.min.js}"></script>
+</head>
+<body>
+<nav class="flex flex-wrap gap-4 text-sm" th:aria-label="#{language.label}" th:fragment="languages(path)">
+    <a class="underline" lang="hy" th:aria-current="${#locale.language == 'hy' ? 'true' : null}"
+       th:href="@{${path}(lang='hy')}" th:text="#{language.hy}"></a>
+    <a class="underline" lang="en" th:aria-current="${#locale.language == 'en' ? 'true' : null}"
+       th:href="@{${path}(lang='en')}" th:text="#{language.en}"></a>
+    <a class="underline" lang="ru" th:aria-current="${#locale.language == 'ru' ? 'true' : null}"
+       th:href="@{${path}(lang='ru')}" th:text="#{language.ru}"></a>
+</nav>
+</body>
+</html>
