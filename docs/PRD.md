@@ -36,6 +36,8 @@ An inquiry from results preserves the profile, ranked tours, match reasons, disp
 
 ### Staff workspace
 
+A designated agency operator uses a restricted command to create or disable staff accounts, assign roles, and reset passwords. Staff sign in to a shared landing page. An account with both roles can use all editor and agent functions.
+
 Editors manage tours, translations, tags, questions, scoring weights, prices, itinerary options, and public content. Agents can claim an inquiry, review its snapshot, mark it contacted, and close it as booked or declined. The assigned agent verifies availability and supplier rates, prepares the final itinerary and quote manually, and follows up through the chosen channel.
 
 ### Lead notification
