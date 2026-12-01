@@ -1,7 +1,6 @@
 package am.mghon._43.inquiry;
 
 import jakarta.persistence.*;
-import org.hibernate.annotations.Immutable;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import tools.jackson.databind.json.JsonMapper;
@@ -10,18 +9,20 @@ import java.time.Instant;
 import java.util.UUID;
 
 @Entity
-@Immutable
 @Table(name = "inquiry")
 @SecondaryTable(name = "inquiry_contact", pkJoinColumns = @PrimaryKeyJoinColumn(name = "inquiry_id"))
 @SecondaryTable(name = "inquiry_consent", pkJoinColumns = @PrimaryKeyJoinColumn(name = "inquiry_id"))
 @SecondaryTable(name = "inquiry_snapshot", pkJoinColumns = @PrimaryKeyJoinColumn(name = "inquiry_id"))
-class Inquiry {
+public class Inquiry {
     @Id
-    private long id;
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
     @Column(name = "submission_uuid")
     private UUID submissionUuid;
     @Column(name = "traveler_name")
     private String travelerName;
+    @Column(name = "tour_template_id")
+    private Long tourTemplateId;
     @Enumerated(EnumType.STRING)
     @Column(table = "inquiry_contact", name = "method")
     private ContactMethod contactMethod;
@@ -30,9 +31,9 @@ class Inquiry {
     @Column(table = "inquiry_consent", name = "consented_at")
     private Instant consentedAt;
     @Column(table = "inquiry_consent", name = "notice_version")
-    private int noticeVersion;
+    private Integer noticeVersion;
     @Column(table = "inquiry_snapshot", name = "schema_version")
-    private int schemaVersion;
+    private Integer schemaVersion;
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(table = "inquiry_snapshot", name = "payload")
     private String snapshotJson;
@@ -40,11 +41,34 @@ class Inquiry {
     protected Inquiry() {
     }
 
+    Inquiry(UUID submissionUuid, String travelerName) {
+        this.submissionUuid = submissionUuid;
+        this.travelerName = travelerName;
+    }
+
+    long id() {
+        return id;
+    }
+
+    void completeSubmission(ContactMethod method, String contact, Instant recordedAt, int noticeVersion,
+                            InquirySnapshot snapshot, JsonMapper json) {
+        if (schemaVersion != null) {
+            throw new IllegalStateException("Inquiry already submitted");
+        }
+        this.contactMethod = method;
+        this.contactValue = contact;
+        this.consentedAt = recordedAt;
+        this.noticeVersion = noticeVersion;
+        this.tourTemplateId = snapshot.tour() == null ? null : snapshot.tour().templateId();
+        this.schemaVersion = snapshot.schemaVersion();
+        this.snapshotJson = json.writeValueAsString(snapshot);
+    }
+
     InquiryService.Detail detail(JsonMapper json) {
-        if (schemaVersion != InquirySnapshot.SCHEMA_VERSION) {
+        if (schemaVersion != 1 && schemaVersion != 2) {
             throw new IllegalStateException("Unsupported Inquiry Snapshot version " + schemaVersion);
         }
         return new InquiryService.Detail(id, travelerName, contactMethod, contactValue, consentedAt,
-                noticeVersion, json.readValue(snapshotJson, InquirySnapshot.class));
+                noticeVersion, tourTemplateId, json.readValue(snapshotJson, InquirySnapshot.class));
     }
 }

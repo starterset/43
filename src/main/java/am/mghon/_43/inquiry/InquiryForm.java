@@ -21,11 +21,12 @@ record InquiryForm(
         String telegram,
         String whatsapp,
         String phone,
-        @NotNull(message = "{inquiry.error.consent}") @AssertTrue(message = "{inquiry.error.consent}") Boolean consent
+        @NotNull(message = "{inquiry.error.consent}") @AssertTrue(message = "{inquiry.error.consent}") Boolean consent,
+        @Positive(message = "{inquiry.error.tour}") Long tourTemplateId
 ) {
-    static InquiryForm empty(String submissionKey) {
-        return new InquiryForm(submissionKey, null, null, null, null, null, null,
-                null, null, null, null, null, false);
+    static InquiryForm empty(String submissionKey, Long tourTemplateId, LocalDate startDate, LocalDate endDate, YearMonth preferredMonth) {
+        return new InquiryForm(submissionKey, null, null, null, startDate, endDate, preferredMonth,
+                null, null, null, null, null, false, tourTemplateId);
     }
 
     String selectedContact() {

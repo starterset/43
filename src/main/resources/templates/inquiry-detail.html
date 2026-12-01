@@ -12,6 +12,19 @@
             <dt class="font-semibold" th:text="#{inquiry.destination}"></dt>
             <dd th:text="${snapshot.destination}"></dd>
         </div>
+        <th:block th:if="${snapshot.tour}" th:with="tour=${snapshot.tour}, estimate=${snapshot.estimate}">
+            <div>
+                <dt class="font-semibold" th:text="#{inquiry.tour}"></dt>
+                <dd th:text="|${tour.title} (#${tour.templateId}, ${tour.language})|"></dd>
+            </div>
+            <div>
+                <dt class="font-semibold" th:text="#{catalog.price.title}"></dt>
+                <dd th:if="${estimate.amd != null}" th:text="#{catalog.price.amount(${estimate.amd})}"></dd>
+                <dd th:unless="${estimate.amd != null}" th:text="#{catalog.price.quote}"></dd>
+                <dd th:text="#{${'inquiry.estimate.' + estimate.basis.name()}}"></dd>
+                <dd th:if="${estimate.rateId != null}" th:text="#{inquiry.estimate.rate(${estimate.rateId.toString()})}"></dd>
+            </div>
+        </th:block>
         <div>
             <dt class="font-semibold" th:text="#{inquiry.detail.name}"></dt>
             <dd th:text="${inquiry.travelerName}"></dd>

@@ -3,6 +3,7 @@ package am.mghon._43.staff;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.authorization.AuthorizationManager;
@@ -59,6 +60,7 @@ class StaffSecurity {
         return http.authorizeHttpRequests(requests -> requests
                         .requestMatchers("/", "/assets/**", "/staff/login", "/error", "/callback",
                                 "/callback/confirmation/*").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/tours", "/tours/{id}", "/tours/{id}/price").permitAll()
                         .requestMatchers("/staff/editor/**").access(staffAccess(accounts, StaffRole.EDITOR))
                         .requestMatchers("/staff/agent/**").access(staffAccess(accounts, StaffRole.AGENT))
                         .requestMatchers("/staff", "/staff/").access(staffAccess(accounts, StaffRole.values()))

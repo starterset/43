@@ -1,0 +1,16 @@
+package am.mghon._43.catalog;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.time.LocalDate;
+import java.util.Optional;
+
+public interface SeasonalRateRepository extends JpaRepository<SeasonalRate, Long> {
+    @Query("""
+            select r from SeasonalRate r
+            where r.template.id = :templateId and :date between r.startDate and r.endDate
+            """)
+    Optional<SeasonalRate> findCoveringDate(@Param("templateId") long templateId, @Param("date") LocalDate date);
+}

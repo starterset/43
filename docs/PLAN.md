@@ -60,11 +60,14 @@ at the 90-day threshold, including dependent deletion and open-inquiry retention
 
 - [ ] Use exact-date gaps and partial or split calendar months as “Request a quote” fixtures. Test that inquiry stays available and that date and month boundaries are independent of the server time zone.
 - [ ] Apply active-language publication to catalog lists and direct URLs. Test omission from lists and HTTP 404 for an unavailable translation.
-- [ ] Identify the test fixtures needed for catalog development and agree on editorial sign-off for the 12 specialist-supplied launch tours after admin entry in slice 4.
+- [x] Identify the test fixtures needed for catalog development and agree on editorial sign-off for the 12 specialist-supplied launch tours after admin entry in slice 4.
 
 Add curated templates, translations, tags, season suitability, and seasonal rates. Deliver catalog and detail pages with a package-linked version of the direct inquiry. Use test fixtures until staff author the launch collection.
 
-**Done when.** Tests cover language visibility, rate boundaries, month-only and missing rates, and a package inquiry that retains the package and estimate shown.
+**Done when.** Tests cover language visibility, rate boundaries, month-only and missing rates, and a package inquiry
+that retains the package and server-computed estimate resolved at submission. Catalog previews may change before
+submission. Version 1 snapshots remain readable, and identical retries preserve the original confirmation and snapshot
+despite later catalog changes.
 
 ## 4. Admin for tours and tags · depends on 3
 

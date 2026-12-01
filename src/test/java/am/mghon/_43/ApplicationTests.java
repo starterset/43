@@ -1,6 +1,9 @@
 package am.mghon._43;
 
+import am.mghon._43.catalog.SeasonalRateRepository;
+import am.mghon._43.catalog.TourTranslationRepository;
 import am.mghon._43.inquiry.InquiryDetailsRepository;
+import am.mghon._43.inquiry.InquiryRepository;
 import am.mghon._43.inquiry.InquiryWorkflowRepository;
 import am.mghon._43.inquiry.LeadNotificationRepository;
 import am.mghon._43.staff.StaffAccountRepository;
@@ -10,7 +13,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -29,7 +31,7 @@ class ApplicationTests {
     private MockMvc mvc;
 
     @MockitoBean
-    private JdbcClient jdbcClient;
+    private InquiryRepository reservations;
     @MockitoBean
     private InquiryDetailsRepository inquiries;
     @MockitoBean
@@ -38,6 +40,10 @@ class ApplicationTests {
     private LeadNotificationRepository notifications;
     @MockitoBean
     private StaffAccountRepository staffAccounts;
+    @MockitoBean
+    private SeasonalRateRepository seasonalRates;
+    @MockitoBean
+    private TourTranslationRepository tourTranslations;
 
     @Test
     void shouldRenderArmenianByDefaultEvenWithEnglishAcceptLanguage() throws Exception {

@@ -1,9 +1,13 @@
 package am.mghon._43.inquiry;
 
+import am.mghon._43.catalog.*;
 import am.mghon._43.staff.StaffAccountService;
 import am.mghon._43.staff.StaffOperatorCommand;
 import jakarta.persistence.*;
+import jakarta.servlet.http.Cookie;
 import org.hibernate.annotations.Immutable;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -20,7 +24,9 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
@@ -28,11 +34,21 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
+import javax.sql.DataSource;
+import javax.swing.text.BadLocationException;
+import javax.swing.text.html.HTML;
+import javax.swing.text.html.HTMLDocument;
+import javax.swing.text.html.HTMLEditorKit;
 import java.io.Console;
+import java.io.IOException;
+import java.io.StringReader;
+import java.sql.DatabaseMetaData;
 import java.time.*;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.*;
 import java.util.regex.Pattern;
 
@@ -87,6 +103,8 @@ class InquiryIntegrationTests {
     @Autowired
     LeadNotificationRepository notificationRepository;
     @Autowired
+    DataSource dataSource;
+    @Autowired
     JdbcClient jdbc;
     @Autowired
     PlatformTransactionManager transactions;
@@ -98,6 +116,8 @@ class InquiryIntegrationTests {
     EntityManager entityManager;
     @Autowired
     JsonMapper json;
+    @MockitoSpyBean
+    CatalogPricing pricing;
     @MockitoBean
     Clock clock;
     @MockitoBean
@@ -129,7 +149,7 @@ class InquiryIntegrationTests {
     })
     void shouldStoreOnlyTheSelectedNormalizedContact(ContactMethod method, String contact, String normalized) {
         var form = form(keys.issue(), "Armenia", method, contact, true, true);
-        var inquiry = service.detail(service.submit(form, "challenge").inquiryId()).orElseThrow();
+        var inquiry = service.detail(submit(form, "challenge").inquiryId()).orElseThrow();
         assertThat(inquiry.contactMethod()).isEqualTo(method);
         assertThat(inquiry.contactValue()).isEqualTo(normalized);
         assertThat(inquiry.consentedAt()).isEqualTo(NOW);
@@ -145,7 +165,7 @@ class InquiryIntegrationTests {
     @ParameterizedTest
     @CsvSource({"EMAIL, 'a@example.com,b@example.com'", "TELEGRAM, @abc!", "WHATSAPP, +0123", "PHONE, 123456"})
     void shouldRejectInvalidInputForTheSelectedMethod(ContactMethod method, String value) {
-        assertThatThrownBy(() -> service.submit(form(keys.issue(), "Armenia", method, value, true, false), "challenge"))
+        assertThatThrownBy(() -> submit(form(keys.issue(), "Armenia", method, value, true, false), "challenge"))
                 .isInstanceOf(InquiryService.Rejected.class).hasMessage("inquiry.error.contact");
         assertThat(count("inquiry")).isZero();
         verifyNoInteractions(turnstile);
@@ -154,12 +174,12 @@ class InquiryIntegrationTests {
     @Test
     void shouldRejectMissingConsentAndInvalidDateCombinations() {
         String key = keys.issue();
-        assertThatThrownBy(() -> service.submit(form(key, "Armenia", ContactMethod.EMAIL, "a@example.com", false, false),
+        assertThatThrownBy(() -> submit(form(key, "Armenia", ContactMethod.EMAIL, "a@example.com", false, false),
                 "challenge")).hasMessage("inquiry.error.consent");
         var dates = new InquiryForm(key, "Armenia", "Traveler", 2,
                 LocalDate.parse("2027-05-10"), LocalDate.parse("2027-05-01"), YearMonth.parse("2027-05"),
-                ContactMethod.EMAIL, "a@example.com", null, null, null, true);
-        assertThatThrownBy(() -> service.submit(dates, "challenge")).hasMessage("inquiry.error.dates");
+                ContactMethod.EMAIL, "a@example.com", null, null, null, true, null);
+        assertThatThrownBy(() -> submit(dates, "challenge")).hasMessage("inquiry.error.dates");
         assertThat(count("inquiry")).isZero();
         verifyNoInteractions(turnstile);
     }
@@ -167,26 +187,26 @@ class InquiryIntegrationTests {
     @Test
     void shouldRejectNewSubmissionWithoutSuccessfulTurnstileVerification() {
         var form = form(keys.issue(), "Armenia", ContactMethod.EMAIL, "a@example.com", true, false);
-        assertThatThrownBy(() -> service.submit(form, "invalid")).hasMessage("inquiry.error.turnstile");
+        assertThatThrownBy(() -> submit(form, "invalid")).hasMessage("inquiry.error.turnstile");
         assertThat(count("inquiry")).isZero();
         assertThat(count("lead_notification")).isZero();
-        service.submit(form, "challenge");
+        submit(form, "challenge");
         assertThat(count("inquiry")).isEqualTo(1);
     }
 
     @Test
     void shouldReturnOriginalConfirmationForIdenticalReplayAndRejectChangesOrExpiredKeys() {
         String key = keys.issue();
-        var first = service.submit(form(key, "  Armenia ", ContactMethod.PHONE, "+1 (23)", true, false), "challenge");
+        var first = submit(form(key, "  Armenia ", ContactMethod.PHONE, "+1 (23)", true, false), "challenge");
         when(clock.instant()).thenReturn(NOW.plus(Duration.ofHours(23)));
-        var replay = service.submit(form(key, "Armenia", ContactMethod.PHONE, "+123", true, false), null);
+        var replay = submit(form(key, "Armenia", ContactMethod.PHONE, "+123", true, false), null);
         assertThat(replay).isEqualTo(first);
         assertThat(service.detail(first.inquiryId()).orElseThrow().snapshot())
                 .isEqualTo(new InquirySnapshot("Armenia", 2, "2027-05-01", "2027-05-10", null));
-        assertThatThrownBy(() -> service.submit(form(key, "Georgia", ContactMethod.PHONE, "+123", true, false), null))
+        assertThatThrownBy(() -> submit(form(key, "Georgia", ContactMethod.PHONE, "+123", true, false), null))
                 .hasMessage("inquiry.error.conflict");
         when(clock.instant()).thenReturn(NOW.plus(Duration.ofHours(24)));
-        assertThatThrownBy(() -> service.submit(form(key, "Armenia", ContactMethod.PHONE, "+123", true, false), null))
+        assertThatThrownBy(() -> submit(form(key, "Armenia", ContactMethod.PHONE, "+123", true, false), null))
                 .hasMessage("inquiry.error.refresh");
         verify(turnstile).verify("challenge");
         verifyNoMoreInteractions(turnstile);
@@ -197,15 +217,203 @@ class InquiryIntegrationTests {
     void shouldBindConsentNoticeToTheSignedKeyAndWriteOnlyVersionOneSnapshotFields() {
         String key = keys.issue();
         String tampered = key.replace("~1~", "~2~");
-        assertThatThrownBy(() -> service.submit(form(tampered, "Armenia", ContactMethod.EMAIL,
+        assertThatThrownBy(() -> submit(form(tampered, "Armenia", ContactMethod.EMAIL,
                 "a@example.com", true, true), "challenge")).hasMessage("inquiry.error.refresh");
         verifyNoInteractions(turnstile);
 
-        service.submit(form(key, "Armenia", ContactMethod.EMAIL, "a@example.com", true, true), "challenge");
+        submit(form(key, "Armenia", ContactMethod.EMAIL, "a@example.com", true, true), "challenge");
         assertThat(jdbc.sql("""
                 SELECT schema_version FROM inquiry_snapshot
                 WHERE payload = '{"destination":"Armenia","partySize":2,"preferredMonth":"2027-05"}'::jsonb
                 """).query(Integer.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void shouldRestrictDeletionOfTemplatesLinkedFromInquiry() throws Exception {
+        try (var connection = dataSource.getConnection();
+             var keys = connection.getMetaData().getImportedKeys(null, "public", "inquiry")) {
+            while (keys.next()) {
+                if ("tour_template_id".equals(keys.getString("FKCOLUMN_NAME"))) {
+                    assertThat(keys.getString("PKTABLE_NAME")).isEqualTo("tour_template");
+                    assertThat(keys.getString("PKCOLUMN_NAME")).isEqualTo("id");
+                    assertThat(keys.getInt("DELETE_RULE")).isEqualTo(DatabaseMetaData.importedKeyRestrict);
+                    return;
+                }
+            }
+            throw new AssertionError("Missing inquiry.tour_template_id foreign key");
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"startDate,2027-05-01,DATE,PRICE", "preferredMonth,2027-05,MONTH,PRICE",
+            "preferredMonth,2027-06,MONTH,REQUEST_QUOTE"})
+    void shouldPrefillPackageAndFreezeSubmissionTimeEstimate(String field, String value,
+                                                             String basis, String kind) throws Exception {
+        var rate = publishedPackage();
+        long tour = rate.template().id();
+        String priceParameter = field.equals("startDate") ? "date" : "month";
+        boolean priced = kind.equals("PRICE");
+        mvc.perform(get("/tours/{id}/price", tour).param("lang", "en").param(priceParameter, value))
+                .andExpect(content().string(containsString(priced ? "150,000 AMD" : "Request a quote")));
+        var page = mvc.perform(get("/callback").param("lang", "en")
+                        .param("tourTemplateId", Long.toString(tour)).param(field, value))
+                .andExpect(content().string(containsString("name=\"tourTemplateId\" value=\"" + tour + "\"")))
+                .andExpect(content().string(containsString("name=\"" + field + "\" value=\"" + value + "\"")))
+                .andExpect(content().string(containsString("href=\"/callback?tourTemplateId=" + tour
+                        + "&amp;" + field + "=" + value + "&amp;lang=ru\"")))
+                .andExpect(content().string(containsString("Spring hike")))
+                .andReturn().getModelAndView();
+        String key = ((InquiryForm) page.getModel().get("inquiryForm")).submissionKey();
+        updatePrice(rate.id(), 180000L);
+        var request = packageRequest(key, tour, "en").param(field, value)
+                .param("amd", "1").param("title", "Untrusted title");
+        if (field.equals("startDate")) {
+            request.param("endDate", "2027-06-10");
+        }
+        mvc.perform(request).andExpect(status().isSeeOther());
+        var row = entityManager.createQuery("select s from SnapshotRow s", SnapshotRow.class).getSingleResult();
+        var payload = json.readTree(row.payload);
+        assertThat(row.version).isEqualTo(2);
+        assertThat(service.detail(row.inquiryId).orElseThrow().tourTemplateId()).isEqualTo(tour);
+        assertThat(payload.path("tour").path("templateId").asLong()).isEqualTo(tour);
+        assertThat(payload.path("tour").path("language").asString()).isEqualTo("EN");
+        assertThat(payload.path("tour").path("title").asString()).isEqualTo("Spring hike");
+        var estimate = payload.path("estimate");
+        assertThat(estimate.path("kind").asString()).isEqualTo(kind);
+        assertThat(estimate.path("basis").asString()).isEqualTo(basis);
+        if (priced) {
+            assertThat(estimate.path("amd").asLong()).isEqualTo(180000);
+            assertThat(estimate.path("rateId").asLong()).isEqualTo(rate.id());
+        } else {
+            assertThat(estimate.has("amd")).isFalse();
+            assertThat(estimate.has("rateId")).isFalse();
+        }
+        mvc.perform(get("/staff/agent/inquiries/{id}", row.inquiryId)
+                        .with(user(provision("agent-" + basis + kind, "agent"))).param("lang", "en"))
+                .andExpect(content().string(containsString("Spring hike")))
+                .andExpect(content().string(containsString(priced ? "180,000 AMD" : "Request a quote")));
+    }
+
+    @Test
+    void shouldFreezeTitleAndRateFromTheSameCatalogRevision() throws Exception {
+        var rate = publishedPackage();
+        long tour = rate.template().id();
+        doAnswer(call -> {
+            // Commit an editorial revision between the submission's title and price reads.
+            try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+                executor.submit(() -> new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+                    entityManager.createQuery("update TourTranslation set title = :title where template.id = :id")
+                            .setParameter("title", "New title").setParameter("id", tour).executeUpdate();
+                    updatePrice(rate.id(), 90000);
+                })).get(10, TimeUnit.SECONDS);
+            }
+            return call.callRealMethod();
+        }).when(pricing).resolveForMonth(tour, YearMonth.of(2027, 5));
+        mvc.perform(packageRequest(keys.issue(), tour, "en").param("preferredMonth", "2027-05"))
+                .andExpect(status().isSeeOther());
+        var row = entityManager.createQuery("select s from SnapshotRow s", SnapshotRow.class).getSingleResult();
+        var snapshot = service.detail(row.inquiryId).orElseThrow().snapshot();
+        assertThat(snapshot.tour().title()).isEqualTo("Spring hike");
+        assertThat(snapshot.estimate().amd()).isEqualTo(150000L);
+    }
+
+    @Test
+    void shouldReplayFrozenPackageAfterEditsWithdrawalAndLanguageChange() throws Exception {
+        var rate = publishedPackage();
+        long tour = rate.template().id();
+        String key = keys.issue();
+        String location = mvc.perform(packageRequest(key, tour, "en").param("preferredMonth", "2027-05"))
+                .andExpect(status().isSeeOther()).andReturn().getResponse().getRedirectedUrl();
+        var row = entityManager.createQuery("select s from SnapshotRow s", SnapshotRow.class).getSingleResult();
+        String detail = "/staff/agent/inquiries/" + row.inquiryId;
+        String agent = provision("frozen-package-agent", "agent");
+        var originalDetail = mvc.perform(get(detail).with(user(agent)).param("lang", "en"))
+                .andExpect(content().string(containsString("Spring hike")))
+                .andExpect(content().string(containsString("150,000 AMD")))
+                .andReturn().getResponse().getContentAsString();
+        updatePrice(rate.id(), 90000);
+        new TransactionTemplate(transactions).executeWithoutResult(tx -> entityManager.createQuery("""
+                        update TourTranslation set status = :status, title = :title where template.id = :tour
+                        """).setParameter("status", TranslationStatus.WITHDRAWN)
+                .setParameter("title", "New title").setParameter("tour", tour).executeUpdate());
+        mvc.perform(packageRequest(key, tour, "ru").param("preferredMonth", "2027-05"))
+                .andExpect(status().isSeeOther()).andExpect(redirectedUrl(location));
+        mvc.perform(packageRequest(key, publishedPackage().template().id(), "en").param("preferredMonth", "2027-05"))
+                .andExpect(status().isConflict());
+        var currentDetail = mvc.perform(get(detail).with(user(agent)).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        // CSRF tokens elsewhere on the page are intentionally different on each render.
+        assertThat(currentDetail.split("<dl", 2)[1].split("</dl>", 2)[0])
+                .isEqualTo(originalDetail.split("<dl", 2)[1].split("</dl>", 2)[0]);
+        assertThat(entityManager.find(SnapshotRow.class, row.inquiryId).payload).isEqualTo(row.payload);
+        mvc.perform(packageRequest(keys.issue(), tour, "en").param("preferredMonth", "2027-05"))
+                .andExpect(status().isBadRequest()).andExpect(content().string(containsString("unavailable")));
+        verify(turnstile).verify("challenge");
+        assertThat(count("inquiry")).isOne();
+        assertThat(count("lead_notification")).isOne();
+    }
+
+    @Test
+    void shouldRejectDraftTranslationEvenWhenAnotherLanguageIsPublished() throws Exception {
+        var tour = publishedPackage().template();
+        new TransactionTemplate(transactions).executeWithoutResult(tx -> entityManager.persist(
+                new TourTranslation(tour, TourLanguage.RU, TranslationStatus.DRAFT, "Черновик",
+                        "Summary", "Hikers", "Picnic", "Forest trail")));
+        mvc.perform(packageRequest(keys.issue(), tour.id(), "ru").param("preferredMonth", "2027-05"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("Этот тур недоступен")));
+        assertThat(count("inquiry")).isZero();
+        assertThat(count("lead_notification")).isZero();
+        verifyNoInteractions(turnstile);
+    }
+
+    @Test
+    void shouldConflictWhenConcurrentSubmissionsChooseDifferentTours() throws Exception {
+        String key = keys.issue();
+        long firstTour = publishedPackage().template().id();
+        long secondTour = publishedPackage().template().id();
+        var start = new CyclicBarrier(2);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var responses = new ArrayList<Future<Integer>>();
+            for (long tour : List.of(firstTour, secondTour)) {
+                responses.add(executor.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    return mvc.perform(packageRequest(key, tour, "en").param("preferredMonth", "2027-05"))
+                            .andReturn().getResponse().getStatus();
+                }));
+            }
+            assertThat(List.of(responses.getFirst().get(10, TimeUnit.SECONDS),
+                    responses.getLast().get(10, TimeUnit.SECONDS))).containsExactlyInAnyOrder(303, 409);
+        }
+        assertThat(count("inquiry")).isOne();
+        assertThat(count("lead_notification")).isOne();
+        verify(turnstile).verify("challenge");
+    }
+
+    private MockHttpServletRequestBuilder packageRequest(
+            String key, long tour, String lang) {
+        return post("/callback").with(csrf()).param("submissionKey", key).cookie(new Cookie("language", lang))
+                .param("tourTemplateId", Long.toString(tour)).param("destination", "Armenia")
+                .param("travelerName", "Traveler").param("partySize", "3").param("contactMethod", "EMAIL")
+                .param("email", "a@example.com").param("consent", "true").param("cf-turnstile-response", "challenge");
+    }
+
+    private SeasonalRate publishedPackage() {
+        return new TransactionTemplate(transactions).execute(tx -> {
+            var tour = new TourTemplate(TourPace.RELAXED, Set.of(), Set.of());
+            entityManager.persist(tour);
+            entityManager.persist(new TourTranslation(tour, TourLanguage.EN, TranslationStatus.PUBLISHED,
+                    "Spring hike", "Summary", "Hikers", "Picnic", "Forest trail"));
+            var rate = new SeasonalRate(tour, LocalDate.of(2027, 5, 1), LocalDate.of(2027, 5, 31), 150000);
+            entityManager.persist(rate);
+            return rate;
+        });
+    }
+
+    private void updatePrice(long rate, long amount) {
+        new TransactionTemplate(transactions).executeWithoutResult(tx -> entityManager.createQuery("""
+                        update SeasonalRate set amountAmd = :amount where id = :id
+                        """).setParameter("id", rate).setParameter("amount", amount).executeUpdate());
     }
 
     @Test
@@ -217,7 +425,7 @@ class InquiryIntegrationTests {
             Callable<InquiryService.Confirmation> submit = () -> {
                 ready.countDown();
                 start.await();
-                return service.submit(form, "challenge");
+                return submit(form, "challenge");
             };
             var first = executor.submit(submit);
             var second = executor.submit(submit);
@@ -235,7 +443,7 @@ class InquiryIntegrationTests {
     @Test
     void shouldConfirmWhileMailIsUnavailableAndStopAfterTheFifthFailure() {
         doThrow(new MailSendException("offline")).when(mail).send(any(SimpleMailMessage.class));
-        service.submit(form(keys.issue(), "Armenia", ContactMethod.EMAIL, "a@example.com", true, true), "challenge");
+        submit(form(keys.issue(), "Armenia", ContactMethod.EMAIL, "a@example.com", true, true), "challenge");
         verifyNoInteractions(mail);
         Instant time = NOW;
         for (Duration delay : new Duration[]{Duration.ofMinutes(1), Duration.ofMinutes(5),
@@ -260,9 +468,9 @@ class InquiryIntegrationTests {
 
     @Test
     void shouldClaimNextDueNotificationWhenFirstIsLocked() {
-        long first = service.submit(form(keys.issue(), "First", ContactMethod.EMAIL,
+        long first = submit(form(keys.issue(), "First", ContactMethod.EMAIL,
                 "a@example.com", true, true), "challenge").inquiryId();
-        long second = service.submit(form(keys.issue(), "Second", ContactMethod.EMAIL,
+        long second = submit(form(keys.issue(), "Second", ContactMethod.EMAIL,
                 "b@example.com", true, true), "challenge").inquiryId();
 
         try (var executor = Executors.newSingleThreadExecutor()) {
@@ -290,7 +498,7 @@ class InquiryIntegrationTests {
 
     @Test
     void shouldRecoverExpiredLeaseAndSendOnlyTheAgentLinkOnRetry() {
-        var confirmation = service.submit(form(keys.issue(), "Armenia", ContactMethod.EMAIL,
+        var confirmation = submit(form(keys.issue(), "Armenia", ContactMethod.EMAIL,
                 "a@example.com", true, true), "challenge");
         var lease = notifications.lease(NOW).orElseThrow();
         assertThat(state()).isEqualTo("in_flight");
@@ -343,8 +551,11 @@ class InquiryIntegrationTests {
                         .param("username", agent).param("password", "test password"))
                 .andExpect(redirectedUrl("http://localhost" + detail + "?continue"));
         mvc.perform(get(detail).with(user(editor))).andExpect(status().isForbidden());
-        mvc.perform(get(detail).with(user(agent))).andExpect(status().isOk())
-                .andExpect(content().string(containsString("a@example.com")));
+        mvc.perform(get(detail).with(user(agent)).param("lang", "en")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("a@example.com")))
+                .andExpect(content().string(containsString("Armenia")))
+                .andExpect(content().string(containsString("2027-05")))
+                .andExpect(content().string(not(containsString("Estimated package price"))));
     }
 
     @Test
@@ -562,10 +773,15 @@ class InquiryIntegrationTests {
                 .andExpect(status().isForbidden());
     }
 
-    private void assertConflictResponsesAreSwapped(String page) {
-        var meta = Pattern.compile("<meta\\s+name=\"htmx-config\"\\s+content='([^']+)'").matcher(page);
-        assertThat(meta.find()).as("HTMX configuration in the page head").isTrue();
-        var rules = json.readTree(meta.group(1)).path("responseHandling");
+    private void assertConflictResponsesAreSwapped(String page) throws IOException, BadLocationException {
+        var parser = new HTMLEditorKit();
+        var document = (HTMLDocument) parser.createDefaultDocument();
+        parser.read(new StringReader(page), document, 0);
+        var meta = document.getElement(document.getDefaultRootElement(), HTML.Attribute.NAME, "htmx-config");
+        assertThat(meta).as("HTMX configuration in the page head").isNotNull();
+        assertThat(meta.getName()).isEqualTo("meta");
+        var content = (String) meta.getAttributes().getAttribute(HTML.Attribute.CONTENT);
+        var rules = json.readTree(content).path("responseHandling");
         for (var rule : rules) {
             if (Pattern.matches(rule.path("code").asString(), "409")) {
                 assertThat(rule.path("swap").asBoolean()).as("first HTMX rule matching 409").isTrue();
@@ -581,7 +797,7 @@ class InquiryIntegrationTests {
         String agent = provision("retention-boundary-" + status, "agent");
         Instant closedAt = NOW.plusNanos(123_456_789).truncatedTo(ChronoUnit.MICROS);
         fixClockAt(closedAt);
-        var submission = service.submit(form(keys.issue(), "Armenia", ContactMethod.EMAIL, "a@example.com", true, true),
+        var submission = submit(form(keys.issue(), "Armenia", ContactMethod.EMAIL, "a@example.com", true, true),
                 "challenge");
         advanceTo(submission.inquiryId(), agent, status);
         assertThat(workflow.findById(submission.inquiryId()).orElseThrow().closedAt()).isEqualTo(closedAt);
@@ -639,8 +855,12 @@ class InquiryIntegrationTests {
         when(clock.instant()).thenAnswer(invocation -> fixed.instant());
     }
 
+    private InquiryService.Confirmation submit(InquiryForm form, String challenge) {
+        return service.submit(form, challenge, Locale.ENGLISH);
+    }
+
     private long submitInquiry() {
-        return service.submit(form(keys.issue(), "Armenia", ContactMethod.EMAIL, "a@example.com", true, true),
+        return submit(form(keys.issue(), "Armenia", ContactMethod.EMAIL, "a@example.com", true, true),
                 "challenge").inquiryId();
     }
 
@@ -678,7 +898,7 @@ class InquiryIntegrationTests {
                 method == ContactMethod.EMAIL ? contact : "invalid unused email",
                 method == ContactMethod.TELEGRAM ? contact : "invalid unused Telegram",
                 method == ContactMethod.WHATSAPP ? contact : "invalid unused WhatsApp",
-                method == ContactMethod.PHONE ? contact : "invalid unused phone", consent);
+                method == ContactMethod.PHONE ? contact : "invalid unused phone", consent, null);
     }
 
     private long count(String table) {
@@ -724,12 +944,16 @@ class InquiryIntegrationTests {
         private long inquiryId;
     }
 
-    @Entity
+    @Entity(name = "SnapshotRow")
     @Table(name = "inquiry_snapshot")
     @Immutable
     static class SnapshotRow {
         @Id
         @Column(name = "inquiry_id")
         private long inquiryId;
+        @Column(name = "schema_version")
+        private int version;
+        @JdbcTypeCode(SqlTypes.JSON)
+        private String payload;
     }
 }

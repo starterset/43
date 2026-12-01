@@ -1,13 +1,13 @@
 package am.mghon._43.inquiry;
 
 import jakarta.validation.Validator;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
-import java.time.Clock;
 import java.time.Instant;
+import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -15,28 +15,20 @@ import java.util.UUID;
 class InquiryService {
     private final SubmissionKeys keys;
     private final Validator validator;
-    private final InquiryRepository inquiries;
     private final InquiryDetailsRepository details;
-    private final LeadNotificationRepository notifications;
-    private final Turnstile turnstile;
-    private final Clock clock;
+    private final InquirySubmissionWriter writer;
     private final JsonMapper json;
 
-    InquiryService(SubmissionKeys keys, Validator validator, InquiryRepository inquiries,
-                   InquiryDetailsRepository details, LeadNotificationRepository notifications,
-                   Turnstile turnstile, Clock clock, JsonMapper json) {
+    InquiryService(SubmissionKeys keys, Validator validator, InquiryDetailsRepository details,
+                   InquirySubmissionWriter writer, JsonMapper json) {
         this.keys = keys;
         this.validator = validator;
-        this.inquiries = inquiries;
         this.details = details;
-        this.notifications = notifications;
-        this.turnstile = turnstile;
-        this.clock = clock;
+        this.writer = writer;
         this.json = json;
     }
 
-    @Transactional(isolation = Isolation.READ_COMMITTED)
-    Confirmation submit(InquiryForm form, String challenge) {
+    Confirmation submit(InquiryForm form, String challenge, Locale locale) {
         var key = keys.read(form.submissionKey());
         validator.validate(form).stream().findFirst().ifPresent(violation -> {
             String template = violation.getMessageTemplate();
@@ -49,26 +41,27 @@ class InquiryService {
             throw new Rejected("inquiry.error.contact");
         }
         String name = form.travelerName().strip();
-        // Reserve the UUID before consuming the single-use Turnstile token. PostgreSQL waits for a
-        // concurrent reservation to commit or roll back, and a rejected challenge rolls back ours.
-        var reservation = inquiries.insertInquiry(key.submissionUuid(), name);
-        if (reservation.isEmpty()) {
-            Detail original = details.findBySubmissionUuid(key.submissionUuid()).orElseThrow().detail(json);
-            if (!original.travelerName().equals(name) || original.contactMethod() != method
-                    || !original.contactValue().equals(contact) || original.noticeVersion() != key.noticeVersion()
-                    || !original.snapshot().equals(snapshot)) {
-                throw new Rejected("inquiry.error.conflict");
+        var original = details.findBySubmissionUuid(key.submissionUuid());
+        Inquiry committed;
+        if (original.isPresent()) {
+            committed = original.get();
+        } else {
+            try {
+                return writer.create(key, form, snapshot, name, contact, challenge, locale);
+            } catch (DataIntegrityViolationException failure) {
+                // A competing insert can win after our lookup. The writer has rolled back,
+                // so this lookup can see the winner. Propagate unrelated persistence failures.
+                committed = details.findBySubmissionUuid(key.submissionUuid()).orElseThrow(() -> failure);
             }
-            return new Confirmation(original.id(), key.submissionUuid());
         }
-        if (!turnstile.verify(challenge)) {
-            throw new Rejected("inquiry.error.turnstile");
+        Detail stored = committed.detail(json);
+        if (!stored.travelerName().equals(name) || stored.contactMethod() != method
+                || !stored.contactValue().equals(contact) || stored.noticeVersion() != key.noticeVersion()
+                || !Objects.equals(stored.tourTemplateId(), form.tourTemplateId())
+                || !stored.snapshot().submittedFields().equals(snapshot)) {
+            throw new Rejected("inquiry.error.conflict");
         }
-        long id = reservation.get();
-        Instant recordedAt = clock.instant();
-        inquiries.completeSubmission(id, method, contact, recordedAt, key.noticeVersion(), snapshot);
-        notifications.save(new LeadNotification(id, recordedAt));
-        return new Confirmation(id, key.submissionUuid());
+        return new Confirmation(stored.id(), key.submissionUuid());
     }
 
     Optional<Detail> detail(long id) {
@@ -83,7 +76,7 @@ class InquiryService {
     }
 
     record Detail(long id, String travelerName, ContactMethod contactMethod, String contactValue,
-                  Instant consentedAt, int noticeVersion, InquirySnapshot snapshot) {
+                  Instant consentedAt, int noticeVersion, Long tourTemplateId, InquirySnapshot snapshot) {
     }
 
     static final class Rejected extends RuntimeException {

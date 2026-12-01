@@ -3,11 +3,13 @@
 <head th:replace="~{layout :: head(#{inquiry.title})}"></head>
 <body class="bg-stone-50 text-stone-900">
 <main class="mx-auto max-w-3xl space-y-8 px-6 py-12">
-    <nav th:replace="~{layout :: languages('/callback')}"></nav>
+    <nav th:replace="~{layout :: languages(${languagePath})}"></nav>
     <h1 class="text-4xl font-semibold" th:text="#{inquiry.title}"></h1>
     <p role="alert" th:if="${inquiryError}" th:text="#{${inquiryError}}"></p>
     <form class="space-y-8" method="post" th:action="@{/callback}" th:object="${inquiryForm}">
         <input th:field="*{submissionKey}" type="hidden">
+        <input th:field="*{tourTemplateId}" type="hidden">
+        <p th:if="${selectedTour}" th:text="${selectedTour.title}"></p>
         <ul role="alert" th:if="${#fields.hasErrors('*')}">
             <li th:each="error : ${#fields.errors('*')}" th:text="${error}"></li>
         </ul>
