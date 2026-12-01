@@ -1,0 +1,20 @@
+<!doctype html>
+<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head(#{catalog.title})}"></head>
+<body class="bg-stone-50 text-stone-900">
+<main class="mx-auto max-w-3xl space-y-8 px-6 py-12">
+    <nav th:replace="~{layout :: languages('/tours')}"></nav>
+    <a class="underline" th:href="@{/}" th:text="#{inquiry.home}"></a>
+    <h1 class="text-4xl font-semibold" th:text="#{catalog.title}"></h1>
+    <p th:if="${tours.isEmpty()}" th:text="#{catalog.empty}"></p>
+    <ul class="space-y-4" th:unless="${tours.isEmpty()}">
+        <li th:each="tour : ${tours}">
+            <h2 class="text-xl font-semibold">
+                <a class="underline" th:href="@{/tours/{id}(id=${tour.id})}" th:text="${tour.title}"></a>
+            </h2>
+            <p th:text="${tour.summary}"></p>
+        </li>
+    </ul>
+</main>
+</body>
+</html>

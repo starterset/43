@@ -1,0 +1,69 @@
+<!doctype html>
+<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head(${tour.title})}"></head>
+<body class="bg-stone-50 text-stone-900">
+<main class="mx-auto max-w-3xl space-y-8 px-6 py-12" th:with="detailPath=${'/tours/' + tour.id}">
+    <nav th:replace="~{layout :: languages(${detailPath})}"></nav>
+    <a class="underline" th:href="@{/tours}" th:text="#{catalog.title}"></a>
+    <header class="space-y-4">
+        <h1 class="text-4xl font-semibold" th:text="${tour.title}"></h1>
+        <p th:text="${tour.summary}"></p>
+    </header>
+    <dl class="space-y-4">
+        <div>
+            <dt class="font-semibold" th:text="#{catalog.suits}"></dt>
+            <dd th:text="${tour.whomItSuits}"></dd>
+        </div>
+        <div>
+            <dt class="font-semibold" th:text="#{catalog.pace}"></dt>
+            <dd th:text="#{${'catalog.pace.' + tour.pace}}"></dd>
+        </div>
+        <div>
+            <dt class="font-semibold" th:text="#{catalog.signature}"></dt>
+            <dd th:text="${tour.signatureExperience}"></dd>
+        </div>
+        <div>
+            <dt class="font-semibold" th:text="#{catalog.itinerary}"></dt>
+            <dd class="whitespace-pre-line" th:text="${tour.itinerary}"></dd>
+        </div>
+        <div th:unless="${tour.tags.isEmpty()}">
+            <dt class="font-semibold" th:text="#{catalog.tags}"></dt>
+            <dd>
+                <ul class="flex flex-wrap gap-4">
+                    <li th:each="tag : ${tour.tags}" th:text="${tag}"></li>
+                </ul>
+            </dd>
+        </div>
+        <div th:unless="${tour.suitableMonths.isEmpty()}">
+            <dt class="font-semibold" th:text="#{catalog.seasons}"></dt>
+            <dd>
+                <ul class="flex flex-wrap gap-4">
+                    <li th:each="month : ${tour.suitableMonths}" th:text="#{${'catalog.month.' + month}}"></li>
+                </ul>
+            </dd>
+        </div>
+    </dl>
+    <section class="space-y-4">
+        <h2 class="text-xl font-semibold" th:text="#{catalog.price.title}"></h2>
+        <form class="space-y-4" hx-target="#tour-price" method="get"
+              th:action="@{${detailPath}}" th:attr="hx-get=@{/tours/{id}/price(id=${tour.id})}">
+            <p id="price-help" th:text="#{catalog.price.help}"></p>
+            <div class="flex flex-wrap gap-4">
+                <label>
+                    <span th:text="#{inquiry.startDate}"></span>
+                    <input aria-describedby="price-help" name="date" th:value="${panel.date}" type="date">
+                </label>
+                <label>
+                    <span th:text="#{inquiry.preferredMonth}"></span>
+                    <input aria-describedby="price-help" name="month" th:value="${panel.month}" type="month">
+                </label>
+                <button class="underline" th:text="#{catalog.price.check}" type="submit"></button>
+            </div>
+        </form>
+        <div aria-live="polite" id="tour-price">
+            <div th:replace="~{tour-price :: panel}"></div>
+        </div>
+    </section>
+</main>
+</body>
+</html>
