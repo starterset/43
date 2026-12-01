@@ -38,7 +38,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "inquiry.notifications.scheduled=false")
+@SpringBootTest(properties = {
+        "inquiry.notifications.scheduled=false",
+        "inquiry.retention.cron=-"
+})
 @AutoConfigureMockMvc
 @Testcontainers
 @Import(StaffIntegrationTests.RoleEndpoints.class)

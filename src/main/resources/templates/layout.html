@@ -3,6 +3,8 @@
 <head th:fragment="head(title)">
     <meta charset="utf-8">
     <meta content="width=device-width, initial-scale=1" name="viewport">
+    <meta content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"409","swap":true},{"code":"[45]..","swap":false,"error":true}]}'
+          name="htmx-config">
     <title th:text="${title}"></title>
     <link rel="stylesheet" th:href="@{/assets/tailwind.css}">
     <script defer th:src="@{/assets/htmx.min.js}"></script>

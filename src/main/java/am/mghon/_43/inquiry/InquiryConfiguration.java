@@ -5,6 +5,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.annotation.Scheduled;
 
 import java.time.Clock;
 
@@ -17,8 +18,23 @@ class InquiryConfiguration {
 
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnWebApplication
-    @ConditionalOnProperty(name = "inquiry.notifications.scheduled", havingValue = "true", matchIfMissing = true)
     @EnableScheduling
+    static class WebScheduling {
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnWebApplication
+    @ConditionalOnProperty(name = "inquiry.notifications.scheduled", havingValue = "true", matchIfMissing = true)
     static class LeadNotificationScheduling {
+        private final LeadNotificationWorker worker;
+
+        LeadNotificationScheduling(LeadNotificationWorker worker) {
+            this.worker = worker;
+        }
+
+        @Scheduled(fixedDelayString = "${inquiry.notifications.poll-delay:5s}")
+        void poll() {
+            worker.deliver();
+        }
     }
 }

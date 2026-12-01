@@ -2,8 +2,10 @@
 <html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(#{inquiry.detail.title})}"></head>
 <body class="bg-stone-50 text-stone-900">
-<main class="mx-auto max-w-3xl space-y-8 px-6 py-12">
+<main class="mx-auto max-w-3xl space-y-8 px-6 py-12" id="inquiry-detail" th:fragment="detail">
     <h1 class="text-4xl font-semibold" th:text="#{inquiry.detail.title}"></h1>
+    <p role="alert" th:if="${workflowConflict}" th:text="#{inquiry.workflow.conflict}"></p>
+    <p th:text="#{${'inquiry.status.' + workflow.status.name()}}"></p>
     <dl class="space-y-4"
         th:with="snapshot=${inquiry.snapshot}, contactLabel=${'inquiry.contact.' + inquiry.contactMethod.name()}">
         <div>
@@ -45,7 +47,23 @@
             <dd th:text="${inquiry.noticeVersion}"></dd>
         </div>
     </dl>
-    <a class="underline" th:href="@{/staff}" th:text="#{staff.title}"></a>
+    <div class="flex flex-wrap gap-4" hx-select="#inquiry-detail" hx-swap="outerHTML" hx-target="#inquiry-detail">
+        <form method="post" th:action="@{/staff/agent/inquiries/{id}/claim(id=${inquiry.id})}"
+              th:attr="hx-post=@{/staff/agent/inquiries/{id}/claim(id=${inquiry.id})}"
+              th:if="${workflow.claimable}">
+            <button class="rounded bg-stone-900 px-4 py-2 text-white" th:text="#{inquiry.action.claim}"
+                    type="submit"></button>
+        </form>
+        <form method="post" th:action="@{/staff/agent/inquiries/{id}/transition(id=${inquiry.id})}"
+              th:attr="hx-post=@{/staff/agent/inquiries/{id}/transition(id=${inquiry.id})}"
+              th:each="next : ${workflow.nextStatuses}">
+            <input name="from" th:value="${workflow.status.name()}" type="hidden">
+            <input name="to" th:value="${next.name()}" type="hidden">
+            <button class="rounded bg-stone-900 px-4 py-2 text-white" th:text="#{${'inquiry.action.' + next.name()}}"
+                    type="submit"></button>
+        </form>
+    </div>
+    <a class="underline" th:href="@{/staff/agent/inquiries}" th:text="#{inquiry.queue.title}"></a>
 </main>
 </body>
 </html>

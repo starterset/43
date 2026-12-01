@@ -1,0 +1,18 @@
+<!doctype html>
+<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head(#{inquiry.queue.title})}"></head>
+<body class="bg-stone-50 text-stone-900">
+<main class="mx-auto max-w-3xl space-y-8 px-6 py-12">
+    <h1 class="text-4xl font-semibold" th:text="#{inquiry.queue.title}"></h1>
+    <p th:if="${inquiries.isEmpty()}" th:text="#{inquiry.queue.empty}"></p>
+    <ul class="space-y-4">
+        <li th:each="inquiry : ${inquiries}">
+            <a class="underline" th:href="@{/staff/agent/inquiries/{id}(id=${inquiry.id})}"
+               th:text="${inquiry.travelerName}"></a>
+            <span th:text="#{${'inquiry.status.' + inquiry.status.name()}}"></span>
+        </li>
+    </ul>
+    <a class="underline" th:href="@{/staff}" th:text="#{staff.title}"></a>
+</main>
+</body>
+</html>

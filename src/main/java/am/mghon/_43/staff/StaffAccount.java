@@ -38,6 +38,10 @@ public class StaffAccount {
         this.roles.addAll(roles);
     }
 
+    public long id() {
+        return id;
+    }
+
     String passwordHash() {
         return passwordHash;
     }

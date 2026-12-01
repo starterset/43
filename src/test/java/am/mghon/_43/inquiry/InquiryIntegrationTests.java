@@ -1,9 +1,14 @@
 package am.mghon._43.inquiry;
 
+import am.mghon._43.staff.StaffAccountService;
+import am.mghon._43.staff.StaffOperatorCommand;
+import jakarta.persistence.*;
+import org.hibernate.annotations.Immutable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -12,7 +17,6 @@ import org.springframework.mail.MailSendException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mock.web.MockHttpSession;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -22,10 +26,18 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.json.JsonMapper;
 
+import java.io.Console;
 import java.time.*;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.*;
+import java.util.regex.Pattern;
 
+import static am.mghon._43.inquiry.InquiryHandlingService.Result.*;
+import static am.mghon._43.inquiry.InquiryStatus.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
@@ -39,6 +51,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(properties = {
+        "inquiry.retention.cron=-",
         "inquiry.notifications.scheduled=false",
         "inquiry.submission-secret=test-only-key-with-at-least-32-bytes",
         "inquiry.turnstile.site-key=test-site-key",
@@ -56,6 +69,16 @@ class InquiryIntegrationTests {
     @Autowired
     InquiryService service;
     @Autowired
+    InquiryHandlingService handling;
+    @Autowired
+    InquiryRetentionService retention;
+    @Autowired
+    InquiryRetentionWorker retentionWorker;
+    @Autowired
+    InquiryWorkflowRepository workflow;
+    @Autowired
+    StaffAccountService accounts;
+    @Autowired
     SubmissionKeys keys;
     @Autowired
     LeadNotificationWorker worker;
@@ -70,7 +93,11 @@ class InquiryIntegrationTests {
     @Autowired
     MockMvc mvc;
     @Autowired
-    PasswordEncoder passwords;
+    StaffOperatorCommand staffOperator;
+    @Autowired
+    EntityManager entityManager;
+    @Autowired
+    JsonMapper json;
     @MockitoBean
     Clock clock;
     @MockitoBean
@@ -87,7 +114,8 @@ class InquiryIntegrationTests {
 
     @BeforeEach
     void resetDatabaseAndClock() {
-        jdbc.sql("DELETE FROM inquiry").update();
+        new TransactionTemplate(transactions).executeWithoutResult(transaction ->
+                entityManager.createQuery("delete from InquiryWorkflow").executeUpdate());
         when(clock.instant()).thenReturn(NOW);
         when(turnstile.verify("challenge")).thenReturn(true);
     }
@@ -338,10 +366,307 @@ class InquiryIntegrationTests {
         verifyNoInteractions(turnstile);
     }
 
-    private String provision(String login, String role) {
-        long id = jdbc.sql("INSERT INTO staff_account (login, password_hash) VALUES (?, ?) RETURNING id")
-                .params(login, passwords.encode("test password")).query(Long.class).single();
-        jdbc.sql("INSERT INTO staff_account_role (account_id, role) VALUES (?, ?)").params(id, role).update();
+    @ParameterizedTest
+    @CsvSource({"CLAIMED,CONTACTED", "CLAIMED,DECLINED", "CONTACTED,BOOKED", "CONTACTED,DECLINED"})
+    void shouldApplyEachAllowedTransitionAndSetClosureAtMostOnce(InquiryStatus from, InquiryStatus to) {
+        String agent = provision("allowed-" + from + "-" + to, "agent");
+        long id = submitInquiry();
+        advanceTo(id, agent, from);
+
+        assertThat(handling.transition(id, agent, from, to)).isEqualTo(SUCCESS);
+        var updated = workflow.findById(id).orElseThrow();
+        assertThat(updated.status()).isEqualTo(to);
+        assertThat(updated.closedAt()).isEqualTo(to.closed() ? NOW : null);
+
+        when(clock.instant()).thenReturn(NOW.plusSeconds(1));
+        assertThat(handling.transition(id, agent, from, to)).isEqualTo(CONFLICT);
+        assertThat(workflow.findById(id).orElseThrow().closedAt()).isEqualTo(updated.closedAt());
+    }
+
+    @Test
+    void shouldRejectEveryForbiddenTransitionWithoutChangingTheInquiry() {
+        String agent = provision("forbidden-transitions", "agent");
+        for (InquiryStatus from : InquiryStatus.values()) {
+            long id = submitInquiry();
+            advanceTo(id, agent, from);
+            var allowed = switch (from) {
+                case CLAIMED -> List.of(CONTACTED, DECLINED);
+                case CONTACTED -> List.of(BOOKED, DECLINED);
+                case QUEUED, BOOKED, DECLINED -> List.<InquiryStatus>of();
+            };
+            for (InquiryStatus to : InquiryStatus.values()) {
+                if (allowed.contains(to)) {
+                    continue;
+                }
+                assertThat(handling.transition(id, agent, from, to))
+                        .as("%s to %s", from, to).isEqualTo(from == QUEUED ? FORBIDDEN : CONFLICT);
+                var unchanged = workflow.findById(id).orElseThrow();
+                assertThat(unchanged.status()).isEqualTo(from);
+                assertThat(unchanged.closedAt()).isEqualTo(from.closed() ? NOW : null);
+            }
+        }
+    }
+
+    @Test
+    void shouldAllowOnlyEnabledAgentsAndPreserveAssignmentWhenAssigneeIsDisabled() {
+        String agent = provision("assigned-agent", "agent");
+        String other = provision("other-agent", "agent");
+        String editor = provision("editor-only", "editor");
+        String dual = provision("dual-role", "agent", "editor");
+        String disabled = provision("disabled-agent", "agent");
+        accounts.disable(disabled);
+        long id = submitInquiry();
+        assertThat(handling.claim(id, null)).isEqualTo(FORBIDDEN);
+        assertThat(handling.claim(id, editor)).isEqualTo(FORBIDDEN);
+        assertThat(handling.claim(id, disabled)).isEqualTo(FORBIDDEN);
+        assertThat(handling.claim(id, agent)).isEqualTo(SUCCESS);
+        assertThat(handling.transition(id, other, CLAIMED, CONTACTED)).isEqualTo(FORBIDDEN);
+
+        long agentId = accounts.findEnabledAgent(agent).orElseThrow().id();
+        accounts.disable(agent);
+        assertThat(handling.transition(id, agent, CLAIMED, CONTACTED)).isEqualTo(FORBIDDEN);
+        new TransactionTemplate(transactions).executeWithoutResult(transaction ->
+                assertThat(workflow.findById(id).orElseThrow().assignedTo(agentId)).isTrue());
+
+        long dualId = submitInquiry();
+        assertThat(handling.claim(dualId, dual)).isEqualTo(SUCCESS);
+        assertThat(handling.transition(dualId, dual, CLAIMED, CONTACTED)).isEqualTo(SUCCESS);
+        assertThat(handling.queue(dual)).extracting(InquiryHandlingService.QueueEntry::status)
+                .containsExactly(CLAIMED, CONTACTED);
+    }
+
+    @Test
+    void shouldHaveExactlyOneWinnerWhenAgentsClaimConcurrently() throws Exception {
+        long id = submitInquiry();
+        int contenders = 6;
+        var logins = new ArrayList<String>();
+        for (int i = 0; i < contenders; i++) {
+            logins.add(provision("claim-racer-" + i, "agent"));
+        }
+        var winnerUpdated = new CountDownLatch(1);
+        var allowCommit = new CountDownLatch(1);
+        String winner = logins.getFirst();
+        try (var executor = Executors.newFixedThreadPool(contenders)) {
+            var winningResult = executor.submit(() -> new TransactionTemplate(transactions).execute(transaction -> {
+                var result = handling.claim(id, winner);
+                assertThat(result).isEqualTo(SUCCESS);
+                winnerUpdated.countDown();
+                try {
+                    assertThat(allowCommit.await(30, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError("Interrupted while holding the winning claim", interrupted);
+                }
+                return result;
+            }));
+            var competingResults = new ArrayList<Future<InquiryHandlingService.Result>>();
+            try {
+                assertThat(winnerUpdated.await(10, TimeUnit.SECONDS)).isTrue();
+                for (String login : logins.subList(1, contenders)) {
+                    competingResults.add(executor.submit(() -> handling.claim(id, login)));
+                }
+                assertThat(awaitDatabaseLockWaiters(contenders - 1))
+                        .as("competing transactions waiting for the uncommitted claim in PostgreSQL")
+                        .isEqualTo(contenders - 1);
+            } finally {
+                allowCommit.countDown();
+            }
+
+            assertThat(winningResult.get(10, TimeUnit.SECONDS)).isEqualTo(SUCCESS);
+            assertThat(competingResults).hasSize(contenders - 1);
+            for (var result : competingResults) {
+                assertThat(result.get(10, TimeUnit.SECONDS)).isEqualTo(CONFLICT);
+            }
+            long winnerId = accounts.findEnabledAgent(winner).orElseThrow().id();
+            new TransactionTemplate(transactions).executeWithoutResult(transaction -> {
+                var row = workflow.findById(id).orElseThrow();
+                assertThat(row.status()).isEqualTo(CLAIMED);
+                assertThat(row.assignedTo(winnerId)).isTrue();
+            });
+        }
+    }
+
+    private long awaitDatabaseLockWaiters(int expected) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        long blocked;
+        do {
+            blocked = entityManager.createQuery("""
+                            select count(a) from PostgresSession a
+                            where a.databaseName = :database and a.waitEventType = :lockWait
+                            """, Long.class)
+                    .setParameter("database", postgres.getDatabaseName())
+                    .setParameter("lockWait", "Lock")
+                    .getSingleResult();
+            if (blocked == expected) {
+                return blocked;
+            }
+            Thread.sleep(25);
+        } while (System.nanoTime() < deadline);
+        return blocked;
+    }
+
+    @Test
+    void shouldEnforceMvcAccessAndRenderRefreshedDetailFragmentForLostClaim() throws Exception {
+        String agent = provision("mvc-claim-winner", "agent");
+        String other = provision("mvc-claim-loser", "agent", "editor");
+        String editor = provision("mvc-claim-editor", "editor");
+        String queue = "/staff/agent/inquiries";
+        long id = submitInquiry();
+        String path = queue + "/" + id;
+        String transition = path + "/transition";
+
+        mvc.perform(get(queue)).andExpect(redirectedUrl("/staff/login"));
+        mvc.perform(get(queue).with(user(editor))).andExpect(status().isForbidden());
+        mvc.perform(get(path).with(user(editor))).andExpect(status().isForbidden());
+        mvc.perform(post(path + "/claim").with(user(editor)).with(csrf())).andExpect(status().isForbidden());
+        mvc.perform(post(transition).with(user(editor)).with(csrf())
+                        .param("from", "CLAIMED").param("to", "CONTACTED"))
+                .andExpect(status().isForbidden());
+        var language = mvc.perform(get(queue).with(user(other)).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Queued")))
+                .andExpect(content().string(containsString(path)))
+                .andReturn().getResponse().getCookie("language");
+        var detailPage = mvc.perform(get(path).with(user(agent)).param("lang", "en"))
+                .andExpect(content().string(containsString("name=\"_csrf\"")))
+                .andExpect(content().string(containsString("hx-post=\"" + path + "/claim\"")))
+                .andReturn().getResponse().getContentAsString();
+        assertConflictResponsesAreSwapped(detailPage);
+        mvc.perform(post(path + "/claim").with(user(agent))).andExpect(status().isForbidden());
+        mvc.perform(post(queue + "/0/claim").with(user(agent)).with(csrf())).andExpect(status().isNotFound());
+        mvc.perform(post(queue + "/0/transition").with(user(agent)).with(csrf())
+                        .param("from", "CLAIMED").param("to", "CONTACTED"))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(queue + "/0").with(user(agent))).andExpect(status().isNotFound());
+        mvc.perform(post(path + "/claim").with(user(agent)).with(csrf()))
+                .andExpect(status().isSeeOther()).andExpect(redirectedUrl(path));
+        mvc.perform(post(path + "/claim").with(user(other)).with(csrf())
+                        .cookie(language).header("HX-Request", "true"))
+                .andExpect(status().isConflict())
+                .andExpect(content().string(containsString("id=\"inquiry-detail\"")))
+                .andExpect(content().string(containsString("Claimed")))
+                .andExpect(content().string(not(containsString("Claim inquiry"))))
+                .andExpect(content().string(not(containsString("<!doctype html>"))));
+        mvc.perform(post(transition).with(user(other)).with(csrf())
+                        .param("from", "CLAIMED").param("to", "CONTACTED"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(transition).with(user(agent)).with(csrf())
+                        .param("from", "CLAIMED").param("to", "CONTACTED"))
+                .andExpect(status().isSeeOther());
+        accounts.disable(agent);
+        mvc.perform(get(queue).with(user(agent))).andExpect(status().isForbidden());
+        mvc.perform(get(path).with(user(agent))).andExpect(status().isForbidden());
+        mvc.perform(post(path + "/claim").with(user(agent)).with(csrf())).andExpect(status().isForbidden());
+        mvc.perform(post(transition).with(user(agent)).with(csrf())
+                        .param("from", "CONTACTED").param("to", "BOOKED"))
+                .andExpect(status().isForbidden());
+    }
+
+    private void assertConflictResponsesAreSwapped(String page) {
+        var meta = Pattern.compile("<meta\\s+name=\"htmx-config\"\\s+content='([^']+)'").matcher(page);
+        assertThat(meta.find()).as("HTMX configuration in the page head").isTrue();
+        var rules = json.readTree(meta.group(1)).path("responseHandling");
+        for (var rule : rules) {
+            if (Pattern.matches(rule.path("code").asString(), "409")) {
+                assertThat(rule.path("swap").asBoolean()).as("first HTMX rule matching 409").isTrue();
+                return;
+            }
+        }
+        throw new AssertionError("No HTMX response handling rule matches 409");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = InquiryStatus.class, names = {"BOOKED", "DECLINED"})
+    void shouldKeepClosedInquiryOneMicrosecondBeforeExpiryAndCascadeDeleteExactlyAtExpiry(InquiryStatus status) {
+        String agent = provision("retention-boundary-" + status, "agent");
+        Instant closedAt = NOW.plusNanos(123_456_789).truncatedTo(ChronoUnit.MICROS);
+        fixClockAt(closedAt);
+        var submission = service.submit(form(keys.issue(), "Armenia", ContactMethod.EMAIL, "a@example.com", true, true),
+                "challenge");
+        advanceTo(submission.inquiryId(), agent, status);
+        assertThat(workflow.findById(submission.inquiryId()).orElseThrow().closedAt()).isEqualTo(closedAt);
+
+        Instant expiresAt = closedAt.plus(Duration.ofDays(90));
+        fixClockAt(expiresAt.minus(1, ChronoUnit.MICROS));
+        assertThat(retention.deleteExpired()).isZero();
+        assertThat(service.confirmed(submission.submissionUuid())).isTrue();
+        assertDependentsPresent(submission.inquiryId(), true);
+
+        fixClockAt(expiresAt);
+        assertThat(retention.deleteExpired()).isEqualTo(1);
+        assertThat(workflow.findById(submission.inquiryId())).isEmpty();
+        assertThat(service.confirmed(submission.submissionUuid())).isFalse();
+        assertDependentsPresent(submission.inquiryId(), false);
+        assertThat(retention.deleteExpired()).isZero();
+    }
+
+    @Test
+    void shouldDeleteLongExpiredInquiriesAndKeepEveryOpenStatus() {
+        String agent = provision("retention-open-statuses", "agent");
+        fixClockAt(NOW);
+        var ids = new ArrayList<Long>();
+        for (InquiryStatus status : List.of(QUEUED, CLAIMED, CONTACTED, BOOKED, DECLINED)) {
+            long id = submitInquiry();
+            advanceTo(id, agent, status);
+            ids.add(id);
+        }
+
+        fixClockAt(NOW.plus(Duration.ofDays(365)));
+        retentionWorker.cleanUp();
+        assertThat(handling.queue(agent)).extracting(InquiryHandlingService.QueueEntry::id)
+                .containsExactlyElementsOf(ids.subList(0, 3));
+        assertThat(handling.queue(agent)).extracting(InquiryHandlingService.QueueEntry::status)
+                .containsExactly(QUEUED, CLAIMED, CONTACTED);
+        for (long id : ids.subList(0, 3)) {
+            assertDependentsPresent(id, true);
+        }
+        for (long id : ids.subList(3, ids.size())) {
+            assertThat(workflow.findById(id)).isEmpty();
+            assertDependentsPresent(id, false);
+        }
+    }
+
+    private void assertDependentsPresent(long inquiryId, boolean expected) {
+        for (Class<?> type : List.of(ContactRow.class, ConsentRow.class, SnapshotRow.class, LeadNotification.class)) {
+            assertThat(entityManager.find(type, inquiryId) != null)
+                    .as("%s for inquiry %d exists", type.getSimpleName(), inquiryId)
+                    .isEqualTo(expected);
+        }
+    }
+
+    private void fixClockAt(Instant instant) {
+        Clock fixed = Clock.fixed(instant.truncatedTo(ChronoUnit.MICROS), ZoneId.of("Asia/Yerevan"));
+        when(clock.instant()).thenAnswer(invocation -> fixed.instant());
+    }
+
+    private long submitInquiry() {
+        return service.submit(form(keys.issue(), "Armenia", ContactMethod.EMAIL, "a@example.com", true, true),
+                "challenge").inquiryId();
+    }
+
+    private void advanceTo(long id, String agent, InquiryStatus status) {
+        if (status == QUEUED) {
+            return;
+        }
+        assertThat(handling.claim(id, agent)).isEqualTo(SUCCESS);
+        if (status == DECLINED) {
+            assertThat(handling.transition(id, agent, CLAIMED, DECLINED)).isEqualTo(SUCCESS);
+        }
+        if (status == CONTACTED || status == BOOKED) {
+            assertThat(handling.transition(id, agent, CLAIMED, CONTACTED)).isEqualTo(SUCCESS);
+        }
+        if (status == BOOKED) {
+            assertThat(handling.transition(id, agent, CONTACTED, BOOKED)).isEqualTo(SUCCESS);
+        }
+    }
+
+    private String provision(String login, String... roles) {
+        var args = new ArrayList<>(List.of("provision", login));
+        args.addAll(List.of(roles));
+        var console = mock(Console.class);
+        when(console.isTerminal()).thenReturn(true);
+        when(console.readPassword("Password: ")).thenReturn("test password".toCharArray());
+        staffOperator.execute(args.toArray(String[]::new), console);
         return login;
     }
 
@@ -367,5 +692,44 @@ class InquiryIntegrationTests {
     private Instant nextAttempt() {
         return jdbc.sql("SELECT next_attempt_at FROM lead_notification")
                 .query((row, index) -> row.getObject(1, java.time.OffsetDateTime.class).toInstant()).single();
+    }
+
+    @Entity(name = "PostgresSession")
+    @Table(schema = "pg_catalog", name = "pg_stat_activity")
+    @Immutable
+    static class PostgresSession {
+        @Id
+        private int pid;
+        @Column(name = "datname")
+        private String databaseName;
+        @Column(name = "wait_event_type")
+        private String waitEventType;
+    }
+
+    @Entity
+    @Table(name = "inquiry_contact")
+    @Immutable
+    static class ContactRow {
+        @Id
+        @Column(name = "inquiry_id")
+        private long inquiryId;
+    }
+
+    @Entity
+    @Table(name = "inquiry_consent")
+    @Immutable
+    static class ConsentRow {
+        @Id
+        @Column(name = "inquiry_id")
+        private long inquiryId;
+    }
+
+    @Entity
+    @Table(name = "inquiry_snapshot")
+    @Immutable
+    static class SnapshotRow {
+        @Id
+        @Column(name = "inquiry_id")
+        private long inquiryId;
     }
 }

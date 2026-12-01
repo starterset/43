@@ -2,14 +2,16 @@ package am.mghon._43.staff;
 
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.CharBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.Optional;
 import java.util.Set;
 
 @Service
-class StaffAccountService {
+public class StaffAccountService {
     private final StaffAccountRepository repository;
     private final PasswordEncoder encoder;
 
@@ -45,6 +47,20 @@ class StaffAccountService {
     @Transactional
     public void disable(String login) {
         lockAccount(login).disable();
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<StaffAccount> findEnabledAgent(String login) {
+        return login == null ? Optional.empty() : repository.findByLogin(login).filter(this::isEnabledAgent);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<StaffAccount> lockEnabledAgent(String login) {
+        return login == null ? Optional.empty() : repository.findForUpdateByLogin(login).filter(this::isEnabledAgent);
+    }
+
+    private boolean isEnabledAgent(StaffAccount account) {
+        return account.enabled() && account.roles().contains(StaffRole.AGENT);
     }
 
     private StaffAccount lockAccount(String login) {

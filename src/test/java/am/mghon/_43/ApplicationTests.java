@@ -1,6 +1,7 @@
 package am.mghon._43;
 
 import am.mghon._43.inquiry.InquiryDetailsRepository;
+import am.mghon._43.inquiry.InquiryWorkflowRepository;
 import am.mghon._43.inquiry.LeadNotificationRepository;
 import am.mghon._43.staff.StaffAccountRepository;
 import jakarta.servlet.RequestDispatcher;
@@ -19,6 +20,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties = {
         "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration",
+        "inquiry.retention.cron=-",
         "inquiry.notifications.scheduled=false"
 })
 @AutoConfigureMockMvc
@@ -30,6 +32,8 @@ class ApplicationTests {
     private JdbcClient jdbcClient;
     @MockitoBean
     private InquiryDetailsRepository inquiries;
+    @MockitoBean
+    private InquiryWorkflowRepository inquiryWorkflows;
     @MockitoBean
     private LeadNotificationRepository notifications;
     @MockitoBean
