@@ -6,6 +6,7 @@
   dependencies, and acceptance criteria.
 - Work on one plan slice at a time. Open only files relevant to the task. List the files you plan to change
   before editing, and keep diffs focused on the slice.
+- ADRs in docs/adr/ are binding. If the implementation contradicts one, stop and ask instead of working around it.
 - Keep final summaries under 10 lines. Commit only when asked.
 - Leave `build/`, `target/`, `.idea/`, `.github/workflows/`, `application-prod.*`, and secrets untouched.
 
@@ -48,3 +49,23 @@ On Windows, replace `bash ./gradlew` with `gradlew.bat`.
   migration coverage for persistence changes. For a bug fix, write a failing regression test first.
 - Use descriptive test names such as `shouldRejectSubmissionWhenConsentIsMissing` or use `@DisplayName`.
 - Report test output concisely. Include only failures and the details needed to act on them.
+
+## Persistence rules
+
+- Persistence uses Spring Data JPA: `@Entity` classes and repository
+  interfaces. Do not use JdbcClient, JdbcTemplate, or EntityManager native
+  queries for application data access.
+- Prefer derived query methods. For atomic conditional writes (claim, lease,
+  mark sent/failed, retention cleanup), use `@Modifying` + `@Query` with JPQL
+  and named parameters. Return the affected row count (`int`) and have the
+  service interpret `1` as success.
+- Never concatenate values into queries. Pass enums, Instants, and UUIDs as
+  parameters, not string literals.
+- SQL belongs only in Flyway migrations (`src/main/resources/db/migration`).
+- If a requirement cannot be expressed in JPQL (e.g. `FOR UPDATE SKIP LOCKED`,
+  JSONB operators), stop and ask before using a native query, and put it in a
+  repository method annotated `@Query(nativeQuery = true)`, never in a service
+  or ad-hoc class.
+- Do not add dependencies (jOOQ, Querydsl) without approval.
+- Repositories contain data access only. Business rules (transitions,
+  retry schedule, role checks) stay in services.

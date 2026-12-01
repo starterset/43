@@ -27,25 +27,29 @@ class StaffAccountService {
     @Transactional
     public void provision(String login, char[] password, Set<StaffRole> roles) {
         requireRoles(roles);
-        long id = repository.insert(login, encode(password));
-        repository.replaceRoles(id, roles);
+        repository.save(new StaffAccount(login, encode(password), roles));
     }
 
     @Transactional
     public void assignRoles(String login, Set<StaffRole> roles) {
         requireRoles(roles);
-        repository.replaceRoles(repository.lockAccount(login), roles);
+        lockAccount(login).replaceRoles(roles);
     }
 
     @Transactional
     public void resetPassword(String login, char[] password) {
         String hash = encode(password);
-        repository.updatePassword(repository.lockAccount(login), hash);
+        lockAccount(login).resetPassword(hash);
     }
 
     @Transactional
     public void disable(String login) {
-        repository.disable(repository.lockAccount(login));
+        lockAccount(login).disable();
+    }
+
+    private StaffAccount lockAccount(String login) {
+        return repository.findForUpdateByLogin(login)
+                .orElseThrow(() -> new IllegalArgumentException("Unknown staff login"));
     }
 
     private String encode(char[] password) {

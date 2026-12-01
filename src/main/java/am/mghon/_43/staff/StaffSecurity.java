@@ -15,7 +15,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 
-import java.util.Locale;
+import java.util.Arrays;
 
 @Configuration(proxyBeanMethods = false)
 class StaffSecurity {
@@ -28,15 +28,9 @@ class StaffSecurity {
                     || !principal.isAuthenticated()) {
                 return new AuthorizationDecision(false);
             }
-            boolean allowed = accounts.find(principal.getName()).filter(StaffAccountRepository.Account::enabled)
-                    .map(account -> {
-                        for (StaffRole role : roles) {
-                            if (account.roles().contains(role.databaseValue())) {
-                                return true;
-                            }
-                        }
-                        return false;
-                    }).orElse(false);
+            boolean allowed = accounts.findByLogin(principal.getName()).filter(StaffAccount::enabled)
+                    .map(account -> Arrays.stream(roles).anyMatch(account.roles()::contains))
+                    .orElse(false);
             return new AuthorizationDecision(allowed);
         };
     }
@@ -49,11 +43,11 @@ class StaffSecurity {
     @Bean
     @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
     UserDetailsService staffUsers(StaffAccountRepository accounts) {
-        return login -> accounts.find(login)
+        return login -> accounts.findByLogin(login)
                 .map(account -> User.withUsername(login)
                         .password(account.passwordHash())
                         .disabled(!account.enabled() || account.roles().isEmpty())
-                        .roles(account.roles().stream().map(role -> role.toUpperCase(Locale.ROOT))
+                        .roles(account.roles().stream().map(StaffRole::name)
                                 .toArray(String[]::new))
                         .build())
                 .orElseThrow(() -> new UsernameNotFoundException("Unknown staff login"));
@@ -63,7 +57,8 @@ class StaffSecurity {
     @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
     SecurityFilterChain staffSecurityFilterChain(HttpSecurity http, StaffAccountRepository accounts) {
         return http.authorizeHttpRequests(requests -> requests
-                        .requestMatchers("/", "/assets/**", "/staff/login", "/error").permitAll()
+                        .requestMatchers("/", "/assets/**", "/staff/login", "/error", "/callback",
+                                "/callback/confirmation/*").permitAll()
                         .requestMatchers("/staff/editor/**").access(staffAccess(accounts, StaffRole.EDITOR))
                         .requestMatchers("/staff/agent/**").access(staffAccess(accounts, StaffRole.AGENT))
                         .requestMatchers("/staff", "/staff/").access(staffAccess(accounts, StaffRole.values()))

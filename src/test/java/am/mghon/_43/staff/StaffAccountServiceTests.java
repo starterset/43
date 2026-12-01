@@ -1,14 +1,15 @@
 package am.mghon._43.staff;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.Set;
 
 import static am.mghon._43.staff.StaffRole.EDITOR;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class StaffAccountServiceTests {
@@ -25,12 +26,12 @@ class StaffAccountServiceTests {
 
     @Test
     void shouldProvisionWithEncodedPasswordAndRequestedRoles() {
-        when(repository.insert(eq("staff"), anyString())).thenReturn(42L);
-
         service.provision("staff", "new password".toCharArray(), Set.of(EDITOR));
 
-        verify(repository).insert(eq("staff"), argThat(hash -> encoder.matches("new password", hash)));
-        verify(repository).replaceRoles(42L, Set.of(EDITOR));
+        var account = ArgumentCaptor.forClass(StaffAccount.class);
+        verify(repository).save(account.capture());
+        assertThat(encoder.matches("new password", account.getValue().passwordHash())).isTrue();
+        assertThat(account.getValue().roles()).containsExactly(EDITOR);
     }
 
     @Test

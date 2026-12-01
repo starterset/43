@@ -1,0 +1,83 @@
+<!doctype html>
+<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head(#{inquiry.title})}"></head>
+<body class="bg-stone-50 text-stone-900">
+<main class="mx-auto max-w-3xl space-y-8 px-6 py-12">
+    <nav th:replace="~{layout :: languages('/callback')}"></nav>
+    <h1 class="text-4xl font-semibold" th:text="#{inquiry.title}"></h1>
+    <p role="alert" th:if="${inquiryError}" th:text="#{${inquiryError}}"></p>
+    <form class="space-y-8" method="post" th:action="@{/callback}" th:object="${inquiryForm}">
+        <input th:field="*{submissionKey}" type="hidden">
+        <ul role="alert" th:if="${#fields.hasErrors('*')}">
+            <li th:each="error : ${#fields.errors('*')}" th:text="${error}"></li>
+        </ul>
+        <div>
+            <label for="destination" th:text="#{inquiry.destination}"></label>
+            <input class="w-full rounded border px-3 py-2" maxlength="200" required th:field="*{destination}">
+        </div>
+        <div>
+            <label for="travelerName" th:text="#{inquiry.name}"></label>
+            <input autocomplete="name" class="w-full rounded border px-3 py-2" maxlength="200" required
+                   th:field="*{travelerName}">
+        </div>
+        <div>
+            <label for="partySize" th:text="#{inquiry.partySize}"></label>
+            <input class="w-full rounded border px-3 py-2" min="1" required th:field="*{partySize}" type="number">
+        </div>
+        <fieldset aria-describedby="dates-help" class="space-y-4">
+            <legend class="font-semibold" th:text="#{inquiry.dates}"></legend>
+            <p id="dates-help" th:text="#{inquiry.dates.help}"></p>
+            <div hidden id="travel-date-options">
+                <label>
+                    <input checked name="travelDateMode" type="radio" value="exact">
+                    <span th:text="#{inquiry.dates.exact}"></span>
+                </label>
+                <label>
+                    <input name="travelDateMode" type="radio" value="month">
+                    <span th:text="#{inquiry.preferredMonth}"></span>
+                </label>
+            </div>
+            <fieldset class="space-y-4" id="exact-travel-dates">
+                <div>
+                    <label for="startDate" th:text="#{inquiry.startDate}"></label>
+                    <input class="rounded border px-3 py-2" th:field="*{startDate}" type="date">
+                </div>
+                <div>
+                    <label for="endDate" th:text="#{inquiry.endDate}"></label>
+                    <input class="rounded border px-3 py-2" th:field="*{endDate}" type="date">
+                </div>
+            </fieldset>
+            <fieldset id="preferred-travel-month">
+                <label for="preferredMonth" th:text="#{inquiry.preferredMonth}"></label>
+                <input class="rounded border px-3 py-2" pattern="[0-9]{4}-[0-9]{2}" placeholder="YYYY-MM"
+                       th:field="*{preferredMonth}" type="month">
+            </fieldset>
+        </fieldset>
+        <fieldset aria-describedby="contact-help" class="space-y-4">
+            <legend class="font-semibold" th:text="#{inquiry.contact}"></legend>
+            <p id="contact-help" th:text="#{inquiry.contact.help}"></p>
+            <div th:each="method : ${contactMethods}"
+                 th:with="field=${method.name().toLowerCase()}, label=${'inquiry.contact.' + method.name()}">
+                <input required th:field="*{contactMethod}" th:value="${method}" type="radio">
+                <label th:for="${#ids.prev('contactMethod')}" th:text="#{${label}}"></label>
+                <input class="w-full rounded border px-3 py-2" th:aria-label="#{${label}}"
+                       th:attr="inputmode=${field == 'email' ? 'email' : (field == 'telegram' ? 'text' : 'tel')}"
+                       th:field="*{__${field}__}">
+            </div>
+        </fieldset>
+        <label>
+            <input required th:field="*{consent}" type="checkbox">
+            <span th:text="#{${noticeMessage}}"></span>
+        </label>
+        <div class="cf-turnstile" th:attr="data-sitekey=${siteKey},data-action=${turnstileAction}"
+             th:if="${!#strings.isEmpty(siteKey)}"></div>
+        <script async
+                defer src="https://challenges.cloudflare.com/turnstile/v0/api.js" th:if="${!#strings.isEmpty(siteKey)}"></script>
+        <div>
+            <button class="rounded bg-stone-900 px-4 py-2 text-white" th:text="#{inquiry.submit}"></button>
+        </div>
+    </form>
+</main>
+<script defer th:src="@{/assets/inquiry-dates.js}"></script>
+</body>
+</html>

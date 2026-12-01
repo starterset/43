@@ -38,7 +38,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+@SpringBootTest(properties = "inquiry.notifications.scheduled=false")
 @AutoConfigureMockMvc
 @Testcontainers
 @Import(StaffIntegrationTests.RoleEndpoints.class)
@@ -68,10 +68,10 @@ class StaffIntegrationTests {
         char[] password = "initial password".toCharArray();
         command.execute(new String[]{"provision", "provisioned", "editor", "agent"}, terminal(password));
         assertThat(password).containsOnly('\0');
-        var account = repository.find("provisioned").orElseThrow();
+        var account = repository.findByLogin("provisioned").orElseThrow();
         assertThat(account.enabled()).isTrue();
         assertThat(account.passwordHash()).startsWith("{bcrypt}").doesNotContain("initial password");
-        assertThat(account.roles()).containsExactlyInAnyOrder("editor", "agent");
+        assertThat(account.roles()).containsExactlyInAnyOrder(EDITOR, AGENT);
 
         long id = jdbc.sql("SELECT id FROM staff_account WHERE login = 'provisioned'").query(Long.class).single();
         assertThatThrownBy(() -> service.provision("provisioned", "another password".toCharArray(), Set.of(EDITOR)))
@@ -100,7 +100,7 @@ class StaffIntegrationTests {
         try {
             assertThatThrownBy(() -> service.provision("rollback-test", "initial password".toCharArray(), Set.of(EDITOR)))
                     .hasStackTraceContaining("test grant rejection");
-            assertThat(repository.find("rollback-test")).isEmpty();
+            assertThat(repository.findByLogin("rollback-test")).isEmpty();
         } finally {
             jdbc.sql("DROP TRIGGER reject_rollback_grant ON staff_account_role").update();
             jdbc.sql("DROP FUNCTION reject_rollback_grant()").update();
@@ -139,7 +139,7 @@ class StaffIntegrationTests {
         mvc.perform(get("/staff").session(session)).andExpect(status().isForbidden());
         signIn(login, "initial password").andExpect(unauthenticated())
                 .andExpect(redirectedUrl("/staff/login?error"));
-        assertThat(repository.find(login).orElseThrow().roles()).containsExactly("agent");
+        assertThat(repository.findByLogin(login).orElseThrow().roles()).containsExactly(AGENT);
     }
 
     @Test
@@ -157,7 +157,7 @@ class StaffIntegrationTests {
     void shouldRequireInteractiveTerminalToProvisionAnAccount() {
         assertThatThrownBy(() -> command.execute(new String[]{"provision", "no-terminal", "agent"}, null))
                 .isInstanceOf(IllegalStateException.class);
-        assertThat(repository.find("no-terminal")).isEmpty();
+        assertThat(repository.findByLogin("no-terminal")).isEmpty();
     }
 
     private Console terminal(char[] password) {

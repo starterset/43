@@ -12,19 +12,47 @@ Obtain approval for the missing Gradle dependencies for Flyway with PostgreSQL s
 
 ## 2. Callback request · depends on 1
 
-**Open before this slice**
+Slice 2 is complete when both sub-slices meet their definitions of done.
 
-- [ ] Define the form submission key, its lifetime and unique constraint, and the response to a replay or changed payload. Test concurrent retries produce one inquiry and one Lead Notification.
-- [ ] Map queue, claim, contacted, booked, and declined transitions to permitted actors. Specify the atomic claim and the response to the losing agent.
-- [ ] Specify required formats for email, Telegram, WhatsApp, and international phone. Test that only the selected method is validated and retained with its consent time and notice version.
-- [ ] Define inquiry relationships and constraints for contact, consent, assigned staff, notification, and snapshot. Allow destination-only submissions and plan the optional Tour Template reference for slice 3.
-- [ ] Specify the version field and JSONB fields for a direct Inquiry Snapshot, including which questionnaire fields are absent.
-- [ ] Define delivery states, retry delays, attempt limit, and terminal failure handling independently of inquiry status.
-- [ ] Define cleanup eligibility from the booked or declined closure timestamp. Test just before and at 90 days, deletion of related data, and retention of open inquiries.
+### 2a. Submit and notify · depends on 1
 
-Deliver the direct destination inquiry before catalog data exists. Add inquiry, consent, and notification storage, the public form and confirmation, agent queue and detail views, claim and closure actions, mail retry, and retention cleanup. Commit the inquiry and pending notification together.
+- Issue a signed submission UUID valid for 24 hours. Enforce uniqueness until inquiry deletion. An identical
+  replay gets the original confirmation, a changed payload gets HTTP 409, and an expired form prompts the
+  traveler to refresh. Concurrent retries create one inquiry and one pending Lead Notification.
+- Validate and retain only the selected contact. Accept a single email address, a Telegram username of
+  5–32 ASCII letters, digits, or underscores with an optional leading `@`, or a WhatsApp or phone number
+  with a leading `+` and 2–15 digits starting with 1–9 after removing spaces, hyphens, and parentheses.
+  Require initially unchecked consent and record the server consent time and displayed notice version.
+- Commit each inquiry with one contact, consent record, immutable snapshot, and notification in one
+  transaction. Give each dependent row a unique, cascading inquiry foreign key. The staff assignment
+  foreign key is null until claim. Accept destination-only requests and add the optional Tour Template
+  foreign key in slice 3.
+- Store `schema_version = 1` separately from snapshot JSONB. Store `destination`, `partySize`, and either
+  `startDate` and `endDate` or `preferredMonth`. Omit profile, rankings, match reasons, prices, itinerary,
+  and adjustments.
+- Show committed inquiries immediately in the read-only agent queue and detail view. A scheduled worker
+  emails the shared inbox an agent-authenticated detail link. Delivery moves through pending, in-flight,
+  sent, or terminal failure independently of inquiry status. Retry after 1 minute, 5 minutes, 30 minutes,
+  and 2 hours. The fifth failure alerts operators and ends automatic retries.
+  See [ADR 0004](adr/0004-inquiry-submission-and-notification.md).
 
-**Done when.** Test all four contact methods, exact dates and month-only requests, missing consent, duplicate submission, concurrent claims, mail failure and retry, and deletion at the 90-day boundary. A traveler can submit while mail is unavailable.
+**Done when.** A traveler receives confirmation while mail is unavailable and the inquiry is immediately
+visible to agents. The email link opens the detail after agent sign-in. JUnit and PostgreSQL Testcontainers
+coverage verifies the migration, all four contacts, both date modes, missing consent, replay, expiry,
+concurrent retries, and outbox recovery, successful retry, and terminal failure.
+
+### 2b. Agent handling and retention cleanup · depends on 2a
+
+- An enabled agent claims a queued, unassigned inquiry with one conditional database update. A competing
+  claim that loses returns HTTP 409 and refreshes the view. Only the enabled assignee can move claimed to
+  contacted or declined, or contacted to booked or declined. Closing sets `closed_at` once. Disabling an
+  account preserves its assignment. Editor-only accounts cannot access inquiries.
+- Daily cleanup deletes booked or declined inquiries and their contact, consent, snapshot, notification,
+  and submission key once `closed_at` is at least 90 elapsed days old. Preserve all open inquiries.
+
+**Done when.** JUnit and PostgreSQL Testcontainers coverage verifies authorized transitions, role and
+assignee checks, exactly one winner under concurrent claims, and cleanup immediately before and exactly
+at the 90-day threshold, including dependent deletion and open-inquiry retention.
 
 ## 3. Tour catalog · depends on 2
 

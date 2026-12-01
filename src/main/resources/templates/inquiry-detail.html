@@ -1,0 +1,51 @@
+<!doctype html>
+<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head(#{inquiry.detail.title})}"></head>
+<body class="bg-stone-50 text-stone-900">
+<main class="mx-auto max-w-3xl space-y-8 px-6 py-12">
+    <h1 class="text-4xl font-semibold" th:text="#{inquiry.detail.title}"></h1>
+    <dl class="space-y-4"
+        th:with="snapshot=${inquiry.snapshot}, contactLabel=${'inquiry.contact.' + inquiry.contactMethod.name()}">
+        <div>
+            <dt class="font-semibold" th:text="#{inquiry.destination}"></dt>
+            <dd th:text="${snapshot.destination}"></dd>
+        </div>
+        <div>
+            <dt class="font-semibold" th:text="#{inquiry.detail.name}"></dt>
+            <dd th:text="${inquiry.travelerName}"></dd>
+        </div>
+        <div>
+            <dt class="font-semibold" th:text="#{inquiry.partySize}"></dt>
+            <dd th:text="${snapshot.partySize}"></dd>
+        </div>
+        <div th:if="${snapshot.preferredMonth}">
+            <dt class="font-semibold" th:text="#{inquiry.preferredMonth}"></dt>
+            <dd th:text="${snapshot.preferredMonth}"></dd>
+        </div>
+        <th:block th:unless="${snapshot.preferredMonth}">
+            <div>
+                <dt class="font-semibold" th:text="#{inquiry.startDate}"></dt>
+                <dd th:text="${snapshot.startDate}"></dd>
+            </div>
+            <div>
+                <dt class="font-semibold" th:text="#{inquiry.endDate}"></dt>
+                <dd th:text="${snapshot.endDate}"></dd>
+            </div>
+        </th:block>
+        <div>
+            <dt class="font-semibold" th:text="#{${contactLabel}}"></dt>
+            <dd th:text="${inquiry.contactValue}"></dd>
+        </div>
+        <div>
+            <dt class="font-semibold" th:text="#{inquiry.detail.consentedAt}"></dt>
+            <dd th:text="${inquiry.consentedAt}"></dd>
+        </div>
+        <div>
+            <dt class="font-semibold" th:text="#{inquiry.detail.noticeVersion}"></dt>
+            <dd th:text="${inquiry.noticeVersion}"></dd>
+        </div>
+    </dl>
+    <a class="underline" th:href="@{/staff}" th:text="#{staff.title}"></a>
+</main>
+</body>
+</html>

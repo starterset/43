@@ -1,0 +1,11 @@
+<!doctype html>
+<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head(#{inquiry.confirmation.title})}"></head>
+<body class="bg-stone-50 text-stone-900">
+<main class="mx-auto max-w-3xl space-y-8 px-6 py-12">
+    <h1 class="text-4xl font-semibold" th:text="#{inquiry.confirmation.title}"></h1>
+    <p th:text="#{inquiry.confirmation.body}"></p>
+    <a class="underline" th:href="@{/}" th:text="#{inquiry.home}"></a>
+</main>
+</body>
+</html>
