@@ -45,11 +45,19 @@ public class TourTranslation {
         this.template = template;
         this.language = language;
         this.status = status;
+        changeCopy(title, summary, whomItSuits, signatureExperience, itinerary);
+    }
+
+    void changeCopy(String title, String summary, String whomItSuits, String signatureExperience, String itinerary) {
         this.title = title;
         this.summary = summary;
         this.whomItSuits = whomItSuits;
         this.signatureExperience = signatureExperience;
         this.itinerary = itinerary;
+    }
+
+    void changeStatus(TranslationStatus status) {
+        this.status = status;
     }
 
     public Long id() {

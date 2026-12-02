@@ -1,0 +1,38 @@
+<!doctype html>
+<html th:replace="~{editor/layout :: page(#{editor.translation.language(#{${'language.' + #strings.toLowerCase(language.name())}})}, ~{::section})}"
+      xmlns:th="http://www.thymeleaf.org">
+<section class="space-y-4">
+    <a class="underline" hx-boost="true" th:href="@{/staff/editor/tours/{id}(id=${templateId})}"
+       th:text="#{editor.tour.identifier(${templateId})}"></a>
+    <p th:text="#{${'editor.status.' + (translationStatus ?: 'NEW')}}"></p>
+    <th:block th:replace="~{editor/layout :: domainError}"></th:block>
+    <div th:if="${transition != null}" th:object="${transition}">
+        <ul th:replace="~{editor/layout :: errors('*')}"></ul>
+    </div>
+    <form class="space-y-4" method="post" th:action="@{${path}}" th:object="${form}">
+        <input th:field="*{revision}" type="hidden">
+        <ul th:replace="~{editor/layout :: errors('*')}"></ul>
+        <div>
+            <label for="title" th:text="#{editor.field.title}"></label>
+            <input class="w-full rounded border px-3 py-2" th:field="*{title}">
+        </div>
+        <div th:each="field : ${ {'summary', 'whomItSuits', 'signatureExperience', 'itinerary'} }">
+            <label th:for="${field}" th:text="#{${'editor.field.' + field}}"></label>
+            <textarea class="w-full rounded border px-3 py-2" rows="4" th:field="*{__${field}__}"></textarea>
+        </div>
+        <button class="rounded bg-stone-900 px-4 py-2 text-white"
+                th:text="${translationStatus == null or translationStatus.name() == 'DRAFT'} ? #{editor.draft} : #{editor.save}"></button>
+    </form>
+    <form method="post"
+          th:action="@{${path + '/publish'}}" th:if="${translationStatus != null and translationStatus.name() != 'PUBLISHED'}">
+        <input name="revision" th:value="${currentRevision}" type="hidden">
+        <p th:text="#{editor.publish.help}"></p>
+        <button class="rounded border px-3 py-2" th:text="#{editor.publish}"></button>
+    </form>
+    <form method="post"
+          th:action="@{${path + '/withdraw'}}" th:if="${translationStatus != null and translationStatus.name() == 'PUBLISHED'}">
+        <input name="revision" th:value="${currentRevision}" type="hidden">
+        <button class="rounded border px-3 py-2" th:text="#{editor.withdraw}"></button>
+    </form>
+</section>
+</html>

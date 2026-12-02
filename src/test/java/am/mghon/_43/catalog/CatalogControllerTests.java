@@ -1,5 +1,7 @@
 package am.mghon._43.catalog;
 
+import am.mghon._43.staff.StaffAccountFixtures;
+import am.mghon._43.staff.StaffAccountRepository;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,12 +18,16 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(properties = {
         "inquiry.retention.cron=-",
@@ -32,6 +38,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Testcontainers
 @Transactional
 class CatalogControllerTests {
+    private static final Pattern REVISION = Pattern.compile("name=\"revision\" value=\"([a-f0-9]+)\"");
+
     @Container
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
     @Autowired
@@ -44,6 +52,8 @@ class CatalogControllerTests {
     SeasonalRateRepository rates;
     @Autowired
     TagRepository tags;
+    @Autowired
+    StaffAccountRepository staff;
     private CatalogFixtures fixtures;
 
     @DynamicPropertySource
@@ -88,6 +98,10 @@ class CatalogControllerTests {
         assertUnavailable(fixtures.gap().id(), "ru"); // Withdrawn
         assertUnavailable(fixtures.fullMonth().id(), "hy"); // Missing translation
         assertUnavailable(Long.MAX_VALUE, "en");
+    }
+
+    private static String tourLink(long id) {
+        return "href=\"/tours/" + id + "\"";
     }
 
     @Test
@@ -157,6 +171,60 @@ class CatalogControllerTests {
         mvc.perform(get("/tours/{id}", tour.id()).param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString("untranslated-tag"))));
+    }
+
+    @Test
+    void shouldUpdatePublicVisibilityOnlyInTheLanguagePublishedOrWithdrawnByAnEditor() throws Exception {
+        staff.save(StaffAccountFixtures.editor());
+        var interest = tags.save(new Tag("wildlife", TagCategory.INTEREST, "Կենդանիներ", "Wildlife", "Животные"));
+        var region = tags.save(new Tag("lorri", TagCategory.REGION, "Լոռի", "Lorri", "Лори"));
+        var tour = templates.save(new TourTemplate(TourPace.MODERATE, Set.of(interest, region), Set.of(5)));
+        String armenianTitle = "Անտառի արահետը";
+        String englishTitle = "Woodland trail";
+        translations.save(CatalogFixtures.translation(tour, TourLanguage.HY, TranslationStatus.DRAFT, armenianTitle));
+        translations.save(CatalogFixtures.translation(tour, TourLanguage.EN, TranslationStatus.DRAFT, englishTitle));
+        long id = tour.id();
+
+        changePublication(id, TourLanguage.HY, "publish");
+        assertPublished(id, "hy", armenianTitle);
+        assertUnavailable(id, "en");
+        assertUnavailable(id, "ru");
+        assertOmittedFromList(id, "en");
+        assertOmittedFromList(id, "ru");
+
+        changePublication(id, TourLanguage.EN, "publish");
+        assertPublished(id, "en", englishTitle);
+
+        changePublication(id, TourLanguage.EN, "withdraw");
+        assertUnavailable(id, "en");
+        assertOmittedFromList(id, "en");
+        assertPublished(id, "hy", armenianTitle);
+    }
+
+    private void changePublication(long id, TourLanguage language, String action) throws Exception {
+        String path = "/staff/editor/tours/" + id + "/translations/" + language;
+        var response = mvc.perform(get(path).with(user("editor")))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        var revision = REVISION.matcher(response.getContentAsString());
+        assertTrue(revision.find(), "Missing form revision for " + path);
+        mvc.perform(post(path + "/" + action).with(user("editor")).with(csrf()).param("revision", revision.group(1)))
+                .andExpect(redirectedUrl(path));
+    }
+
+    private void assertPublished(long id, String language, String title) throws Exception {
+        mvc.perform(get("/tours").param("lang", language))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(tourLink(id))))
+                .andExpect(content().string(containsString(title)));
+        mvc.perform(get("/tours/{id}", id).param("lang", language))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(title)));
+    }
+
+    private void assertOmittedFromList(long id, String language) throws Exception {
+        mvc.perform(get("/tours").param("lang", language))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString(tourLink(id)))));
     }
 
     private void assertUnavailable(long id, String language) throws Exception {

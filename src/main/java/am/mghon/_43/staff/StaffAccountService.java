@@ -54,6 +54,12 @@ public class StaffAccountService {
         return login == null ? Optional.empty() : repository.findByLogin(login).filter(this::isEnabledAgent);
     }
 
+    @Transactional(readOnly = true)
+    public boolean isEnabledEditor(String login) {
+        return repository.findByLogin(login).filter(StaffAccount::enabled)
+                .map(account -> account.roles().contains(StaffRole.EDITOR)).orElse(false);
+    }
+
     @Transactional(propagation = Propagation.MANDATORY)
     public Optional<StaffAccount> lockEnabledAgent(String login) {
         return login == null ? Optional.empty() : repository.findForUpdateByLogin(login).filter(this::isEnabledAgent);

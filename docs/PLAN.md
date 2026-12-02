@@ -73,8 +73,10 @@ despite later catalog changes.
 
 **Open before this slice**
 
-- [ ] List the required template fields, tag data, and localized fields for publishing a translation, allowing for dates with no applicable Seasonal Rate.
-- [ ] Apply one public URL rule across localized content. Serve the published translation in the requested language and return HTTP 404 for missing, draft, or withdrawn translations. Cover withdrawal of one language while another stays published.
+- [x] Define the shared and localized publication requirements, including publication without seasonal rates.
+  See [Publishing](slice-4-notes.md#publishing).
+- [x] Define the public list and direct URL behavior when a translation is missing, draft, published, or withdrawn.
+  See [Status and visibility](slice-4-notes.md#status-and-visibility).
 
 Deliver editor forms and publishing services for templates, tags, translations, seasons, and prices. Specialists can now enter and review the 12 launch tours through admin.
 

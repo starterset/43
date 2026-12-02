@@ -1,0 +1,38 @@
+<!doctype html>
+<html th:replace="~{editor/layout :: page(${tag == null} ? #{editor.tag.new} : #{editor.tag.edit}, ~{::section})}"
+      xmlns:th="http://www.thymeleaf.org">
+<section>
+    <th:block th:replace="~{editor/layout :: domainError}"></th:block>
+    <form class="space-y-4" method="post" th:action="@{${path}}" th:object="${form}">
+        <ul th:replace="~{editor/layout :: errors('*')}"></ul>
+        <div th:if="${tag == null}">
+            <label for="code" th:text="#{editor.field.code}"></label>
+            <input class="w-full rounded border px-3 py-2" maxlength="100" required th:field="*{code}">
+        </div>
+        <div th:if="${tag == null}">
+            <label for="category" th:text="#{editor.field.category}"></label>
+            <select class="rounded border px-3 py-2" required th:field="*{category}">
+                <option th:text="#{editor.choose}" value=""></option>
+                <option th:each="category : ${categories}" th:text="#{${'editor.category.' + category}}"
+                        th:value="${category}"></option>
+            </select>
+        </div>
+        <div th:if="${tag != null}">
+            <input name="code" th:value="${tag.code}" type="hidden">
+            <input name="category" th:value="${tag.category}" type="hidden">
+            <input th:field="*{revision}" type="hidden">
+            <dl>
+                <dt th:text="#{editor.field.code}"></dt>
+                <dd th:text="${tag.code}"></dd>
+                <dt th:text="#{editor.field.category}"></dt>
+                <dd th:text="#{${'editor.category.' + tag.category}}"></dd>
+            </dl>
+        </div>
+        <div th:each="field : ${ {'hy', 'en', 'ru'} }">
+            <label th:for="${field}" th:text="#{${'editor.field.' + field}}"></label>
+            <input class="w-full rounded border px-3 py-2" required th:field="*{__${field}__}">
+        </div>
+        <button class="rounded bg-stone-900 px-4 py-2 text-white" th:text="#{editor.save}"></button>
+    </form>
+</section>
+</html>

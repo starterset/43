@@ -1,0 +1,15 @@
+<!doctype html>
+<html th:replace="~{editor/layout :: page(#{editor.tours}, ~{::section})}" xmlns:th="http://www.thymeleaf.org">
+<section class="space-y-4" hx-boost="true">
+    <th:block th:replace="~{editor/layout :: domainError}"></th:block>
+    <a class="underline" th:href="@{/staff/editor/tours/new}" th:if="${domainError == null}"
+       th:text="#{editor.tour.new}"></a>
+    <p th:if="${domainError == null and #lists.isEmpty(templates)}" th:text="#{editor.tours.empty}"></p>
+    <ul class="space-y-4">
+        <li th:each="item : ${templates}">
+            <a class="underline" th:href="@{/staff/editor/tours/{id}(id=${item.id})}"
+               th:text="${#strings.isEmpty(#strings.trim(item.title))} ? #{editor.tour.identifier(${item.id})} : ${item.title}"></a>
+        </li>
+    </ul>
+</section>
+</html>

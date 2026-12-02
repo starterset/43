@@ -17,6 +17,7 @@ class StaffController {
     @GetMapping({"/staff", "/staff/"})
     String landing(Principal principal, Model model) {
         model.addAttribute("inquiryAgent", principal != null && accounts.findEnabledAgent(principal.getName()).isPresent());
+        model.addAttribute("catalogEditor", principal != null && accounts.isEnabledEditor(principal.getName()));
         return "staff";
     }
 

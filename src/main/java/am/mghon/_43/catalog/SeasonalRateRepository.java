@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 public interface SeasonalRateRepository extends JpaRepository<SeasonalRate, Long> {
@@ -13,4 +14,8 @@ public interface SeasonalRateRepository extends JpaRepository<SeasonalRate, Long
             where r.template.id = :templateId and :date between r.startDate and r.endDate
             """)
     Optional<SeasonalRate> findCoveringDate(@Param("templateId") long templateId, @Param("date") LocalDate date);
+
+    List<SeasonalRate> findByTemplateIdOrderByStartDateAsc(long templateId);
+
+    Optional<SeasonalRate> findByTemplateIdAndId(long templateId, long id);
 }

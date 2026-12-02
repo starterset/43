@@ -1,0 +1,15 @@
+<!doctype html>
+<html th:replace="~{editor/layout :: page(#{editor.tags}, ~{::section})}" xmlns:th="http://www.thymeleaf.org">
+<section class="space-y-4" hx-boost="true">
+    <a class="underline" th:href="@{/staff/editor/tags/new}" th:text="#{editor.tag.new}"></a>
+    <p th:if="${#lists.isEmpty(tags)}" th:text="#{editor.tags.empty}"></p>
+    <ul class="space-y-4">
+        <li th:each="tag : ${tags}">
+            <a class="underline" th:href="@{/staff/editor/tags/{id}(id=${tag.id})}"
+               th:text="${tag.label(language)}"></a>
+            <span th:text="${tag.code}"></span>
+            <span th:text="#{${'editor.category.' + tag.category}}"></span>
+        </li>
+    </ul>
+</section>
+</html>

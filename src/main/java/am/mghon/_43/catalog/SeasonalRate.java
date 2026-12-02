@@ -29,6 +29,10 @@ public class SeasonalRate {
 
     public SeasonalRate(TourTemplate template, LocalDate startDate, LocalDate endDate, long amountAmd) {
         this.template = template;
+        changeRate(startDate, endDate, amountAmd);
+    }
+
+    void changeRate(LocalDate startDate, LocalDate endDate, long amountAmd) {
         this.startDate = startDate;
         this.endDate = endDate;
         this.amountAmd = amountAmd;

@@ -1,0 +1,68 @@
+<!doctype html>
+<html th:replace="~{editor/layout :: page(#{editor.rates}, ~{::section})}" xmlns:th="http://www.thymeleaf.org">
+<section class="space-y-4">
+    <a class="underline" hx-boost="true" th:href="@{/staff/editor/tours/{id}(id=${templateId})}"
+       th:text="#{editor.tour.identifier(${templateId})}"></a>
+    <p th:if="${#lists.isEmpty(rates)}" th:text="#{editor.rates.empty}"></p>
+    <table class="w-full" th:unless="${#lists.isEmpty(rates)}">
+        <thead>
+        <tr>
+            <th scope="col" th:text="#{editor.field.startDate}"></th>
+            <th scope="col" th:text="#{editor.field.endDate}"></th>
+            <th scope="col" th:text="#{editor.field.amountAmd}"></th>
+            <th scope="col" th:text="#{editor.actions}"></th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="rate : ${rates}">
+            <td th:text="${rate.values.startDate}"></td>
+            <td th:text="${rate.values.endDate}"></td>
+            <td th:text="${rate.values.amountAmd}"></td>
+            <td class="flex flex-wrap gap-4">
+                <a class="underline" hx-boost="true"
+                   th:href="@{/staff/editor/tours/{id}/rates/{rateId}(id=${templateId},rateId=${rate.id})}"
+                   th:text="#{editor.edit}"></a>
+                <form method="post"
+                      th:action="@{/staff/editor/tours/{id}/rates/{rateId}/remove(id=${templateId},rateId=${rate.id})}">
+                    <input name="revision" th:value="${rate.revision}" type="hidden">
+                    <button class="underline" th:text="#{editor.remove}"></button>
+                </form>
+            </td>
+        </tr>
+        </tbody>
+    </table>
+    <div th:if="${removal != null}" th:object="${removal}">
+        <ul th:replace="~{editor/layout :: errors('*')}"></ul>
+    </div>
+    <form class="space-y-4" hx-boost="true" hx-push-url="true" hx-select="main"
+          hx-swap="outerHTML" hx-target="closest main" method="post" th:action="@{${path}}" th:object="${form}">
+        <input th:field="*{revision}" th:if="${rateId != null}" type="hidden">
+        <fieldset class="space-y-4">
+            <legend class="font-semibold"
+                    th:text="${rateId == null} ? #{editor.rate.new} : #{editor.rate.edit}"></legend>
+            <th:block th:replace="~{editor/layout :: domainError}"></th:block>
+            <ul th:replace="~{editor/layout :: errors('*')}"></ul>
+            <div>
+                <label for="startDate" th:text="#{editor.field.startDate}"></label>
+                <input class="rounded border px-3 py-2" required th:aria-describedby="${domainError == 'editor.error.RATE_OVERLAP' ? 'editor-domain-error' : null}" th:aria-invalid="${domainError == 'editor.error.RATE_OVERLAP' ? 'true' : null}"
+                       th:field="*{startDate}"
+                       type="date">
+            </div>
+            <div>
+                <label for="endDate" th:text="#{editor.field.endDate}"></label>
+                <input class="rounded border px-3 py-2" required th:aria-describedby="${domainError == 'editor.error.RATE_OVERLAP' ? 'editor-domain-error' : null}" th:aria-invalid="${domainError == 'editor.error.RATE_OVERLAP' ? 'true' : null}"
+                       th:field="*{endDate}"
+                       type="date">
+            </div>
+            <div>
+                <label for="amountAmd" th:text="#{editor.field.amountAmd}"></label>
+                <input class="rounded border px-3 py-2" min="0" required th:field="*{amountAmd}" type="number">
+            </div>
+        </fieldset>
+        <button class="rounded bg-stone-900 px-4 py-2 text-white"
+                th:text="${rateId == null} ? #{editor.add} : #{editor.save}"></button>
+        <a class="underline" hx-boost="true" th:href="@{/staff/editor/tours/{id}/rates(id=${templateId})}"
+           th:if="${rateId != null}" th:text="#{editor.cancel}"></a>
+    </form>
+</section>
+</html>

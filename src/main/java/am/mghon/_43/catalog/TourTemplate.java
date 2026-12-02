@@ -13,7 +13,6 @@ public class TourTemplate {
     private Long id;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
     private TourPace pace;
 
     @ManyToMany
@@ -30,9 +29,19 @@ public class TourTemplate {
     }
 
     public TourTemplate(TourPace pace, Set<Tag> tags, Set<Integer> suitableMonths) {
-        this.pace = pace;
         this.tags.addAll(tags);
+        changeDetails(pace, suitableMonths);
+    }
+
+    void changeDetails(TourPace pace, Set<Integer> suitableMonths) {
+        this.pace = pace;
+        this.suitableMonths.clear();
         this.suitableMonths.addAll(suitableMonths);
+    }
+
+    void assignTags(Set<Tag> tags) {
+        this.tags.clear();
+        this.tags.addAll(tags);
     }
 
     public Long id() {

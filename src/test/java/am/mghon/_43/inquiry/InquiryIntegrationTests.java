@@ -294,6 +294,151 @@ class InquiryIntegrationTests {
                 .andExpect(content().string(containsString(priced ? "180,000 AMD" : "Request a quote")));
     }
 
+    private static MockHttpServletRequestBuilder editorPost(String path, MockHttpSession session) {
+        return post(path).session(session).with(csrf()).cookie(new Cookie("language", "en"));
+    }
+
+    private static MockHttpServletRequestBuilder editorRate(String path, MockHttpSession session,
+                                                            String start, String end, String amount) {
+        return editorPost(path, session).param("startDate", start).param("endDate", end).param("amountAmd", amount);
+    }
+
+    @Test
+    void shouldCompleteEditorTourLifecycleWithoutChangingSubmittedSnapshots() throws Exception {
+        String editor = provision("lifecycle-editor", "editor");
+        String agent = provision("lifecycle-agent", "agent");
+        var session = (MockHttpSession) mvc.perform(post("/staff/login").with(csrf())
+                        .param("username", editor).param("password", "test password"))
+                .andExpect(redirectedUrl("/staff"))
+                .andReturn().getRequest().getSession(false);
+
+        long legacyInquiryId = submitInquiry();
+        String interest = createEditorTag(session, "forest-walking", "INTEREST", "Forest walking");
+        String region = createEditorTag(session, "lori", "REGION", "Lori");
+        String newTour = "/staff/editor/tours/new";
+        mvc.perform(post(newTour).with(user(agent)).with(csrf())
+                        .param("pace", "RELAXED").param("suitableMonths", "5").param("tagIds", interest, region))
+                .andExpect(status().isForbidden());
+        String tour = mvc.perform(editorPost(newTour, session)
+                        .param("pace", "RELAXED").param("suitableMonths", "5").param("tagIds", interest, region))
+                .andExpect(status().isFound()).andReturn().getResponse().getRedirectedUrl();
+        assertThat(tour).matches("/staff/editor/tours/[0-9]+");
+        long tourId = Long.parseLong(tour.substring(tour.lastIndexOf('/') + 1));
+        assertThat(entityManager.createQuery("""
+                select tag.code from TourTemplate t join t.tags tag where t.id = :tourId
+                """, String.class).setParameter("tourId", tourId).getResultList())
+                .containsExactlyInAnyOrder("forest-walking", "lori");
+        String detail = "/tours/" + tourId;
+        String translation = tour + "/translations/EN";
+        saveEditorCopy(session, translation, "Lori forest walk");
+        assertTourUnavailable(detail, "en");
+
+        mvc.perform(editorPost(translation + "/publish", session)
+                        .param("revision", editorRevision(translation, session)))
+                .andExpect(redirectedUrl(translation));
+        mvc.perform(get("/tours").param("lang", "en"))
+                .andExpect(content().string(containsString("Lori forest walk")));
+        mvc.perform(get(detail).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Lori forest walk")));
+        assertTourUnavailable(detail, "hy");
+        assertTourUnavailable(detail, "ru");
+        mvc.perform(get(detail + "/price").param("lang", "en").param("month", "2027-05"))
+                .andExpect(status().isOk()).andExpect(content().string(containsString("Request a quote")));
+
+        String rates = tour + "/rates";
+        mvc.perform(editorRate(rates, session, "2027-05-01", "2027-05-31", "150000"))
+                .andExpect(redirectedUrl(rates));
+        mvc.perform(editorRate(rates, session, "2027-05-31", "2027-06-05", "200000"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("This date range overlaps another seasonal rate.")));
+        long rateId = entityManager.createQuery("""
+                select r.id from SeasonalRate r where r.template.id = :tourId
+                """, Long.class).setParameter("tourId", tourId).getSingleResult();
+        mvc.perform(packageRequest(keys.issue(), tourId, "en").param("preferredMonth", "2027-05"))
+                .andExpect(status().isSeeOther());
+        var originalSnapshots = storedSnapshots();
+        assertThat(originalSnapshots).extracting(StoredSnapshot::version).containsExactly(1, 2);
+        assertThat(originalSnapshots.getFirst().inquiryId()).isEqualTo(legacyInquiryId);
+
+        mvc.perform(editorPost(tour, session).param("revision", editorRevision(tour, session))
+                        .param("pace", "ACTIVE").param("suitableMonths", "5", "6").param("tagIds", interest, region))
+                .andExpect(redirectedUrl(tour));
+        mvc.perform(get(detail).param("lang", "en"))
+                .andExpect(content().string(containsString(">Active</dd>")));
+        assertThat(storedSnapshots()).isEqualTo(originalSnapshots);
+
+        saveEditorCopy(session, translation, "Revised forest walk");
+        mvc.perform(get(detail).param("lang", "en"))
+                .andExpect(content().string(containsString("Revised forest walk")));
+        assertThat(storedSnapshots()).isEqualTo(originalSnapshots);
+
+        String editRate = rates + "/" + rateId;
+        mvc.perform(editorRate(editRate, session, "2027-05-01", "2027-05-31", "175000")
+                        .param("revision", editorRevision(editRate, session)))
+                .andExpect(redirectedUrl(rates));
+        mvc.perform(get(detail + "/price").param("lang", "en").param("month", "2027-05"))
+                .andExpect(status().isOk()).andExpect(content().string(containsString("175,000 AMD")));
+        assertThat(storedSnapshots()).isEqualTo(originalSnapshots);
+
+        mvc.perform(editorPost(translation + "/withdraw", session)
+                        .param("revision", editorRevision(translation, session)))
+                .andExpect(redirectedUrl(translation));
+        for (String language : List.of("hy", "en", "ru")) {
+            assertTourUnavailable(detail, language);
+        }
+        assertThat(storedSnapshots()).isEqualTo(originalSnapshots);
+        mvc.perform(get("/staff/agent/inquiries/{id}", legacyInquiryId).with(user(agent)).param("lang", "en"))
+                .andExpect(status().isOk()).andExpect(content().string(containsString("Armenia")))
+                .andExpect(content().string(not(containsString("Estimated package price"))));
+        mvc.perform(get("/staff/agent/inquiries/{id}", originalSnapshots.getLast().inquiryId())
+                        .with(user(agent)).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Lori forest walk")))
+                .andExpect(content().string(containsString("150,000 AMD")));
+    }
+
+    private String createEditorTag(MockHttpSession session, String code, String category, String label) throws Exception {
+        String path = mvc.perform(editorPost("/staff/editor/tags/new", session)
+                        .param("code", code).param("category", category)
+                        .param("hy", "Արահետ").param("en", label).param("ru", "Тропа"))
+                .andExpect(status().isFound()).andReturn().getResponse().getRedirectedUrl();
+        assertThat(path).matches("/staff/editor/tags/[0-9]+");
+        return path.substring(path.lastIndexOf('/') + 1);
+    }
+
+    private void saveEditorCopy(MockHttpSession session, String path, String title) throws Exception {
+        mvc.perform(editorPost(path, session).param("revision", editorRevision(path, session))
+                        .param("title", title).param("summary", "Walk through Lori")
+                        .param("whomItSuits", "Hikers").param("signatureExperience", "Forest picnic")
+                        .param("itinerary", "Follow the forest trail"))
+                .andExpect(redirectedUrl(path));
+    }
+
+    private String editorRevision(String path, MockHttpSession session) throws Exception {
+        String html = mvc.perform(get(path).session(session).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var match = Pattern.compile("name=\"revision\" value=\"([a-f0-9]+)\"").matcher(html);
+        assertThat(match.find()).as("form revision at %s", path).isTrue();
+        return match.group(1);
+    }
+
+    private void assertTourUnavailable(String detail, String language) throws Exception {
+        mvc.perform(get("/tours").param("lang", language)).andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("href=\"" + detail + "\""))));
+        mvc.perform(get(detail).param("lang", language)).andExpect(status().isNotFound());
+        mvc.perform(get(detail + "/price").param("lang", language).param("month", "2027-05"))
+                .andExpect(status().isNotFound());
+    }
+
+    private List<StoredSnapshot> storedSnapshots() {
+        return entityManager.createQuery("select s from SnapshotRow s order by s.inquiryId", SnapshotRow.class)
+                .getResultList().stream().map(row -> new StoredSnapshot(row.inquiryId, row.version, row.payload)).toList();
+    }
+
+    private record StoredSnapshot(long inquiryId, int version, String payload) {
+    }
+
     @Test
     void shouldFreezeTitleAndRateFromTheSameCatalogRevision() throws Exception {
         var rate = publishedPackage();

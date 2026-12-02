@@ -1,0 +1,298 @@
+package am.mghon._43.catalog;
+
+import am.mghon._43.inquiry.InquiryDetailsRepository;
+import am.mghon._43.inquiry.InquiryRepository;
+import am.mghon._43.inquiry.InquiryWorkflowRepository;
+import am.mghon._43.inquiry.LeadNotificationRepository;
+import am.mghon._43.staff.StaffAccountFixtures;
+import am.mghon._43.staff.StaffAccountRepository;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
+import static am.mghon._43.catalog.CatalogEditException.Code.RATE_OVERLAP;
+import static am.mghon._43.catalog.CatalogEditException.Code.REQUIRED_FOR_PUBLICATION;
+import static am.mghon._43.catalog.SeasonalRateEditorService.RateValues;
+import static am.mghon._43.catalog.TagEditorService.TagLabels;
+import static am.mghon._43.catalog.TourEditorService.*;
+import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest(properties = {
+        "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration",
+        "inquiry.retention.cron=-",
+        "inquiry.notifications.scheduled=false"
+})
+@AutoConfigureMockMvc
+class CatalogEditorControllerTests {
+    private static final String TAGS = "/staff/editor/tags";
+    private static final String TOURS = "/staff/editor/tours";
+    private static final String TRANSLATION = TOURS + "/3/translations/EN";
+    private static final String RATES = TOURS + "/3/rates";
+    private static final TemplateValues TEMPLATE =
+            new TemplateValues(new TemplateDetails(TourPace.RELAXED, Set.of(5)), Set.of(7L));
+
+    @Autowired
+    MockMvc mvc;
+    @MockitoBean
+    StaffAccountRepository staffAccounts;
+    @MockitoBean
+    InquiryRepository inquiries;
+    @MockitoBean
+    InquiryDetailsRepository inquiryDetails;
+    @MockitoBean
+    InquiryWorkflowRepository inquiryWorkflows;
+    @MockitoBean
+    LeadNotificationRepository notifications;
+    @MockitoBean
+    TagRepository tagRepository;
+    @MockitoBean
+    TourTemplateRepository templateRepository;
+    @MockitoBean
+    TourTranslationRepository translationRepository;
+    @MockitoBean
+    SeasonalRateRepository rateRepository;
+    @MockitoBean
+    CatalogEditorQueries queries;
+    @MockitoBean
+    TagEditorService tags;
+    @MockitoBean
+    TourEditorService tours;
+    @MockitoBean
+    SeasonalRateEditorService rates;
+
+    private static Stream<Arguments> editorGetRequests() {
+        return withEachAccount(Stream.of(TAGS, TAGS + "/new", TAGS + "/7", TOURS, TOURS + "/new",
+                TOURS + "/3", TRANSLATION, RATES, RATES + "/11"));
+    }
+
+    private static Stream<Arguments> editorPostRequests() {
+        return withEachAccount(Stream.of(TAGS + "/new", TAGS + "/7", TOURS + "/new", TOURS + "/3",
+                TRANSLATION, TRANSLATION + "/publish", TRANSLATION + "/withdraw", RATES,
+                RATES + "/11", RATES + "/11/remove"));
+    }
+
+    private static Stream<Arguments> withEachAccount(Stream<String> paths) {
+        return paths.flatMap(path -> Stream.of(EditorAccess.values()).map(account -> Arguments.of(path, account)));
+    }
+
+    private static MockHttpServletRequestBuilder submit(String path) {
+        return post(path).with(user("editor")).with(csrf()).cookie(new Cookie("language", "en"));
+    }
+
+    private static MockHttpServletRequestBuilder rateSubmit(String path, String amount) {
+        return submit(path).param("startDate", "2027-05-01").param("endDate", "2027-05-31")
+                .param("amountAmd", amount);
+    }
+
+    @BeforeEach
+    void setUp() {
+        var tag = new Tag("walk", TagCategory.INTEREST, "Քայլք", "Walking", "Прогулки");
+        ReflectionTestUtils.setField(tag, "id", 7L);
+        when(queries.tags()).thenReturn(List.of(tag));
+        when(queries.tag(7)).thenReturn(tag);
+        when(queries.templates(TourLanguage.HY)).thenReturn(List.of(new CatalogEditorQueries.TemplateRow(3L, "Քայլարշավ")));
+        when(queries.template(3)).thenReturn(TEMPLATE);
+        var rate = new SeasonalRate(new TourTemplate(TourPace.RELAXED, Set.of(), Set.of(5)),
+                LocalDate.of(2027, 5, 1), LocalDate.of(2027, 5, 31), 1500L);
+        ReflectionTestUtils.setField(rate, "id", 11L);
+        when(queries.rates(3)).thenReturn(List.of(rate));
+        when(queries.rate(3, 11)).thenReturn(Optional.of(rate));
+        when(staffAccounts.findByLogin("editor")).thenReturn(Optional.of(StaffAccountFixtures.editor()));
+        when(staffAccounts.findByLogin("agent")).thenReturn(Optional.of(StaffAccountFixtures.agent()));
+        when(staffAccounts.findByLogin("both")).thenReturn(Optional.of(StaffAccountFixtures.editorAndAgent()));
+        when(staffAccounts.findByLogin("disabled")).thenReturn(Optional.of(StaffAccountFixtures.disabledEditor()));
+    }
+
+    @ParameterizedTest(name = "GET {0} as {1}")
+    @MethodSource("editorGetRequests")
+    void shouldRequireEditorRoleForEveryEditorPage(String path, EditorAccess account) throws Exception {
+        assertEditorAccess(get(path), account);
+    }
+
+    @ParameterizedTest(name = "POST {0} as {1}")
+    @MethodSource("editorPostRequests")
+    void shouldRequireEditorRoleAndCsrfForEveryEditorSubmission(String path, EditorAccess account) throws Exception {
+        // Submit invalid form data so an authorized request renders the form without saving anything.
+        assertEditorAccess(post(path).with(csrf()).param("pace", "invalid"), account);
+        mvc.perform(post(path).param("pace", "invalid").with(account.principal())).andExpect(status().isForbidden());
+    }
+
+    private void assertEditorAccess(MockHttpServletRequestBuilder request, EditorAccess account) throws Exception {
+        var result = mvc.perform(request.with(account.principal()));
+        switch (account) {
+            case ANONYMOUS -> result.andExpect(status().isFound()).andExpect(redirectedUrl("/staff/login"));
+            case DISABLED, AGENT_ONLY -> result.andExpect(status().isForbidden());
+            case EDITOR_ONLY, DUAL_ROLE -> result.andExpect(status().isOk())
+                    .andExpect(handler().handlerType(CatalogEditorController.class));
+        }
+    }
+
+    @Test
+    void shouldListLocalizedTagsAndRenderCsrfOnCreate() throws Exception {
+        mvc.perform(get(TAGS).cookie(new Cookie("language", "ru")).with(user("editor")))
+                .andExpect(status().isOk()).andExpect(content().string(containsString("Прогулки")));
+        formHtml(TAGS + "/new");
+        mvc.perform(get(TOURS).with(user("both")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(TOURS + "/3")))
+                .andExpect(content().string(containsString("Քայլարշավ")));
+    }
+
+    @Test
+    void shouldCreateAndEditTagLabelsAndRejectBlankLabels() throws Exception {
+        var newLabels = new TagLabels("Արահետ", "Trail", "Тропа");
+        when(tags.createTag("trail", TagCategory.REGION, newLabels)).thenReturn(7L);
+        mvc.perform(submit(TAGS + "/new").param("code", "trail").param("category", "REGION")
+                        .param("hy", newLabels.hy()).param("en", newLabels.en()).param("ru", newLabels.ru()))
+                .andExpect(redirectedUrl(TAGS + "/7"));
+        String revision = revision(TAGS + "/7");
+        mvc.perform(submit(TAGS + "/7").param("code", "walk").param("category", "INTEREST")
+                        .param("revision", revision).param("hy", newLabels.hy()).param("en", newLabels.en())
+                        .param("ru", newLabels.ru()))
+                .andExpect(redirectedUrl(TAGS + "/7"));
+        verify(tags).updateTag(7, TagLabels.from(queries.tag(7)), newLabels);
+        mvc.perform(submit(TAGS + "/new").param("code", "trail").param("category", "REGION"))
+                .andExpect(status().isOk()).andExpect(content().string(containsString("This field is required.")));
+    }
+
+    @Test
+    void shouldSaveTemplateFieldsAndTagsTogetherAndRejectInvalidMonths() throws Exception {
+        formHtml(TOURS + "/new");
+        var values = new TemplateValues(new TemplateDetails(TourPace.ACTIVE, Set.of(5, 6)), Set.of(7L));
+        when(tours.createTemplate(values.details(), values.tagIds())).thenReturn(3L);
+        mvc.perform(submit(TOURS + "/new").param("pace", "ACTIVE").param("suitableMonths", "5", "6")
+                        .param("tagIds", "7"))
+                .andExpect(redirectedUrl(TOURS + "/3"));
+        mvc.perform(submit(TOURS + "/3").param("revision", revision(TOURS + "/3"))
+                        .param("pace", "ACTIVE").param("suitableMonths", "5", "6").param("tagIds", "7"))
+                .andExpect(redirectedUrl(TOURS + "/3"));
+        verify(tours).updateTemplate(3, TEMPLATE, values);
+        mvc.perform(submit(TOURS + "/new").param("suitableMonths", "13"))
+                .andExpect(status().isOk()).andExpect(content().string(containsString("Choose a valid option.")));
+    }
+
+    @Test
+    void shouldSavePartialTranslationAndRejectStaleEdits() throws Exception {
+        String revision = revision(TRANSLATION);
+        mvc.perform(submit(TRANSLATION).param("revision", revision).param("title", "Walking tour"))
+                .andExpect(redirectedUrl(TRANSLATION));
+        verify(tours).saveTranslation(3, TourLanguage.EN, Optional.empty(),
+                new TranslationCopy("Walking tour", "", "", "", ""));
+        mvc.perform(submit(TRANSLATION).param("revision", "old").param("title", "Unsaved copy"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Reload the page")))
+                .andExpect(content().string(containsString("Unsaved copy")));
+        mvc.perform(submit(TRANSLATION).param("title", "No revision"))
+                .andExpect(status().isOk()).andExpect(content().string(containsString("Reload the page")));
+        verifyNoMoreInteractions(tours);
+    }
+
+    @Test
+    void shouldRenderMissingPublicationFieldsAndAllowPublishAndWithdraw() throws Exception {
+        var draft = new TranslationValues(TranslationStatus.DRAFT, new TranslationCopy("Walking", "", "", "", ""));
+        when(queries.translation(3, TourLanguage.EN)).thenReturn(Optional.of(draft));
+        when(tours.publishTranslation(3, TourLanguage.EN, draft)).thenThrow(
+                new CatalogEditException(REQUIRED_FOR_PUBLICATION, "summary", "regionTags"));
+        mvc.perform(submit(TRANSLATION + "/publish").param("revision", revision(TRANSLATION)))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Complete these fields")))
+                .andExpect(content().string(containsString("Region tags")));
+        var copy = new TranslationCopy("Walking", "Summary", "Families", "Picnic", "Trail");
+        var complete = new TranslationValues(TranslationStatus.DRAFT, copy);
+        when(queries.translation(3, TourLanguage.EN)).thenReturn(Optional.of(complete));
+        mvc.perform(submit(TRANSLATION + "/publish").param("revision", revision(TRANSLATION)))
+                .andExpect(redirectedUrl(TRANSLATION));
+        verify(tours).publishTranslation(3, TourLanguage.EN, complete);
+        var published = new TranslationValues(TranslationStatus.PUBLISHED, copy);
+        when(queries.translation(3, TourLanguage.EN)).thenReturn(Optional.of(published));
+        mvc.perform(submit(TRANSLATION + "/withdraw").param("revision", revision(TRANSLATION)))
+                .andExpect(redirectedUrl(TRANSLATION));
+        verify(tours).withdrawTranslation(3, TourLanguage.EN, published);
+    }
+
+    @Test
+    void shouldAddEditAndRemoveSeasonalRate() throws Exception {
+        var original = new RateValues(LocalDate.parse("2027-05-01"), LocalDate.parse("2027-05-31"), 1500L);
+        var row = new SeasonalRate(new TourTemplate(TourPace.ACTIVE, Set.of(), Set.of()),
+                original.startDate(), original.endDate(), original.amountAmd());
+        ReflectionTestUtils.setField(row, "id", 11L);
+        when(queries.rates(3)).thenReturn(List.of(row));
+        when(queries.rate(3, 11)).thenReturn(Optional.of(row));
+        formHtml(RATES);
+        mvc.perform(rateSubmit(RATES, "1500")).andExpect(redirectedUrl(RATES));
+        verify(rates).createRate(3, original);
+        String revision = revision(RATES + "/11");
+        mvc.perform(rateSubmit(RATES + "/11", "1900").param("revision", revision))
+                .andExpect(redirectedUrl(RATES));
+        verify(rates).updateRate(3, 11, original, new RateValues(original.startDate(), original.endDate(), 1900L));
+        mvc.perform(submit(RATES + "/11/remove").param("revision", revision)).andExpect(redirectedUrl(RATES));
+        verify(rates).deleteRate(3, 11, original);
+    }
+
+    @Test
+    void shouldShowOverlapInlineWithSubmittedValuesAndValidateAmounts() throws Exception {
+        when(rates.createRate(eq(3L), any())).thenThrow(new CatalogEditException(RATE_OVERLAP, "startDate", "endDate"));
+        mvc.perform(rateSubmit(RATES, "1500").header("HX-Request", "true"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("aria-describedby=\"editor-domain-error\"")))
+                .andExpect(content().string(containsString("This date range overlaps another seasonal rate.")))
+                .andExpect(content().string(containsString("value=\"2027-05-01\"")))
+                .andExpect(content().string(containsString("value=\"1500\"")));
+        mvc.perform(rateSubmit(RATES, "-1"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Enter a whole amount of zero or more.")));
+        mvc.perform(rateSubmit(RATES, "bad"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Enter a valid value.")));
+    }
+
+    private String formHtml(String path) throws Exception {
+        return mvc.perform(get(path).with(user("editor")).param("lang", "en"))
+                .andExpect(status().isOk()).andExpect(content().string(containsString("name=\"_csrf\"")))
+                .andReturn().getResponse().getContentAsString();
+    }
+
+    private String revision(String path) throws Exception {
+        var match = Pattern.compile("name=\"revision\" value=\"([a-f0-9]+)\"").matcher(formHtml(path));
+        assertTrue(match.find(), "Missing form revision");
+        return match.group(1);
+    }
+
+    private enum EditorAccess {
+        ANONYMOUS(null), DISABLED("disabled"), AGENT_ONLY("agent"), EDITOR_ONLY("editor"), DUAL_ROLE("both");
+
+        private final String login;
+
+        EditorAccess(String login) {
+            this.login = login;
+        }
+
+        RequestPostProcessor principal() {
+            return login == null ? anonymous() : user(login);
+        }
+    }
+}

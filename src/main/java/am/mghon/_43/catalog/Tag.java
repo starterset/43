@@ -9,14 +9,39 @@ public class Tag {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true, length = 100)
+    @Column(nullable = false, unique = true, length = 100, updatable = false)
     private String code;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16, updatable = false)
+    private TagCategory category;
+
+    @Column(nullable = false)
+    private String labelHy;
+
+    @Column(nullable = false)
+    private String labelEn;
+
+    @Column(nullable = false)
+    private String labelRu;
 
     protected Tag() {
     }
 
     public Tag(String code) {
+        this(code, TagCategory.INTEREST, code, code, code);
+    }
+
+    Tag(String code, TagCategory category, String labelHy, String labelEn, String labelRu) {
         this.code = code;
+        this.category = category;
+        changeLabels(labelHy, labelEn, labelRu);
+    }
+
+    void changeLabels(String labelHy, String labelEn, String labelRu) {
+        this.labelHy = labelHy;
+        this.labelEn = labelEn;
+        this.labelRu = labelRu;
     }
 
     public Long id() {
@@ -25,5 +50,17 @@ public class Tag {
 
     public String code() {
         return code;
+    }
+
+    public TagCategory category() {
+        return category;
+    }
+
+    public String label(TourLanguage language) {
+        return switch (language) {
+            case HY -> labelHy;
+            case EN -> labelEn;
+            case RU -> labelRu;
+        };
     }
 }

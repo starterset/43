@@ -1,0 +1,30 @@
+<!doctype html>
+<html th:fragment="page(title, body)" th:lang="${#locale.language}"
+      xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head(${title})}"></head>
+<body class="bg-stone-50 text-stone-900">
+<main class="mx-auto max-w-3xl space-y-8 px-6 py-12" hx-history="false">
+    <nav th:replace="~{layout :: languages(${path})}"></nav>
+    <nav class="flex flex-wrap gap-4" hx-boost="true" th:aria-label="#{staff.title}">
+        <a class="underline" hx-boost="false" th:href="@{/staff}" th:text="#{staff.title}"></a>
+        <a class="underline" th:href="@{/staff/editor/tours}" th:text="#{editor.tours}"></a>
+        <a class="underline" th:href="@{/staff/editor/tags}" th:text="#{editor.tags}"></a>
+    </nav>
+    <h1 class="text-4xl font-semibold" th:text="${title}"></h1>
+    <th:block th:replace="${body}"></th:block>
+</main>
+</body>
+</html>
+
+<th:block th:fragment="domainError">
+    <div id="editor-domain-error" role="alert" th:if="${domainError}">
+        <p th:text="#{${domainError}}"></p>
+        <ul th:if="${errorFields != null and !#lists.isEmpty(errorFields)}">
+            <li th:each="field : ${errorFields}" th:text="#{${'editor.field.' + field}}"></li>
+        </ul>
+    </div>
+</th:block>
+
+<ul role="alert" th:fragment="errors(object)" th:if="${#fields.hasErrors(object)}">
+    <li th:each="error : ${#fields.errors(object)}" th:text="${error}"></li>
+</ul>

@@ -1,0 +1,389 @@
+package am.mghon._43.catalog;
+
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
+import jakarta.validation.groups.Default;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.validation.BindingResult;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.WebDataBinder;
+import org.springframework.web.bind.annotation.*;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Month;
+import java.util.Arrays;
+import java.util.HexFormat;
+import java.util.Locale;
+import java.util.Optional;
+
+import static am.mghon._43.catalog.CatalogEditException.Code.*;
+import static am.mghon._43.catalog.CatalogEditorForms.*;
+import static am.mghon._43.catalog.SeasonalRateEditorService.RateValues;
+import static am.mghon._43.catalog.TagEditorService.TagLabels;
+import static am.mghon._43.catalog.TourEditorService.*;
+
+@Controller
+@RequestMapping("/staff/editor")
+class CatalogEditorController {
+    private static final String TOUR_URL = "/staff/editor/tours";
+    private static final String TAG_URL = "/staff/editor/tags";
+    private final CatalogEditorQueries queries;
+    private final TagEditorService tags;
+    private final TourEditorService tours;
+    private final SeasonalRateEditorService rates;
+
+    CatalogEditorController(CatalogEditorQueries queries, TagEditorService tags,
+                            TourEditorService tours, SeasonalRateEditorService rates) {
+        this.queries = queries;
+        this.tags = tags;
+        this.tours = tours;
+        this.rates = rates;
+    }
+
+    private static TranslationForm translationForm(Optional<TranslationValues> current) {
+        TranslationCopy copy = current.map(TranslationValues::copy)
+                .orElseGet(() -> new TranslationCopy("", "", "", "", ""));
+        return new TranslationForm(copy.title(), copy.summary(), copy.whomItSuits(),
+                copy.signatureExperience(), copy.itinerary(), translationRevision(current));
+    }
+
+    private static TourLanguage editorLanguage(Locale locale) {
+        return TourLanguage.valueOf(locale.getLanguage().toUpperCase(Locale.ROOT));
+    }
+
+    private static String tourPath(long id) {
+        return TOUR_URL + "/" + id;
+    }
+
+    private static String translationPath(long id, TourLanguage language) {
+        return tourPath(id) + "/translations/" + language.name();
+    }
+
+    private static String ratesPath(long id) {
+        return tourPath(id) + "/rates";
+    }
+
+    private static String redirect(String path) {
+        return "redirect:" + path;
+    }
+
+    private static void showError(CatalogEditException error, Model model) {
+        if (error.code() == NOT_FOUND) {
+            throw error;
+        }
+        model.addAttribute("domainError", "editor.error." + error.code().name());
+        model.addAttribute("errorFields", error.fields());
+    }
+
+    private static void requireRevision(String submitted, String current) {
+        if (!current.equals(submitted)) {
+            throw new CatalogEditException(STALE_EDIT);
+        }
+    }
+
+    private static String templateRevision(TemplateValues values) {
+        return revision(values.details().pace(), values.details().suitableMonths().stream().sorted().toList(),
+                values.tagIds().stream().sorted().toList());
+    }
+
+    private static String translationRevision(Optional<TranslationValues> values) {
+        return values.map(value -> revision(value.status(), value.copy().title(), value.copy().summary(),
+                        value.copy().whomItSuits(), value.copy().signatureExperience(), value.copy().itinerary()))
+                .orElseGet(() -> revision());
+    }
+
+    private static String rateRevision(RateValues values) {
+        return revision(values.startDate(), values.endDate(), values.amountAmd());
+    }
+
+    // Compare the form's revision before passing the original values to the service's locked comparison.
+    private static String revision(Object... fields) {
+        try {
+            var digest = MessageDigest.getInstance("SHA-256");
+            for (Object field : fields) {
+                String value = String.valueOf(field);
+                digest.update((value.length() + ":").getBytes(StandardCharsets.UTF_8));
+                digest.update(value.getBytes(StandardCharsets.UTF_8));
+            }
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (NoSuchAlgorithmException error) {
+            throw new IllegalStateException(error);
+        }
+    }
+
+    @InitBinder
+    void configureBinding(WebDataBinder binder) {
+        binder.setDeclarativeBinding(true);
+    }
+
+    @GetMapping("/tags")
+    String tags(Locale locale, Model model) {
+        model.addAttribute("tags", queries.tags());
+        model.addAttribute("language", editorLanguage(locale));
+        model.addAttribute("path", TAG_URL);
+        return "editor/tags";
+    }
+
+    @GetMapping("/tags/new")
+    String newTag(Model model) {
+        model.addAttribute("form", new TagForm(null, null, null, null, null, null));
+        return tagPage(null, model);
+    }
+
+    @PostMapping("/tags/new")
+    String createTag(@Valid @ModelAttribute("form") TagForm form, BindingResult binding, Model model) {
+        if (!binding.hasErrors()) {
+            try {
+                long id = tags.createTag(form.code(), form.category(), form.labels());
+                return redirect(TAG_URL + "/" + id);
+            } catch (CatalogEditException error) {
+                showError(error, model);
+            }
+        }
+        return tagPage(null, model);
+    }
+
+    @GetMapping("/tags/{id}")
+    String editTag(@PathVariable long id, Model model) {
+        Tag tag = queries.tag(id);
+        TagLabels labels = TagLabels.from(tag);
+        model.addAttribute("form", new TagForm(tag.code(), tag.category(), labels.hy(), labels.en(), labels.ru(),
+                revision(labels.hy(), labels.en(), labels.ru())));
+        return tagPage(tag, model);
+    }
+
+    @PostMapping("/tags/{id}")
+    String updateTag(@PathVariable long id,
+                     @Validated({Default.class, Edit.class}) @ModelAttribute("form") TagForm form,
+                     BindingResult binding, Model model) {
+        Tag tag = queries.tag(id);
+        if (!binding.hasErrors()) {
+            try {
+                TagLabels original = TagLabels.from(tag);
+                requireRevision(form.revision(), revision(original.hy(), original.en(), original.ru()));
+                tags.updateTag(id, original, form.labels());
+                return redirect(TAG_URL + "/" + id);
+            } catch (CatalogEditException error) {
+                showError(error, model);
+            }
+        }
+        return tagPage(tag, model);
+    }
+
+    private String tagPage(Tag tag, Model model) {
+        model.addAttribute("tag", tag);
+        model.addAttribute("categories", Arrays.stream(TagCategory.values())
+                .filter(category -> category != TagCategory.PACE).toList());
+        model.addAttribute("path", TAG_URL + "/" + (tag == null ? "new" : tag.id()));
+        return "editor/tag";
+    }
+
+    @GetMapping("/tours")
+    String tours(Locale locale, Model model) {
+        model.addAttribute("templates", queries.templates(editorLanguage(locale)));
+        model.addAttribute("path", TOUR_URL);
+        return "editor/tours";
+    }
+
+    @GetMapping("/tours/new")
+    String newTour(Locale locale, Model model) {
+        model.addAttribute("form", new TemplateForm(null, null, null, null));
+        return tourPage(null, locale, model);
+    }
+
+    @PostMapping("/tours/new")
+    String createTour(@Valid @ModelAttribute("form") TemplateForm form, BindingResult binding,
+                      Locale locale, Model model) {
+        if (!binding.hasErrors()) {
+            try {
+                TemplateValues values = form.values();
+                return redirect(tourPath(tours.createTemplate(values.details(), values.tagIds())));
+            } catch (CatalogEditException error) {
+                showError(error, model);
+            }
+        }
+        return tourPage(null, locale, model);
+    }
+
+    @GetMapping("/tours/{id}")
+    String editTour(@PathVariable long id, Locale locale, Model model) {
+        TemplateValues values = queries.template(id);
+        model.addAttribute("form", new TemplateForm(values.details().pace(), values.details().suitableMonths(),
+                values.tagIds(), templateRevision(values)));
+        return tourPage(id, locale, model);
+    }
+
+    @PostMapping("/tours/{id}")
+    String updateTour(@PathVariable long id,
+                      @Validated({Default.class, Edit.class}) @ModelAttribute("form") TemplateForm form,
+                      BindingResult binding, Locale locale, Model model) {
+        TemplateValues original = queries.template(id);
+        if (!binding.hasErrors()) {
+            try {
+                requireRevision(form.revision(), templateRevision(original));
+                tours.updateTemplate(id, original, form.values());
+                return redirect(tourPath(id));
+            } catch (CatalogEditException error) {
+                showError(error, model);
+            }
+        }
+        return tourPage(id, locale, model);
+    }
+
+    private String tourPage(Long id, Locale locale, Model model) {
+        model.addAttribute("templateId", id);
+        model.addAttribute("path", id == null ? TOUR_URL + "/new" : tourPath(id));
+        model.addAttribute("paces", TourPace.values());
+        model.addAttribute("months", Month.values());
+        model.addAttribute("languages", TourLanguage.values());
+        model.addAttribute("language", editorLanguage(locale));
+        model.addAttribute("tags", queries.tags().stream().filter(tag -> tag.category() != TagCategory.PACE).toList());
+        return "editor/tour";
+    }
+
+    @GetMapping("/tours/{id}/translations/{language}")
+    String editTranslation(@PathVariable long id, @PathVariable TourLanguage language, Model model) {
+        var current = queries.translation(id, language);
+        model.addAttribute("form", translationForm(current));
+        return translationPage(id, language, current, model);
+    }
+
+    @PostMapping("/tours/{id}/translations/{language}")
+    String saveTranslation(@PathVariable long id, @PathVariable TourLanguage language,
+                           @Valid @ModelAttribute("form") TranslationForm form, BindingResult binding, Model model) {
+        var current = queries.translation(id, language);
+        if (!binding.hasErrors()) {
+            try {
+                requireRevision(form.revision(), translationRevision(current));
+                tours.saveTranslation(id, language, current, form.copy());
+                return redirect(translationPath(id, language));
+            } catch (CatalogEditException error) {
+                showError(error, model);
+            }
+        }
+        return translationPage(id, language, current, model);
+    }
+
+    @PostMapping("/tours/{id}/translations/{language}/{action:publish|withdraw}")
+    String transition(@PathVariable long id, @PathVariable TourLanguage language, @PathVariable String action,
+                      @Valid @ModelAttribute("transition") RevisionForm form, BindingResult binding, Model model) {
+        var current = queries.translation(id, language);
+        if (!binding.hasErrors()) {
+            try {
+                requireRevision(form.revision(), translationRevision(current));
+                var original = current.orElseThrow(() -> new CatalogEditException(INVALID_TRANSITION));
+                if ("publish".equals(action)) {
+                    tours.publishTranslation(id, language, original);
+                } else {
+                    tours.withdrawTranslation(id, language, original);
+                }
+                return redirect(translationPath(id, language));
+            } catch (CatalogEditException error) {
+                showError(error, model);
+            }
+        }
+        model.addAttribute("form", translationForm(current));
+        return translationPage(id, language, current, model);
+    }
+
+    private String translationPage(long id, TourLanguage language, Optional<TranslationValues> current, Model model) {
+        model.addAttribute("language", language);
+        model.addAttribute("templateId", id);
+        model.addAttribute("path", translationPath(id, language));
+        model.addAttribute("translationStatus", current.map(TranslationValues::status).orElse(null));
+        model.addAttribute("currentRevision", translationRevision(current));
+        return "editor/translation";
+    }
+
+    @GetMapping("/tours/{id}/rates")
+    String listRates(@PathVariable long id, Model model) {
+        model.addAttribute("form", new RateForm(null, null, null, null));
+        return ratesPage(id, null, model);
+    }
+
+    @PostMapping("/tours/{id}/rates")
+    String createRate(@PathVariable long id, @Valid @ModelAttribute("form") RateForm form,
+                      BindingResult binding, Model model) {
+        if (!binding.hasErrors()) {
+            try {
+                rates.createRate(id, form.values());
+                return redirect(ratesPath(id));
+            } catch (CatalogEditException error) {
+                showError(error, model);
+            }
+        }
+        return ratesPage(id, null, model);
+    }
+
+    @GetMapping("/tours/{id}/rates/{rateId}")
+    String editRate(@PathVariable long id, @PathVariable long rateId, Model model) {
+        RateValues rate = queries.rate(id, rateId).map(RateValues::from)
+                .orElseThrow(() -> new CatalogEditException(NOT_FOUND));
+        model.addAttribute("form", new RateForm(rate.startDate(), rate.endDate(), rate.amountAmd(), rateRevision(rate)));
+        return ratesPage(id, rateId, model);
+    }
+
+    @PostMapping("/tours/{id}/rates/{rateId}")
+    String updateRate(@PathVariable long id, @PathVariable long rateId,
+                      @Validated({Default.class, Edit.class}) @ModelAttribute("form") RateForm form,
+                      BindingResult binding, Model model) {
+        if (!binding.hasErrors()) {
+            try {
+                RateValues original = currentRate(id, rateId, form.revision());
+                rates.updateRate(id, rateId, original, form.values());
+                return redirect(ratesPath(id));
+            } catch (CatalogEditException error) {
+                showError(error, model);
+            }
+        }
+        return ratesPage(id, rateId, model);
+    }
+
+    @PostMapping("/tours/{id}/rates/{rateId}/remove")
+    String removeRate(@PathVariable long id, @PathVariable long rateId,
+                      @Valid @ModelAttribute("removal") RevisionForm form, BindingResult binding, Model model) {
+        if (!binding.hasErrors()) {
+            try {
+                rates.deleteRate(id, rateId, currentRate(id, rateId, form.revision()));
+                return redirect(ratesPath(id));
+            } catch (CatalogEditException error) {
+                showError(error, model);
+            }
+        }
+        model.addAttribute("form", new RateForm(null, null, null, null));
+        return ratesPage(id, null, model);
+    }
+
+    private RateValues currentRate(long id, long rateId, String submittedRevision) {
+        RateValues original = queries.rate(id, rateId).map(RateValues::from)
+                .orElseThrow(() -> new CatalogEditException(STALE_EDIT));
+        requireRevision(submittedRevision, rateRevision(original));
+        return original;
+    }
+
+    private String ratesPage(long id, Long rateId, Model model) {
+        model.addAttribute("templateId", id);
+        model.addAttribute("rateId", rateId);
+        model.addAttribute("rates", queries.rates(id).stream().map(rate -> {
+            RateValues values = RateValues.from(rate);
+            return new RateRow(rate.id(), values, rateRevision(values));
+        }).toList());
+        model.addAttribute("path", rateId == null ? ratesPath(id) : ratesPath(id) + "/" + rateId);
+        return "editor/rates";
+    }
+
+    @ExceptionHandler(CatalogEditException.class)
+    String missing(HttpServletResponse response, Model model) {
+        response.setStatus(HttpStatus.NOT_FOUND.value());
+        model.addAttribute("domainError", "editor.error.NOT_FOUND");
+        model.addAttribute("path", TOUR_URL);
+        return "editor/tours";
+    }
+
+    public record RateRow(long id, RateValues values, String revision) {
+    }
+}
