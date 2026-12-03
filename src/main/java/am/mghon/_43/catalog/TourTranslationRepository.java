@@ -1,5 +1,6 @@
 package am.mghon._43.catalog;
 
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -8,6 +9,9 @@ import java.util.List;
 import java.util.Optional;
 
 public interface TourTranslationRepository extends JpaRepository<TourTranslation, Long> {
+    @EntityGraph(attributePaths = {"template", "template.tags"})
+    List<TourTranslation> findByLanguageAndStatus(TourLanguage language, TranslationStatus status);
+
     List<TourTranslation> findByLanguageAndStatusOrderByTitleAscTemplateIdAsc(
             TourLanguage language, TranslationStatus status);
 

@@ -31,7 +31,8 @@
 - Template-level: pace (enum), tags, suitable months, seasonal rates.
 - Translation-level: title, summary, whom it suits, signature experience, itinerary text.
 - Slice 4 may adjust fields through new migrations.
-- No seed data in Flyway. Fixtures live in src/test only.
+- Tour catalog fixtures live in src/test only. Slice 5 seeds the launch questionnaire and its mapped tags and weights in
+  Flyway.
 
 ## Fixtures (src/test)
 

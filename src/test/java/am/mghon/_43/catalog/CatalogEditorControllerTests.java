@@ -4,6 +4,9 @@ import am.mghon._43.inquiry.InquiryDetailsRepository;
 import am.mghon._43.inquiry.InquiryRepository;
 import am.mghon._43.inquiry.InquiryWorkflowRepository;
 import am.mghon._43.inquiry.LeadNotificationRepository;
+import am.mghon._43.questionnaire.QuestionnaireJourneyRepository;
+import am.mghon._43.questionnaire.QuestionnaireQuestionRepository;
+import am.mghon._43.questionnaire.QuestionnaireScoringWeightRepository;
 import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
 import jakarta.servlet.http.Cookie;
@@ -73,6 +76,12 @@ class CatalogEditorControllerTests {
     TourTemplateRepository templateRepository;
     @MockitoBean
     TourTranslationRepository translationRepository;
+    @MockitoBean
+    QuestionnaireScoringWeightRepository scoringWeights;
+    @MockitoBean
+    QuestionnaireJourneyRepository journeys;
+    @MockitoBean
+    QuestionnaireQuestionRepository questions;
     @MockitoBean
     SeasonalRateRepository rateRepository;
     @MockitoBean

@@ -21,13 +21,8 @@ public class CatalogService {
         this.translations = translations;
     }
 
-    private static TourLanguage language(Locale locale) {
-        // The MVC locale resolver only supplies supported languages.
-        return TourLanguage.valueOf(locale.getLanguage().toUpperCase(Locale.ROOT));
-    }
-
     List<TourCard> list(Locale locale) {
-        return translations.findByLanguageAndStatusOrderByTitleAscTemplateIdAsc(language(locale),
+        return translations.findByLanguageAndStatusOrderByTitleAscTemplateIdAsc(TourLanguage.fromLocale(locale),
                         TranslationStatus.PUBLISHED).stream()
                 .map(tour -> new TourCard(tour.template().id(), tour.title(), tour.summary()))
                 .toList();
@@ -55,7 +50,8 @@ public class CatalogService {
     }
 
     private Optional<TourTranslation> publishedTranslation(long id, Locale locale) {
-        return translations.findByTemplateIdAndLanguageAndStatus(id, language(locale), TranslationStatus.PUBLISHED);
+        return translations.findByTemplateIdAndLanguageAndStatus(id, TourLanguage.fromLocale(locale),
+                TranslationStatus.PUBLISHED);
     }
 
     public record PublishedTour(long templateId, TourLanguage language, String title) {

@@ -1,0 +1,83 @@
+<!doctype html>
+<html th:replace="~{editor/layout :: page(#{editor.questionnaire.title}, ~{::section})}"
+      xmlns:th="http://www.thymeleaf.org">
+<section>
+    <th:block th:replace="~{editor/layout :: domainError}"></th:block>
+    <form class="space-y-4" hx-boost="true" hx-push-url="true" method="post" th:action="@{${path}}" th:object="${form}">
+        <ul th:replace="~{editor/layout :: errors('*')}"></ul>
+        <input th:field="*{revision}" type="hidden">
+        <th:block th:if="${kind == 'question' or kind == 'option'}">
+            <label class="block" th:if="${creating}">
+                <span th:text="#{editor.questionnaire.field.key}"></span>
+                <input class="rounded border px-3 py-2" maxlength="100" required th:field="*{key}">
+            </label>
+            <div th:unless="${creating}">
+                <p th:text="*{key}"></p>
+                <input th:field="*{key}" type="hidden">
+            </div>
+            <label class="block">
+                <span th:text="#{editor.questionnaire.field.order}"></span>
+                <input class="rounded border px-3 py-2" min="0" required th:field="*{order}" type="number">
+            </label>
+            <div th:each="field : ${ {'hy', 'en', 'ru'} }">
+                <label th:for="${field}"
+                       th:text="#{${(kind == 'question' ? 'editor.questionnaire.field.prompt.' : 'editor.field.') + field}}"></label>
+                <input class="w-full rounded border px-3 py-2" required th:field="*{__${field}__}">
+            </div>
+        </th:block>
+        <th:block th:if="${kind == 'question'}">
+            <label class="block">
+                <span th:text="#{editor.questionnaire.field.category}"></span>
+                <select class="rounded border px-3 py-2" required th:field="*{category}">
+                    <option th:text="#{editor.choose}" value=""></option>
+                    <option th:each="category : ${categories}" th:text="#{${(category.name() == 'TRAVEL_DATES' ? 'editor.questionnaire.category.' : 'editor.category.') + category}}"
+                            th:value="${category}"></option>
+                </select>
+            </label>
+            <label class="block">
+                <span th:text="#{editor.questionnaire.field.answerType}"></span>
+                <select class="rounded border px-3 py-2" required th:field="*{answerType}">
+                    <option th:text="#{editor.choose}" value=""></option>
+                    <option th:each="type : ${answerTypes}" th:text="#{${'editor.questionnaire.answerType.' + type}}"
+                            th:value="${type}"></option>
+                </select>
+            </label>
+            <label class="block"><input th:field="*{active}" type="checkbox"> <span
+                    th:text="#{editor.questionnaire.field.active}"></span></label>
+            <label class="block"><input th:field="*{required}" type="checkbox"> <span
+                    th:text="#{editor.questionnaire.field.required}"></span></label>
+        </th:block>
+        <label class="block" th:if="${kind == 'option' and regionQuestion}">
+            <span th:text="#{editor.category.REGION}"></span>
+            <select class="rounded border px-3 py-2" th:field="*{regionTagId}">
+                <option th:text="#{editor.choose}" value=""></option>
+                <option th:each="tag : ${tags}" th:if="${tag.category().name() == 'REGION'}"
+                        th:text="${tag.label(language) + ' (' + tag.code() + ')'}" th:value="${tag.id()}"></option>
+            </select>
+        </label>
+        <label class="block" th:if="${kind == 'option' and regionQuestion and form.key() != 'no-preference'}">
+            <span th:text="#{editor.questionnaire.field.weight}"></span>
+            <input class="rounded border px-3 py-2" inputmode="decimal" th:field="*{regionWeight}">
+        </label>
+        <th:block th:if="${kind == 'mapping'}">
+            <label class="block">
+                <span th:text="#{editor.questionnaire.field.tag}"></span>
+                <select class="rounded border px-3 py-2" th:field="*{tagId}">
+                    <option th:text="#{editor.choose}" value=""></option>
+                    <option th:each="tag : ${tags}" th:text="${tag.label(language) + ' (' + tag.code() + ')'}"
+                            th:value="${tag.id()}"></option>
+                </select>
+            </label>
+            <label class="block" th:unless="${creating}">
+                <input th:field="*{remove}" type="checkbox">
+                <span th:text="#{editor.questionnaire.mapping.remove}"></span>
+            </label>
+        </th:block>
+        <label class="block" th:if="${kind == 'mapping' or kind == 'weight'}">
+            <span th:text="#{editor.questionnaire.field.weight}"></span>
+            <input class="rounded border px-3 py-2" inputmode="decimal" th:field="*{weight}">
+        </label>
+        <button class="rounded bg-stone-900 px-4 py-2 text-white" th:text="#{editor.save}"></button>
+    </form>
+</section>
+</html>

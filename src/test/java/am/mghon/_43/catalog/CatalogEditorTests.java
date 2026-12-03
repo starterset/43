@@ -1,6 +1,7 @@
 package am.mghon._43.catalog;
 
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -72,7 +73,8 @@ class CatalogEditorTests {
     @Test
     void shouldMigrateACleanDatabaseAndSeedLocalizedPaceKeys() {
         flyway.validate();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("5");
+        assertThat(flyway.info().applied()).anySatisfy(migration ->
+                assertThat(migration.getVersion()).isEqualTo(MigrationVersion.fromVersion("5")));
         assertThat(tags.findAll().stream().filter(tag -> tag.category() == TagCategory.PACE))
                 .extracting(Tag::code)
                 .containsExactlyInAnyOrder(TourPace.RELAXED.tagCode(), TourPace.MODERATE.tagCode(),

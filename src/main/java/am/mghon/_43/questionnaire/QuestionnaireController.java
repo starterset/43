@@ -1,0 +1,312 @@
+package am.mghon._43.questionnaire;
+
+import am.mghon._43.catalog.CatalogPricing;
+import am.mghon._43.catalog.TourLanguage;
+import am.mghon._43.questionnaire.QuestionnaireEditorForms.Mapping;
+import am.mghon._43.questionnaire.QuestionnaireEditorForms.Option;
+import am.mghon._43.questionnaire.QuestionnaireEditorForms.Question;
+import am.mghon._43.questionnaire.QuestionnaireEditorForms.Weight;
+import am.mghon._43.questionnaire.QuestionnaireService.EditorError;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
+import jakarta.validation.Valid;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.validation.BindingResult;
+import org.springframework.web.bind.WebDataBinder;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.util.HttpSessionMutexListener;
+import org.springframework.web.util.WebUtils;
+
+import java.io.IOException;
+import java.util.List;
+import java.util.Locale;
+
+@Controller
+class QuestionnaireController {
+    private static final String ENTRY = "/questionnaire";
+    private static final String RESULTS = ENTRY + "/results";
+    private static final String EDITOR = "/staff/editor/questionnaire";
+    private static final String QUESTIONS = EDITOR + "/questions/{id}";
+    private static final String OPTIONS = EDITOR + "/questions/{questionId}/options/{id}";
+    private static final String MAPPINGS = EDITOR + "/questions/{questionId}/options/{optionId}/mappings/{id}";
+    private static final String WEIGHTS = EDITOR + "/weights/{id}";
+    private final QuestionnaireService service;
+
+    QuestionnaireController(QuestionnaireService service) {
+        this.service = service;
+    }
+
+    private static QuestionnaireSession state(HttpSession session) {
+        return (QuestionnaireSession) session.getAttribute(QuestionnaireSession.ATTRIBUTE);
+    }
+
+    private static String advance(List<QuestionnaireQuestion> questions, int step) {
+        return "redirect:" + (step > questions.size() ? RESULTS : ENTRY + "/steps/" + step);
+    }
+
+    @ModelAttribute
+    void preventCaching(HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+    }
+
+    @GetMapping(ENTRY)
+    String enter(HttpSession session, Model model) {
+        synchronized (WebUtils.getSessionMutex(session)) {
+            var questions = service.questions();
+            if (questions.isEmpty()) {
+                model.addAttribute("path", ENTRY);
+                return "questionnaire/step";
+            }
+            var state = state(session);
+            if (state == null) {
+                state = new QuestionnaireSession();
+                session.setAttribute(QuestionnaireSession.ATTRIBUTE, state);
+            }
+            return advance(questions, service.firstPending(questions, state, false));
+        }
+    }
+
+    @GetMapping(ENTRY + "/steps/{number}")
+    String step(@PathVariable int number, HttpSession session, Locale locale, Model model) {
+        synchronized (WebUtils.getSessionMutex(session)) {
+            var state = state(session);
+            var questions = service.questions();
+            var redirect = guard(questions, state, number);
+            if (redirect != null) {
+                return redirect;
+            }
+            var question = questions.get(number - 1);
+            var form = state.answers.getOrDefault(question.key(),
+                    new QuestionnaireForm(question.key(), List.of(), "", ""));
+            return renderStep(questions, state, number, locale, form, List.of(), model);
+        }
+    }
+
+    @PostMapping(ENTRY + "/steps/{number}")
+    String submit(@PathVariable int number, @ModelAttribute("submission") QuestionnaireForm form,
+                  BindingResult binding, @RequestParam(defaultValue = "false") boolean skip,
+                  HttpSession session, Locale locale, Model model) {
+        synchronized (WebUtils.getSessionMutex(session)) {
+            var state = state(session);
+            var questions = service.questions();
+            var redirect = guard(questions, state, number);
+            if (redirect != null) {
+                return redirect;
+            }
+            var question = questions.get(number - 1);
+            if (skip && !question.required()) {
+                form = new QuestionnaireForm(form.questionKey(), List.of(), "", "");
+            }
+            var errors = binding.hasErrors() ? List.of("questionnaire.error.choice")
+                    : service.errors(question, form);
+            if (!errors.isEmpty()) {
+                return renderStep(questions, state, number, locale, form, errors, model);
+            }
+            service.saveAnswer(state, number, form);
+            return advance(questions, number + 1);
+        }
+    }
+
+    @GetMapping(RESULTS)
+    String results(HttpSession session, Locale locale, HttpServletRequest request, Model model) {
+        synchronized (WebUtils.getSessionMutex(session)) {
+            var state = state(session);
+            if (state == null) {
+                return "redirect:" + ENTRY;
+            }
+            var questions = service.questions();
+            if (questions.isEmpty()) {
+                return "redirect:" + ENTRY;
+            }
+            int pending = service.firstPending(questions, state, true);
+            if (pending <= questions.size()) {
+                return advance(questions, pending);
+            }
+            if (state.opaqueId == null) {
+                return advance(questions, 1);
+            }
+
+            service.lockJourney(state.opaqueId);
+            var shortlist = service.shortlist(questions, state, locale);
+            var tours = shortlist.tours().stream().map(tour -> {
+                var price = tour.indicativePrice().orElse(null);
+                return new TourCard(tour.templateId(), tour.title(),
+                        tour.reasons().stream().map(reason -> reason.label()).toList(),
+                        price instanceof CatalogPricing.Price amount ? amount.amd() : null,
+                        price == CatalogPricing.RequestQuote.INSTANCE);
+            }).toList();
+            model.addAttribute("tours", tours);
+            model.addAttribute("path", RESULTS);
+            request.setAttribute(QuestionnaireResultsFilter.ATTRIBUTE,
+                    new QuestionnaireResultsFilter.Displayed(state.opaqueId, tours.isEmpty()));
+            return "questionnaire/results";
+        }
+    }
+
+    @GetMapping(EDITOR)
+    String editor(Locale locale, Model model) {
+        model.addAttribute("path", EDITOR);
+        model.addAttribute("questions", service.editorQuestions());
+        model.addAttribute("weights", service.editorWeights());
+        tagFields(locale, model);
+        return "questionnaire/editor";
+    }
+
+    @InitBinder("form")
+    void bindEditorForm(WebDataBinder binder) {
+        binder.setDeclarativeBinding(true);
+    }
+
+    @ExceptionHandler(EditorError.class)
+    void missingEditorRecord(HttpServletResponse response) throws IOException {
+        response.sendError(HttpServletResponse.SC_NOT_FOUND);
+    }
+
+    @GetMapping(QUESTIONS)
+    String editQuestion(@PathVariable long id, HttpServletRequest request, Model model) {
+        model.addAttribute("form", service.questionForm(id));
+        return editorForm("question", id, request, model);
+    }
+
+    @PostMapping(QUESTIONS)
+    String saveQuestion(@PathVariable long id,
+                        @Valid @ModelAttribute("form") Question form, BindingResult binding,
+                        HttpServletRequest request, HttpServletResponse response, Model model) {
+        return saveEditorForm("question", id, binding, request, response, model,
+                () -> service.saveQuestion(id, form));
+    }
+
+    @GetMapping(OPTIONS)
+    String editOption(@PathVariable long questionId, @PathVariable long id, Locale locale,
+                      HttpServletRequest request, Model model) {
+        model.addAttribute("form", service.optionForm(questionId, id));
+        model.addAttribute("regionQuestion", service.isRegionQuestion(questionId));
+        tagFields(locale, model);
+        return editorForm("option", id, request, model);
+    }
+
+    @PostMapping(OPTIONS)
+    String saveOption(@PathVariable long questionId, @PathVariable long id,
+                      @Valid @ModelAttribute("form") Option form, BindingResult binding, Locale locale,
+                      HttpServletRequest request, HttpServletResponse response, Model model) {
+        model.addAttribute("regionQuestion", service.isRegionQuestion(questionId));
+        tagFields(locale, model);
+        return saveEditorForm("option", id, binding, request, response, model,
+                () -> service.saveOption(questionId, id, form));
+    }
+
+    @GetMapping(MAPPINGS)
+    String editMapping(@PathVariable long questionId, @PathVariable long optionId, @PathVariable long id,
+                       Locale locale, HttpServletRequest request, Model model) {
+        model.addAttribute("form", service.mappingForm(questionId, optionId, id));
+        tagFields(locale, model);
+        return editorForm("mapping", id, request, model);
+    }
+
+    @PostMapping(MAPPINGS)
+    String saveMapping(@PathVariable long questionId, @PathVariable long optionId, @PathVariable long id,
+                       @Valid @ModelAttribute("form") Mapping form, BindingResult binding, Locale locale,
+                       HttpServletRequest request, HttpServletResponse response, Model model) {
+        tagFields(locale, model);
+        return saveEditorForm("mapping", id, binding, request, response, model,
+                () -> service.saveMapping(questionId, optionId, id, form));
+    }
+
+    @GetMapping(WEIGHTS)
+    String editWeight(@PathVariable long id, HttpServletRequest request, Model model) {
+        model.addAttribute("form", service.weightForm(id));
+        return editorForm("weight", id, request, model);
+    }
+
+    @PostMapping(WEIGHTS)
+    String saveWeight(@PathVariable long id,
+                      @Valid @ModelAttribute("form") Weight form, BindingResult binding,
+                      HttpServletRequest request, HttpServletResponse response, Model model) {
+        return saveEditorForm("weight", id, binding, request, response, model,
+                () -> service.saveWeight(id, form));
+    }
+
+    private void tagFields(Locale locale, Model model) {
+        model.addAttribute("tags", service.editorTags());
+        model.addAttribute("language", TourLanguage.fromLocale(locale));
+    }
+
+    private String saveEditorForm(String kind, long id, BindingResult binding, HttpServletRequest request,
+                                  HttpServletResponse response, Model model, Runnable save) {
+        if (!binding.hasErrors()) {
+            try {
+                save.run();
+                return "redirect:" + EDITOR;
+            } catch (EditorError error) {
+                if (error.getMessage().equals("missing")) {
+                    throw error;
+                }
+                if (error.getMessage().equals("stale")) {
+                    model.addAttribute("domainError", "editor.error.STALE_EDIT");
+                    response.setStatus(HttpServletResponse.SC_CONFLICT);
+                } else {
+                    model.addAttribute("domainError", "editor.questionnaire.validation." + error.getMessage());
+                }
+            }
+        }
+        return editorForm(kind, id, request, model);
+    }
+
+    private String editorForm(String kind, long id, HttpServletRequest request, Model model) {
+        model.addAttribute("kind", kind);
+        model.addAttribute("creating", id == 0);
+        model.addAttribute("path", request.getRequestURI().substring(request.getContextPath().length()));
+        model.addAttribute("categories", QuestionnaireQuestion.Category.values());
+        model.addAttribute("answerTypes", QuestionnaireAnswerType.values());
+        return "questionnaire/editor-form";
+    }
+
+    private String guard(List<QuestionnaireQuestion> questions, QuestionnaireSession state, int step) {
+        if (state == null || step < 1 || step > questions.size()) {
+            return "redirect:" + ENTRY;
+        }
+        int pending = service.firstPending(questions, state, true);
+        return step > pending ? advance(questions, pending) : null;
+    }
+
+    private String renderStep(List<QuestionnaireQuestion> questions, QuestionnaireSession state, int number,
+                              Locale locale, QuestionnaireForm form, List<String> errors, Model model) {
+        var question = questions.get(number - 1);
+        model.addAttribute("question", question);
+        model.addAttribute("language", TourLanguage.fromLocale(locale));
+        model.addAttribute("number", number);
+        model.addAttribute("total", questions.size());
+        model.addAttribute("last", number == questions.size());
+        model.addAttribute("dates", question.answerType() == QuestionnaireAnswerType.DATE_OR_MONTH);
+        model.addAttribute("multiple", question.answerType() == QuestionnaireAnswerType.MULTIPLE_CHOICE);
+        model.addAttribute("form", form);
+        model.addAttribute("errors", errors);
+        model.addAttribute("path", ENTRY + "/steps/" + number);
+        model.addAttribute("previous", number > 1 && state.answers.containsKey(questions.get(number - 2).key())
+                ? number - 1 : null);
+        return "questionnaire/step";
+    }
+
+    record TourCard(long id, String title, List<String> reasons, Long amount, boolean requestQuote) {
+    }
+}
+
+@Configuration(proxyBeanMethods = false)
+class QuestionnaireWebConfiguration {
+    @Bean
+    HttpSessionMutexListener questionnaireSessionMutex() {
+        return new HttpSessionMutexListener();
+    }
+
+    @Bean
+    FilterRegistrationBean<QuestionnaireResultsFilter> questionnaireResultsTransaction(QuestionnaireResultsFilter filter) {
+        var registration = new FilterRegistrationBean<>(filter);
+        registration.addUrlPatterns("/questionnaire/results");
+        return registration;
+    }
+}

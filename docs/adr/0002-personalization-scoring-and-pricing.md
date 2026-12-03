@@ -8,9 +8,28 @@ The personalization domain requires robust, deterministic behavior for ranking t
 ## Decisions
 
 1. **Scoring Model (Level A):**
-   - Matching uses a normalized dot-product over weighted tags (interests, pace, budget band, group type, and region).
-   - Missing or skipped optional answers contribute zero weight.
-   - Tie-breaking is strictly deterministic: primary sort by descending score, secondary sort by ascending tour template ID (database creation order), ensuring identical results across requests.
+    - Match eligible templates by a normalized dot-product over interests, pace, budget bands, and
+      group types. Apply the requested region as a hard eligibility filter and exclude region
+      from scoring.
+    - For each scoring `(category, key)`, sum the nonnegative weights on the selected answer
+      mappings. Missing mapping weights contribute zero and are flagged in the editor. Skipped
+      optional answers supply no mappings. Explicit zero weights are valid.
+    - Multiply that sum once by the configured `questionnaire_scoring_weight` value `W[c,k]`
+      to get `P[c,k]`. A missing `W[c,k]` makes `P[c,k] = 0`.
+    - Template membership is binary. Derive the single pace membership from template pace and use
+      the same scoring weight lookup for pace as for every other scoring category.
+    - If `sum(P) = 0`, return an empty shortlist. Otherwise, the score is the sum of `P[c,k]`
+      for template memberships divided by `sum(P)`. The score is in `[0, 1]`. Reasons are the
+      matching template keys with strictly positive `P[c,k]`.
+    - Represent the resulting profile weights as exact fixed-point integers on a shared scale.
+      Rank templates with positive numerators by descending numerator (the denominator is shared),
+      then by ascending template ID (database creation order). Return up to three results.
+      Rank before any display rounding.
+    - For selected mapping weights history 1.0, nature 0.5, and relaxed pace 1.0, with scoring
+      weights history 3, nature 2, and relaxed pace 2, the profile weights are history 3,
+      nature 1, and relaxed pace 2, totaling 6. Template A (history, relaxed) scores 5/6.
+      Template B (nature, relaxed) scores 3/6. Template C has no matching scoring keys and
+      scores zero, so the shortlist contains A followed by B.
 
 2. **Seasonal Pricing Resolution:**
    - Departure-date matching uses whole-package rates where the departure date falls inclusive within the seasonal rate date range (`start_date <= departure_date <= end_date`).

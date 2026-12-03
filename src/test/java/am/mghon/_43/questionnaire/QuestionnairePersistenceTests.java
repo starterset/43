@@ -1,0 +1,256 @@
+package am.mghon._43.questionnaire;
+
+import am.mghon._43.catalog.TagCategory;
+import am.mghon._43.catalog.TourLanguage;
+import jakarta.persistence.EntityManager;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+import javax.sql.DataSource;
+import java.math.BigDecimal;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+@SpringBootTest(properties = {
+        "inquiry.retention.cron=-",
+        "inquiry.notifications.scheduled=false"
+})
+@Testcontainers
+@Transactional
+class QuestionnairePersistenceTests {
+    @Container
+    static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
+    private static final QuestionnaireTagKey RELAXED = new QuestionnaireTagKey(TagCategory.PACE, "relaxed");
+    private static final QuestionnaireTagKey ACTIVE = new QuestionnaireTagKey(TagCategory.PACE, "active");
+    private static final Instant START = Instant.parse("2027-05-01T10:00:00Z");
+    @Autowired
+    Flyway flyway;
+    @Autowired
+    QuestionnaireQuestionRepository questions;
+    @Autowired
+    QuestionnaireScoringWeightRepository weights;
+    @Autowired
+    QuestionnaireJourneyRepository journeys;
+    @Autowired
+    QuestionnaireService service;
+    @Autowired
+    DataSource dataSource;
+    @Autowired
+    EntityManager entities;
+    @Autowired
+    PlatformTransactionManager transactionManager;
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry properties) {
+        properties.add("spring.datasource.url", postgres::getJdbcUrl);
+        properties.add("spring.datasource.username", postgres::getUsername);
+        properties.add("spring.datasource.password", postgres::getPassword);
+    }
+
+    private static QuestionnaireQuestion question(String key, int order, boolean active) {
+        return new QuestionnaireQuestion(key, QuestionnaireQuestion.Category.PACE,
+                QuestionnaireAnswerType.SINGLE_CHOICE, order, active, true, "Տեմպ", "Pace", "Темп");
+    }
+
+    private static void assertSqlState(String expected, Runnable write) {
+        assertThatThrownBy(write::run).rootCause().isInstanceOfSatisfying(SQLException.class,
+                error -> assertThat(error.getSQLState()).isEqualTo(expected));
+    }
+
+    @Test
+    void shouldSeedSixActiveTravelerQuestionsAndScoringWeights() {
+        flyway.validate();
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("7");
+        assertThat(questions.findByActiveTrueOrderByDisplayOrderAscIdAsc())
+                .extracting(QuestionnaireQuestion::key)
+                .containsExactly("traveler-interests", "traveler-pace", "traveler-budget",
+                        "traveler-group", "traveler-region", "traveler-dates");
+        assertThat(weights.findById(RELAXED).orElseThrow().weight()).isEqualByComparingTo(BigDecimal.ONE);
+    }
+
+    @Test
+    void shouldLoadActiveQuestionsAndOptionsInOrderWithLocalizedTextAndMappings() {
+        var pace = question("pace", 2, true);
+        pace.addOption("no-preference", 2, "Նախապատվություն չկա", "No preference", "Без предпочтений");
+        var relaxed = pace.addOption("relaxed", 1, "Հանգիստ", "Relaxed", "Спокойный");
+        relaxed.addMapping(RELAXED, BigDecimal.ZERO);
+        relaxed.addMapping(ACTIVE, null);
+        questions.save(pace);
+        questions.save(question("inactive", 0, false));
+        questions.save(question("first", 1, true));
+        entities.flush();
+        entities.clear();
+
+        var active = questions.findByActiveTrueOrderByDisplayOrderAscIdAsc();
+        entities.clear();
+
+        assertThat(active).extracting(QuestionnaireQuestion::key).startsWith("first", "pace");
+        var stored = active.get(1);
+        assertThat(stored.prompt(TourLanguage.HY)).isEqualTo("Տեմպ");
+        assertThat(stored.prompt(TourLanguage.EN)).isEqualTo("Pace");
+        assertThat(stored.prompt(TourLanguage.RU)).isEqualTo("Темп");
+        assertThat(stored.category()).isEqualTo(QuestionnaireQuestion.Category.PACE);
+        assertThat(stored.answerType()).isEqualTo(QuestionnaireAnswerType.SINGLE_CHOICE);
+        assertThat(stored.required()).isTrue();
+        assertThat(stored.options()).extracting(QuestionnaireOption::key).containsExactly("relaxed", "no-preference");
+        var option = stored.options().getFirst();
+        assertThat(option.label(TourLanguage.HY)).isEqualTo("Հանգիստ");
+        assertThat(option.label(TourLanguage.EN)).isEqualTo("Relaxed");
+        assertThat(option.label(TourLanguage.RU)).isEqualTo("Спокойный");
+        assertThat(option.mappings()).anySatisfy(mapping -> {
+            assertThat(mapping.tagKey()).isEqualTo(RELAXED);
+            assertThat(mapping.weight()).isEqualByComparingTo(BigDecimal.ZERO);
+        }).anySatisfy(mapping -> {
+            assertThat(mapping.tagKey()).isEqualTo(ACTIVE);
+            assertThat(mapping.weight()).isNull();
+        });
+        assertThat(stored.options().getLast().mappings()).isEmpty();
+        assertThat(questions.findByKey("inactive").orElseThrow().active()).isFalse();
+    }
+
+    @Test
+    void shouldRetrieveScoringWeightsByCategoryAndKeyAndDistinguishAbsenceFromZero() {
+        weights.saveAndFlush(new QuestionnaireScoringWeight(RELAXED, BigDecimal.ZERO));
+        entities.clear();
+
+        assertThat(weights.findById(RELAXED).orElseThrow().weight()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(weights.findById(new QuestionnaireTagKey(TagCategory.INTEREST, "unweighted"))).isEmpty();
+    }
+
+    @Test
+    void shouldRejectDuplicateQuestionKeys() {
+        questions.saveAndFlush(question("pace", 1, true));
+        assertSqlState("23505", () -> questions.saveAndFlush(question("pace", 2, true)));
+    }
+
+    @Test
+    void shouldRejectDuplicateOptionKeysWithinOneQuestion() {
+        var question = question("pace", 1, true);
+        question.addOption("relaxed", 1, "Հանգիստ", "Relaxed", "Спокойный");
+        question.addOption("relaxed", 2, "Հանգիստ", "Relaxed", "Спокойный");
+        assertSqlState("23505", () -> questions.saveAndFlush(question));
+    }
+
+    @Test
+    void shouldRejectBlankLocalizedPrompts() {
+        var question = new QuestionnaireQuestion("pace", QuestionnaireQuestion.Category.PACE,
+                QuestionnaireAnswerType.SINGLE_CHOICE, 1, true, true, "Տեմպ", "Pace", " \t\n");
+        assertSqlState("23514", () -> questions.saveAndFlush(question));
+    }
+
+    @Test
+    void shouldRejectNegativeMappingWeights() {
+        var question = question("pace", 1, true);
+        question.addOption("relaxed", 1, "Հանգիստ", "Relaxed", "Спокойный")
+                .addMapping(RELAXED, BigDecimal.ONE.negate());
+        assertSqlState("23514", () -> questions.saveAndFlush(question));
+    }
+
+    @Test
+    void shouldRejectNegativeScoringWeights() {
+        assertSqlState("23514", () -> weights.saveAndFlush(
+                new QuestionnaireScoringWeight(RELAXED, BigDecimal.ONE.negate())));
+    }
+
+    @Test
+    void shouldRejectUnknownMappingTagKeys() {
+        var question = question("pace", 1, true);
+        question.addOption("relaxed", 1, "Հանգիստ", "Relaxed", "Спокойный")
+                .addMapping(new QuestionnaireTagKey(TagCategory.PACE, "unknown-pace"), BigDecimal.ONE);
+        assertSqlState("23503", () -> questions.saveAndFlush(question));
+    }
+
+    @Test
+    void shouldRejectScoringKeyInWrongCategory() {
+        assertSqlState("23503", () -> weights.saveAndFlush(
+                new QuestionnaireScoringWeight(new QuestionnaireTagKey(TagCategory.REGION, "relaxed"), BigDecimal.ONE)));
+    }
+
+    @Test
+    void shouldRejectDuplicateJourneyIdentifiers() {
+        var opaqueId = UUID.randomUUID();
+        journeys.save(new QuestionnaireJourney(opaqueId, START));
+        assertSqlState("23505", () -> {
+            journeys.save(new QuestionnaireJourney(opaqueId, START.plusSeconds(1)));
+            entities.flush();
+        });
+    }
+
+    @Test
+    void shouldStoreOnlyOpaqueIdentifiersAndMeasurementFields() throws SQLException {
+        try (var connection = dataSource.getConnection();
+             var columns = connection.getMetaData().getColumns(null, "public", "questionnaire_journey", null)) {
+            var columnNames = new ArrayList<String>();
+            while (columns.next()) {
+                columnNames.add(columns.getString("COLUMN_NAME"));
+            }
+            assertThat(columnNames).containsExactlyInAnyOrder(
+                    "id", "opaque_id", "started_at", "completed_at", "zero_match");
+        }
+    }
+
+    @Test
+    void shouldRejectCompletionBeforeJourneyStart() {
+        var opaqueId = UUID.randomUUID();
+        journeys.save(new QuestionnaireJourney(opaqueId, START));
+        assertSqlState("23514", () -> journeys.complete(opaqueId, START.minusSeconds(1), false));
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void shouldPreserveTheFirstCompletionWhenRequestsRace() throws Exception {
+        var tx = new TransactionTemplate(transactionManager);
+        var opaqueId = UUID.randomUUID();
+        var start = Instant.parse("2020-05-01T10:00:00Z");
+        tx.executeWithoutResult(status -> journeys.save(new QuestionnaireJourney(opaqueId, start)));
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var started = journeys.findByOpaqueId(opaqueId).orElseThrow();
+            assertThat(started.startedAt()).isEqualTo(start);
+            assertThat(started.completedAt()).isNull();
+            assertThat(started.zeroMatch()).isNull();
+
+            var barrier = new CyclicBarrier(2);
+            var first = executor.submit(() -> {
+                barrier.await(10, TimeUnit.SECONDS);
+                return service.recordCompletion(opaqueId, true);
+            });
+            var second = executor.submit(() -> {
+                barrier.await(10, TimeUnit.SECONDS);
+                return service.recordCompletion(opaqueId, false);
+            });
+
+            boolean firstWon = first.get(15, TimeUnit.SECONDS);
+            assertThat(firstWon).isNotEqualTo(second.get(15, TimeUnit.SECONDS));
+
+            var completed = journeys.findByOpaqueId(opaqueId).orElseThrow();
+            assertThat(completed.completedAt()).isAfter(start);
+            assertThat(completed.zeroMatch()).isEqualTo(firstWon);
+            assertThat(service.recordCompletion(opaqueId, !firstWon)).isFalse();
+            assertThat(journeys.findByOpaqueId(opaqueId).orElseThrow().completedAt())
+                    .isEqualTo(completed.completedAt());
+            assertThat(service.journeyCounts())
+                    .isEqualTo(new QuestionnaireService.JourneyCounts(1, 1, firstWon ? 1 : 0));
+        } finally {
+            tx.executeWithoutResult(status -> entities.remove(journeys.findByOpaqueId(opaqueId).orElseThrow()));
+        }
+    }
+}

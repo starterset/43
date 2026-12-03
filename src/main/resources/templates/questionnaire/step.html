@@ -1,0 +1,54 @@
+<!doctype html>
+<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head(#{questionnaire.title})}"></head>
+<body class="bg-stone-50 text-stone-900" hx-history="false">
+<main class="mx-auto max-w-3xl space-y-4 px-6 py-12" hx-history="false"
+      hx-select="#questionnaire-content" hx-swap="outerHTML show:top" hx-target="#questionnaire-content"
+      id="questionnaire-content">
+    <nav th:replace="~{layout :: languages(${path})}"></nav>
+    <h1 class="text-4xl font-semibold" th:text="#{questionnaire.title}"></h1>
+    <p th:text="#{questionnaire.unavailable}" th:unless="${question != null}"></p>
+    <th:block th:if="${question != null}">
+        <p th:text="#{questionnaire.progress(${number},${total})}"></p>
+        <ul class="space-y-4" id="questionnaire-errors" role="alert" th:if="${!errors.isEmpty()}">
+            <li th:each="error : ${errors}" th:text="#{${error}}"></li>
+        </ul>
+        <form class="space-y-4" hx-boost="true" hx-push-url="true" method="post" th:action="@{${path}}">
+            <input name="questionKey" th:value="${question.key()}" type="hidden">
+            <fieldset class="space-y-4" th:aria-describedby="${errors.isEmpty() ? null : 'questionnaire-errors'}">
+                <legend class="font-semibold" th:text="${question.prompt(language)}"></legend>
+                <p th:text="#{questionnaire.optional}" th:unless="${question.required()}"></p>
+                <th:block th:if="${dates}">
+                    <p th:text="#{catalog.price.help}"></p>
+                    <label class="block">
+                        <span th:text="#{questionnaire.departure}"></span>
+                        <input class="block w-full rounded border px-3 py-2" name="departureDate" th:value="${form.departureDate()}"
+                               type="date">
+                    </label>
+                    <label class="block">
+                        <span th:text="#{questionnaire.month}"></span>
+                        <input class="block w-full rounded border px-3 py-2" name="preferredMonth" th:value="${form.preferredMonth()}"
+                               type="month">
+                    </label>
+                </th:block>
+                <th:block th:unless="${dates}">
+                    <label class="flex gap-4 rounded border px-3 py-2" th:each="option : ${question.options()}">
+                        <input name="choices" th:checked="${form.choices().contains(option.key())}" th:type="${multiple ? 'checkbox' : 'radio'}"
+                               th:value="${option.key()}">
+                        <span th:text="${option.label(language)}"></span>
+                    </label>
+                </th:block>
+            </fieldset>
+            <div class="flex flex-wrap gap-4">
+                <a class="underline" hx-boost="true"
+                   th:href="@{/questionnaire/steps/{n}(n=${previous})}" th:if="${previous != null}" th:text="#{questionnaire.back}"></a>
+                <button class="rounded bg-stone-900 px-4 py-2 text-white" th:text="${last ? #messages.msg('questionnaire.seeResults') : #messages.msg('questionnaire.continue')}"
+                        type="submit"></button>
+                <button class="underline" name="skip" th:text="#{questionnaire.skip}" th:unless="${question.required()}"
+                        type="submit" value="true"></button>
+            </div>
+        </form>
+    </th:block>
+</main>
+</body>
+</html>

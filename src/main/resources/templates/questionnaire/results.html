@@ -1,0 +1,30 @@
+<!doctype html>
+<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head(#{questionnaire.results.title})}"></head>
+<body class="bg-stone-50 text-stone-900" hx-history="false">
+<main class="mx-auto max-w-3xl space-y-4 px-6 py-12" hx-history="false"
+      hx-select="#questionnaire-content" hx-swap="outerHTML show:top" hx-target="#questionnaire-content"
+      id="questionnaire-content">
+    <nav th:replace="~{layout :: languages(${path})}"></nav>
+    <h1 class="text-4xl font-semibold" th:text="#{questionnaire.results.title}"></h1>
+    <p th:if="${tours.isEmpty()}" th:text="#{questionnaire.results.empty}"></p>
+    <ul class="space-y-4" th:unless="${tours.isEmpty()}">
+        <li class="space-y-4 rounded border bg-white px-4 py-2" th:each="tour : ${tours}">
+            <h2 class="font-semibold">
+                <a class="underline" th:href="@{/tours/{id}(id=${tour.id()})}"
+                   th:text="${tour.title()}"></a>
+            </h2>
+            <ul class="px-3" th:aria-label="#{questionnaire.results.reasons}">
+                <li th:each="reason : ${tour.reasons()}" th:text="${reason}"></li>
+            </ul>
+            <p th:if="${tour.amount() != null}" th:text="#{questionnaire.results.price(${tour.amount()})}"></p>
+            <p th:if="${tour.requestQuote()}" th:text="#{catalog.price.quote}"></p>
+        </li>
+    </ul>
+    <div class="flex flex-wrap gap-4">
+        <a class="underline" hx-boost="true" th:href="@{/questionnaire/steps/1}" th:text="#{questionnaire.revise}"></a>
+        <a class="underline" th:href="@{/callback}" th:if="${tours.isEmpty()}" th:text="#{questionnaire.send}"></a>
+    </div>
+</main>
+</body>
+</html>

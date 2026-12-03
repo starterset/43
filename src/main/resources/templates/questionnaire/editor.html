@@ -1,0 +1,49 @@
+<!doctype html>
+<html th:replace="~{editor/layout :: page(#{editor.questionnaire.title}, ~{::section})}"
+      xmlns:th="http://www.thymeleaf.org">
+<section class="space-y-4">
+    <h2 class="text-xl font-semibold" th:text="#{editor.questionnaire.questions}"></h2>
+    <a class="underline" th:href="@{/staff/editor/questionnaire/questions/0}"
+       th:text="#{editor.questionnaire.question.new}"></a>
+    <p th:if="${questions.isEmpty()}" th:text="#{editor.questionnaire.questions.empty}"></p>
+    <article class="space-y-4 rounded border bg-white px-4 py-2" th:each="question : ${questions}"
+             th:with="questionPath=${path + '/questions/' + question.id()}">
+        <h3 class="font-semibold"><a class="underline" th:href="@{${questionPath}}"
+                                     th:text="${question.prompt(language)}"></a></h3>
+        <th:block th:unless="${question.answerType().name() == 'DATE_OR_MONTH'}">
+            <a class="underline" th:href="@{${questionPath + '/options/0'}}"
+               th:text="#{editor.questionnaire.option.new}"></a>
+            <ul class="space-y-4">
+                <li th:each="option : ${question.options()}"
+                    th:with="optionPath=${questionPath + '/options/' + option.id()}">
+                    <a class="underline" th:href="@{${optionPath}}" th:text="${option.label(language)}"></a>
+                    <ul class="px-4">
+                        <li th:each="mapping : ${option.mappings()}" th:with="key=${mapping.tagKey()}">
+                            <a class="underline" th:href="@{${optionPath + '/mappings/' + mapping.id()}}"
+                               th:if="${question.key() != 'traveler-region'}" th:text="${key.key()}"></a>
+                            <span th:if="${question.key() == 'traveler-region'}" th:text="${key.key()}"></span>
+                            <span th:text="${mapping.weight()}"></span>
+                            <span th:if="${mapping.weight() == null}"
+                                  th:text="#{editor.questionnaire.validation.missingMappingWeight}"></span>
+                            <span th:if="${key.category().name() != 'REGION' and !weights.containsKey(key)}"
+                                  th:text="#{editor.questionnaire.validation.missingScoringWeight}"></span>
+                        </li>
+                    </ul>
+                    <a class="underline" th:href="@{${optionPath + '/mappings/0'}}"
+                       th:if="${question.key() != 'traveler-region'}" th:text="#{editor.questionnaire.mapping.new}"></a>
+                </li>
+            </ul>
+        </th:block>
+    </article>
+    <h2 class="text-xl font-semibold" th:text="#{editor.questionnaire.weights}"></h2>
+    <ul class="space-y-4">
+        <li th:each="tag : ${tags}" th:if="${tag.category().name() != 'REGION'}"
+            th:with="weight=${weights.get(new am.mghon._43.questionnaire.QuestionnaireTagKey(tag.category(), tag.code()))}">
+            <a class="underline" th:href="@{${path + '/weights/' + tag.id()}}"
+               th:text="${tag.label(language) + ' (' + tag.code() + ')'}"></a>
+            <span th:text="${weight}"></span>
+            <span th:if="${weight == null}" th:text="#{editor.questionnaire.validation.missingScoringWeight}"></span>
+        </li>
+    </ul>
+</section>
+</html>

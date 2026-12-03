@@ -8,6 +8,9 @@ import am.mghon._43.inquiry.InquiryDetailsRepository;
 import am.mghon._43.inquiry.InquiryRepository;
 import am.mghon._43.inquiry.InquiryWorkflowRepository;
 import am.mghon._43.inquiry.LeadNotificationRepository;
+import am.mghon._43.questionnaire.QuestionnaireJourneyRepository;
+import am.mghon._43.questionnaire.QuestionnaireQuestionRepository;
+import am.mghon._43.questionnaire.QuestionnaireScoringWeightRepository;
 import am.mghon._43.staff.StaffAccountRepository;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.Cookie;
@@ -50,6 +53,12 @@ class ApplicationTests {
     private TourTemplateRepository tourTemplates;
     @MockitoBean
     private TourTranslationRepository tourTranslations;
+    @MockitoBean
+    private QuestionnaireScoringWeightRepository scoringWeights;
+    @MockitoBean
+    private QuestionnaireJourneyRepository journeys;
+    @MockitoBean
+    private QuestionnaireQuestionRepository questions;
 
     @Test
     void shouldRenderArmenianByDefaultEvenWithEnglishAcceptLanguage() throws Exception {
