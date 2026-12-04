@@ -2,6 +2,7 @@ package am.mghon._43.inquiry;
 
 import am.mghon._43.catalog.CatalogPricing;
 import am.mghon._43.catalog.CatalogService;
+import jakarta.servlet.http.HttpSession;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
@@ -10,6 +11,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Clock;
 import java.util.Locale;
+import java.util.UUID;
+import java.util.function.Supplier;
 
 @Service
 class InquirySubmissionWriter {
@@ -20,9 +23,11 @@ class InquirySubmissionWriter {
     private final LeadNotificationRepository notifications;
     private final Clock clock;
     private final JsonMapper json;
+    private final AssistedInquiry assisted;
 
     InquirySubmissionWriter(InquiryRepository inquiries, CatalogService catalog, CatalogPricing pricing,
-                            Turnstile turnstile, LeadNotificationRepository notifications, Clock clock, JsonMapper json) {
+                            Turnstile turnstile, LeadNotificationRepository notifications, Clock clock, JsonMapper json,
+                            AssistedInquiry assisted) {
         this.inquiries = inquiries;
         this.catalog = catalog;
         this.pricing = pricing;
@@ -30,14 +35,24 @@ class InquirySubmissionWriter {
         this.notifications = notifications;
         this.clock = clock;
         this.json = json;
+        this.assisted = assisted;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.REPEATABLE_READ)
     InquiryService.Confirmation create(SubmissionKeys.Key key, InquiryForm form, InquirySnapshot snapshot,
-                                       String name, String contact, String challenge, Locale locale) {
+                                       String name, String contact, String challenge, Locale locale,
+                                       Supplier<HttpSession> session) {
         // Claim the signed UUID before reading the catalog or consuming a single-use challenge.
         var inquiry = inquiries.saveAndFlush(new Inquiry(key.submissionUuid(), name));
-        if (form.tourTemplateId() != null) {
+        UUID completionId = null;
+        if (key.assisted()) {
+            var currentSession = session.get();
+            var context = assisted.context(currentSession, key, form.tourTemplateId());
+            snapshot = assisted.prepare(currentSession, context, key, form, snapshot);
+            completionId = context.result().completionId();
+        } else if (!form.selectedOptionKeys().isEmpty()) {
+            throw new InquiryService.Rejected("inquiry.error.options");
+        } else if (form.tourTemplateId() != null) {
             long templateId = form.tourTemplateId();
             var tour = catalog.publishedTour(templateId, locale)
                     .orElseThrow(() -> new InquiryService.Rejected("inquiry.error.tour"));
@@ -49,7 +64,7 @@ class InquirySubmissionWriter {
             throw new InquiryService.Rejected("inquiry.error.turnstile");
         }
         var recordedAt = clock.instant();
-        inquiry.completeSubmission(form.contactMethod(), contact, recordedAt, key.noticeVersion(), snapshot, json);
+        inquiry.completeSubmission(form.contactMethod(), contact, recordedAt, key.noticeVersion(), snapshot, completionId, json);
         notifications.save(new LeadNotification(inquiry.id(), recordedAt));
         return new InquiryService.Confirmation(inquiry.id(), key.submissionUuid());
     }

@@ -25,6 +25,6 @@ public final class CatalogEditException extends RuntimeException {
 
     public enum Code {
         NOT_FOUND, STALE_EDIT, INVALID_VALUE, DUPLICATE_TAG_CODE, INVALID_TRANSITION, REQUIRED_FOR_PUBLICATION,
-        RATE_OVERLAP
+        RATE_OVERLAP, DUPLICATE_OPTION_KEY, OPTION_ACTIVITY
     }
 }

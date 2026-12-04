@@ -2,36 +2,154 @@ package am.mghon._43.inquiry;
 
 import am.mghon._43.catalog.CatalogPricing;
 import am.mghon._43.catalog.CatalogService.PublishedTour;
+import am.mghon._43.catalog.TagCategory;
+import am.mghon._43.catalog.TourLanguage;
+import am.mghon._43.catalog.TourOption;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.math.BigInteger;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
 record InquirySnapshot(String destination, int partySize, String startDate, String endDate, String preferredMonth,
-                       PublishedTour tour, Estimate estimate) {
+                       PublishedTour tour, Estimate estimate, Profile profile, List<RankedResult> rankedResults,
+                       String itinerary, List<Choice> choices, AdjustedEstimate adjustedEstimate) {
     enum Kind { PRICE, REQUEST_QUOTE }
     enum Basis { DATE, MONTH }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     record Estimate(Kind kind, Long amd, Long rateId, Basis basis) {}
 
-    InquirySnapshot(String destination, int partySize, String startDate, String endDate, String preferredMonth) {
-        this(destination, partySize, startDate, endDate, preferredMonth, null, null);
+    InquirySnapshot {
+        if (profile != null) {
+            rankedResults = List.copyOf(rankedResults);
+            if (tour != null) {
+                Objects.requireNonNull(estimate);
+                Objects.requireNonNull(itinerary);
+                choices = List.copyOf(choices);
+                Objects.requireNonNull(adjustedEstimate);
+            } else if (!rankedResults.isEmpty() || estimate != null || itinerary != null
+                    || choices != null || adjustedEstimate != null) {
+                throw new IllegalArgumentException("A zero-match snapshot can only carry the profile and empty results");
+            }
+        } else if (rankedResults != null || itinerary != null || choices != null || adjustedEstimate != null) {
+            throw new IllegalArgumentException("An assisted snapshot requires a profile");
+        }
     }
 
-    InquirySnapshot withTour(PublishedTour tour, CatalogPricing.Result result) {
-        Basis basis = preferredMonth == null ? Basis.DATE : Basis.MONTH;
-        Estimate estimate = switch (result) {
+    InquirySnapshot(String destination, int partySize, String startDate, String endDate, String preferredMonth) {
+        this(destination, partySize, startDate, endDate, preferredMonth, null, null, null, null, null, null, null);
+    }
+
+    static Estimate estimate(CatalogPricing.Result result, Basis basis) {
+        return switch (result) {
             case CatalogPricing.Price price -> new Estimate(Kind.PRICE, price.amd(), price.rateId(), basis);
             case CatalogPricing.RequestQuote ignored -> new Estimate(Kind.REQUEST_QUOTE, null, null, basis);
         };
-        return new InquirySnapshot(destination, partySize, startDate, endDate, preferredMonth, tour, estimate);
+    }
+
+    static InquirySnapshot decode(Integer version, String payload, JsonMapper json) {
+        return switch (version) {
+            case 1 -> json.readValue(payload, V1.class).snapshot();
+            case 2 -> json.readValue(payload, V2.class).snapshot();
+            case 3 -> {
+                var snapshot = json.readValue(payload, InquirySnapshot.class);
+                if (snapshot.profile() == null) {
+                    throw new IllegalStateException("Inquiry Snapshot version 3 requires a profile");
+                }
+                yield snapshot;
+            }
+            case null, default -> throw new IllegalStateException("Unsupported Inquiry Snapshot version " + version);
+        };
+    }
+
+    InquirySnapshot withTour(PublishedTour tour, CatalogPricing.Result result) {
+        Estimate estimate = estimate(result, preferredMonth == null ? Basis.DATE : Basis.MONTH);
+        return new InquirySnapshot(destination, partySize, startDate, endDate, preferredMonth, tour, estimate,
+                null, null, null, null, null);
+    }
+
+    Set<String> selectedOptionKeys() {
+        // Within the submitted template a stable key identifies one swap or extra.
+        return choices == null ? Set.of() : choices.stream().map(Choice::key).collect(Collectors.toUnmodifiableSet());
+    }
+
+    int schemaVersion() {
+        if (profile != null) {
+            return 3;
+        }
+        return tour == null ? 1 : 2;
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record Profile(List<Answer> answers, String startDate, String endDate, String preferredMonth,
+                   List<ProfileWeight> weights) {
+        Profile {
+            answers = List.copyOf(answers);
+            weights = List.copyOf(weights);
+        }
+    }
+
+    record Answer(String questionKey, String prompt, List<AnswerSelection> selections) {
+        Answer {
+            selections = List.copyOf(selections);
+        }
+    }
+
+    record AnswerSelection(String key, String label) {
+    }
+
+    record ProfileWeight(TagCategory category, String key, BigInteger weight) {
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record RankedResult(long templateId, TourLanguage language, String title, List<Reason> reasons,
+                        Estimate estimate) {
+        RankedResult {
+            reasons = List.copyOf(reasons);
+        }
+    }
+
+    record Reason(TagCategory category, String key, String text) {
     }
 
     InquirySnapshot submittedFields() {
         return new InquirySnapshot(destination, partySize, startDate, endDate, preferredMonth);
     }
 
-    int schemaVersion() {
-        return tour == null ? 1 : 2;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record Choice(String key, TourOption.Kind kind, String activityKey, String label, long deltaAmd) {
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record AdjustedEstimate(Kind kind, Long partyTotalAmd, Long perPersonAmd) {
+        AdjustedEstimate {
+            boolean valid = switch (kind) {
+                case PRICE -> partyTotalAmd != null && perPersonAmd != null;
+                case REQUEST_QUOTE -> partyTotalAmd == null && perPersonAmd == null;
+            };
+            if (!valid) {
+                throw new IllegalArgumentException("Adjusted estimate amounts must match its kind");
+            }
+        }
+    }
+
+    private record V1(String destination, int partySize, String startDate, String endDate, String preferredMonth) {
+        InquirySnapshot snapshot() {
+            return new InquirySnapshot(destination, partySize, startDate, endDate, preferredMonth);
+        }
+    }
+
+    private record V2(String destination, int partySize, String startDate, String endDate, String preferredMonth,
+                      PublishedTour tour, Estimate estimate) {
+        InquirySnapshot snapshot() {
+            return new InquirySnapshot(destination, partySize, startDate, endDate, preferredMonth, tour, estimate,
+                    null, null, null, null, null);
+        }
     }
 
     static InquirySnapshot from(InquiryForm form) {

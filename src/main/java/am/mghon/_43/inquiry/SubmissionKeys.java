@@ -34,39 +34,54 @@ class SubmissionKeys {
     }
 
     String issue() {
+        return issue(null, null);
+    }
+
+    String issue(UUID shortlistRevision, Long tourTemplateId) {
         if (secret.length < 32) {
             throw new InquiryService.Rejected("inquiry.error.unavailable");
         }
         String payload = UUID.randomUUID() + "~" + clock.instant() + "~" + CURRENT_NOTICE_VERSION;
-        return payload + "~" + Base64.getUrlEncoder().withoutPadding().encodeToString(sign(payload));
+        if (shortlistRevision != null) {
+            payload += "~" + shortlistRevision + "~" + (tourTemplateId == null ? 0 : tourTemplateId);
+        }
+        return payload + "~" + signature(payload);
     }
 
     Key read(String token) {
         if (secret.length < 32) {
             throw new InquiryService.Rejected("inquiry.error.unavailable");
         }
-        if (token == null || token.length() > 160) {
+        if (token == null || token.length() > 200) {
             throw refresh();
         }
         String[] parts = token.split("~", -1);
-        if (parts.length != 4) {
+        if (parts.length != 4 && parts.length != 6) {
             throw refresh();
         }
         try {
             String payload = token.substring(0, token.lastIndexOf('~'));
-            byte[] suppliedSignature = Base64.getUrlDecoder().decode(parts[3]);
+            byte[] suppliedSignature = Base64.getUrlDecoder().decode(parts[parts.length - 1]);
             if (!MessageDigest.isEqual(sign(payload), suppliedSignature)) {
                 throw refresh();
             }
             Instant issuedAt = Instant.parse(parts[1]);
             Instant now = clock.instant();
-            if (issuedAt.isAfter(now) || !now.isBefore(issuedAt.plus(LIFETIME))) {
+            Instant expiresAt = issuedAt.plus(LIFETIME);
+            if (issuedAt.isAfter(now) || !now.isBefore(expiresAt)) {
                 throw refresh();
             }
-            return new Key(UUID.fromString(parts[0]), Integer.parseInt(parts[2]));
+            UUID shortlistRevision = parts.length == 6 ? UUID.fromString(parts[3]) : null;
+            long templateId = parts.length == 6 ? Long.parseLong(parts[4]) : 0;
+            return new Key(UUID.fromString(parts[0]), Integer.parseInt(parts[2]), expiresAt, shortlistRevision,
+                    templateId == 0 ? null : templateId);
         } catch (IllegalArgumentException | DateTimeParseException badToken) {
             throw refresh();
         }
+    }
+
+    private String signature(String payload) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(sign(payload));
     }
 
     private byte[] sign(String payload) {
@@ -79,6 +94,9 @@ class SubmissionKeys {
         }
     }
 
-    record Key(UUID submissionUuid, int noticeVersion) {
+    record Key(UUID submissionUuid, int noticeVersion, Instant expiresAt, UUID shortlistRevision, Long templateId) {
+        boolean assisted() {
+            return shortlistRevision != null;
+        }
     }
 }

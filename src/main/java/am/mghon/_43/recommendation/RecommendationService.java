@@ -9,10 +9,12 @@ import am.mghon._43.recommendation.TravelerProfile.TagKey;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigInteger;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -48,6 +50,10 @@ public class RecommendationService {
      */
     public List<Recommendation> recommend(TravelerProfile profile, Locale locale,
                                           LocalDate departureDate, YearMonth preferredMonth) {
+        return match(profile, locale, departureDate, preferredMonth).tours();
+    }
+
+    public Match match(TravelerProfile profile, Locale locale, LocalDate departureDate, YearMonth preferredMonth) {
         var language = TourLanguage.fromLocale(locale);
         var published = translations.findByLanguageAndStatus(language, TranslationStatus.PUBLISHED);
         var translationsById = published.stream()
@@ -56,9 +62,10 @@ public class RecommendationService {
         var weights = scoringWeights.findAll().stream()
                 .collect(Collectors.toMap(weight -> new TagKey(weight.tagKey().category(), weight.tagKey().key()),
                         QuestionnaireScoringWeight::weight));
-        var ranked = scoring.rank(profile, candidates, weights);
+        var profileWeights = LevelAScoringEngine.fixedPointWeights(profile, weights);
+        var ranked = scoring.rankWithProfileWeights(profile, candidates, profileWeights);
         if (ranked.isEmpty()) {
-            return List.of();
+            return new Match(List.of(), profileWeights);
         }
 
         var reasonCodes = ranked.stream()
@@ -68,14 +75,23 @@ public class RecommendationService {
         var labels = tags.findByCodeIn(reasonCodes).stream()
                 .collect(Collectors.toMap(Tag::code, tag -> tag.label(language)));
 
-        return ranked.stream().map(result -> {
+        var tours = ranked.stream().map(result -> {
             var translation = translationsById.get(result.templateId());
             var reasons = result.contributingKeys().stream()
                     .map(key -> new MatchReason(key, labels.get(key.key())))
                     .toList();
-            return new Recommendation(result.templateId(), language, translation.title(), result.score(), reasons,
+            return new Recommendation(result.templateId(), language, translation.title(), translation.itinerary(),
+                    result.score(), reasons,
                     resolvePrice(result.templateId(), departureDate, preferredMonth));
         }).toList();
+        return new Match(tours, profileWeights);
+    }
+
+    public record Match(List<Recommendation> tours, Map<TagKey, BigInteger> weights) {
+        public Match {
+            tours = List.copyOf(tours);
+            weights = Map.copyOf(weights);
+        }
     }
 
     public boolean remainEligible(TravelerProfile profile, TourLanguage language, List<Recommendation> shortlist) {
@@ -101,7 +117,7 @@ public class RecommendationService {
     /**
      * Holds the displayed recommendation values independently of the catalog entities.
      */
-    public record Recommendation(long templateId, TourLanguage language, String title, Score score,
+    public record Recommendation(long templateId, TourLanguage language, String title, String itinerary, Score score,
                                  List<MatchReason> reasons, Optional<CatalogPricing.Result> indicativePrice) {
         public Recommendation {
             reasons = List.copyOf(reasons);

@@ -55,6 +55,9 @@ class CatalogEditorControllerTests {
     private static final String TOURS = "/staff/editor/tours";
     private static final String TRANSLATION = TOURS + "/3/translations/EN";
     private static final String RATES = TOURS + "/3/rates";
+    private static final String OPTIONS = TOURS + "/3/options";
+    private static final TourOption.Values EXTRA = new TourOption.Values(TourOption.Kind.EXTRA, null,
+            "Լճի էքսկուրսիա", "Lake excursion", "Экскурсия к озеру", 7002L);
     private static final TemplateValues TEMPLATE =
             new TemplateValues(new TemplateDetails(TourPace.RELAXED, Set.of(5)), Set.of(7L));
 
@@ -92,16 +95,20 @@ class CatalogEditorControllerTests {
     TourEditorService tours;
     @MockitoBean
     SeasonalRateEditorService rates;
+    @MockitoBean
+    TourOptionEditorService options;
+    @MockitoBean
+    TourOptionRepository optionRepository;
 
     private static Stream<Arguments> editorGetRequests() {
         return withEachAccount(Stream.of(TAGS, TAGS + "/new", TAGS + "/7", TOURS, TOURS + "/new",
-                TOURS + "/3", TRANSLATION, RATES, RATES + "/11"));
+                TOURS + "/3", TRANSLATION, RATES, RATES + "/11", OPTIONS, OPTIONS + "/12"));
     }
 
     private static Stream<Arguments> editorPostRequests() {
         return withEachAccount(Stream.of(TAGS + "/new", TAGS + "/7", TOURS + "/new", TOURS + "/3",
                 TRANSLATION, TRANSLATION + "/publish", TRANSLATION + "/withdraw", RATES,
-                RATES + "/11", RATES + "/11/remove"));
+                RATES + "/11", RATES + "/11/remove", OPTIONS, OPTIONS + "/12", OPTIONS + "/12/remove"));
     }
 
     private static Stream<Arguments> withEachAccount(Stream<String> paths) {
@@ -117,6 +124,11 @@ class CatalogEditorControllerTests {
                 .param("amountAmd", amount);
     }
 
+    private static MockHttpServletRequestBuilder optionSubmit(String path, String delta) {
+        return submit(path).param("kind", EXTRA.kind().name())
+                .param("hy", EXTRA.hy()).param("en", EXTRA.en()).param("ru", EXTRA.ru()).param("deltaAmd", delta);
+    }
+
     @BeforeEach
     void setUp() {
         var tag = new Tag("walk", TagCategory.INTEREST, "Քայլք", "Walking", "Прогулки");
@@ -130,10 +142,40 @@ class CatalogEditorControllerTests {
         ReflectionTestUtils.setField(rate, "id", 11L);
         when(queries.rates(3)).thenReturn(List.of(rate));
         when(queries.rate(3, 11)).thenReturn(Optional.of(rate));
+        var option = new TourOption(new TourTemplate(TourPace.RELAXED, Set.of(), Set.of(5)), "lake-excursion", EXTRA);
+        ReflectionTestUtils.setField(option, "id", 12L);
+        when(options.list(3)).thenReturn(List.of(option));
+        when(options.find(3, 12)).thenReturn(Optional.of(option));
         when(staffAccounts.findByLogin("editor")).thenReturn(Optional.of(StaffAccountFixtures.editor()));
         when(staffAccounts.findByLogin("agent")).thenReturn(Optional.of(StaffAccountFixtures.agent()));
         when(staffAccounts.findByLogin("both")).thenReturn(Optional.of(StaffAccountFixtures.editorAndAgent()));
         when(staffAccounts.findByLogin("disabled")).thenReturn(Optional.of(StaffAccountFixtures.disabledEditor()));
+    }
+
+    @Test
+    void shouldRenderRussianOptionLabelAndRejectFractionalAmd() throws Exception {
+        mvc.perform(get(OPTIONS).with(user("editor")).cookie(new Cookie("language", "ru")))
+                .andExpect(status().isOk()).andExpect(content().string(containsString(EXTRA.ru())));
+        mvc.perform(optionSubmit(OPTIONS, "7.50").param("optionKey", "lake-excursion"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Enter a whole amount in AMD.")));
+        verify(options, never()).create(anyLong(), anyString(), any());
+    }
+
+    @Test
+    void shouldSubmitSignedWholeAmdAndPreserveConflictingEdit() throws Exception {
+        mvc.perform(optionSubmit(OPTIONS, "-7002").param("optionKey", "lake-excursion"))
+                .andExpect(redirectedUrl(OPTIONS));
+        var update = new TourOption.Values(EXTRA.kind(), null, EXTRA.hy(), EXTRA.en(), EXTRA.ru(), -7002L);
+        verify(options).create(3, "lake-excursion", update);
+
+        String path = OPTIONS + "/12";
+        doThrow(new CatalogEditException(CatalogEditException.Code.STALE_EDIT))
+                .when(options).update(3, 12, EXTRA, update);
+        mvc.perform(optionSubmit(path, "-7002").param("revision", revision(path)))
+                .andExpect(status().isConflict())
+                .andExpect(content().string(containsString("This record changed. Reload the page before trying again.")))
+                .andExpect(content().string(containsString("value=\"-7002\"")));
     }
 
     @ParameterizedTest(name = "GET {0} as {1}")

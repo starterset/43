@@ -9,6 +9,8 @@
            th:text="#{editor.translation.language(#{${'language.' + #strings.toLowerCase(item.name())}})}"></a>
         <a class="underline" th:href="@{/staff/editor/tours/{id}/rates(id=${templateId})}"
            th:text="#{editor.rates}"></a>
+        <a class="underline" th:href="@{/staff/editor/tours/{id}/options(id=${templateId})}"
+           th:text="#{editor.options}"></a>
     </nav>
     <th:block th:replace="~{editor/layout :: domainError}"></th:block>
     <form class="space-y-4" method="post" th:action="@{${path}}" th:object="${form}">

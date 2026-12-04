@@ -15,6 +15,8 @@ public interface TourTranslationRepository extends JpaRepository<TourTranslation
     List<TourTranslation> findByLanguageAndStatusOrderByTitleAscTemplateIdAsc(
             TourLanguage language, TranslationStatus status);
 
+    List<TourTranslation> findByTemplateIdOrderByLanguage(long templateId);
+
     Optional<TourTranslation> findByTemplateIdAndLanguageAndStatus(
             long templateId, TourLanguage language, TranslationStatus status);
 

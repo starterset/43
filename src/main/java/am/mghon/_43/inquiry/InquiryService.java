@@ -1,5 +1,6 @@
 package am.mghon._43.inquiry;
 
+import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Validator;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -10,6 +11,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 @Service
 class InquiryService {
@@ -29,6 +31,10 @@ class InquiryService {
     }
 
     Confirmation submit(InquiryForm form, String challenge, Locale locale) {
+        return submit(form, challenge, locale, () -> null);
+    }
+
+    Confirmation submit(InquiryForm form, String challenge, Locale locale, Supplier<HttpSession> session) {
         var key = keys.read(form.submissionKey());
         validator.validate(form).stream().findFirst().ifPresent(violation -> {
             String template = violation.getMessageTemplate();
@@ -47,7 +53,7 @@ class InquiryService {
             committed = original.get();
         } else {
             try {
-                return writer.create(key, form, snapshot, name, contact, challenge, locale);
+                return writer.create(key, form, snapshot, name, contact, challenge, locale, session);
             } catch (DataIntegrityViolationException failure) {
                 // A competing insert can win after our lookup. The writer has rolled back,
                 // so this lookup can see the winner. Propagate unrelated persistence failures.
@@ -58,7 +64,8 @@ class InquiryService {
         if (!stored.travelerName().equals(name) || stored.contactMethod() != method
                 || !stored.contactValue().equals(contact) || stored.noticeVersion() != key.noticeVersion()
                 || !Objects.equals(stored.tourTemplateId(), form.tourTemplateId())
-                || !stored.snapshot().submittedFields().equals(snapshot)) {
+                || !stored.snapshot().submittedFields().equals(snapshot)
+                || !stored.snapshot().selectedOptionKeys().equals(form.selectedOptionKeys())) {
             throw new Rejected("inquiry.error.conflict");
         }
         return new Confirmation(stored.id(), key.submissionUuid());
@@ -76,7 +83,8 @@ class InquiryService {
     }
 
     record Detail(long id, String travelerName, ContactMethod contactMethod, String contactValue,
-                  Instant consentedAt, int noticeVersion, Long tourTemplateId, InquirySnapshot snapshot) {
+                  Instant consentedAt, int noticeVersion, Long tourTemplateId, int schemaVersion,
+                  InquirySnapshot snapshot) {
     }
 
     static final class Rejected extends RuntimeException {

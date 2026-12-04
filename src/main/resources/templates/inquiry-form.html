@@ -1,7 +1,7 @@
 <!doctype html>
 <html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(#{inquiry.title})}"></head>
-<body class="bg-stone-50 text-stone-900">
+<body class="bg-stone-50 text-stone-900" hx-history="false">
 <main class="mx-auto max-w-3xl space-y-8 px-6 py-12">
     <nav th:replace="~{layout :: languages(${languagePath})}"></nav>
     <h1 class="text-4xl font-semibold" th:text="#{inquiry.title}"></h1>
@@ -10,6 +10,42 @@
         <input th:field="*{submissionKey}" type="hidden">
         <input th:field="*{tourTemplateId}" type="hidden">
         <p th:if="${selectedTour}" th:text="${selectedTour.title}"></p>
+        <th:block th:if="${baseItinerary != null}">
+            <input name="itineraryReview" th:if="${itineraryReview != null}" th:value="${itineraryReview}"
+                   type="hidden">
+            <section class="space-y-4">
+                <h2 class="text-2xl font-semibold" th:text="#{catalog.itinerary}"></h2>
+                <p class="whitespace-pre-wrap" th:text="${reviewedItinerary ?: baseItinerary}"></p>
+                <th:block th:if="${baseEstimate != null and adjustedEstimate == null}">
+                    <p th:if="${baseEstimate.amd != null}"
+                       th:text="#{questionnaire.results.price(${baseEstimate.amd})}"></p>
+                    <p th:if="${baseEstimate.amd == null}" th:text="#{catalog.price.quote}"></p>
+                </th:block>
+                <label class="block" th:each="group : ${swapGroups}">
+                    <span th:text="#{inquiry.itinerary.activity(${group.activityLabel})}"></span>
+                    <select class="rounded border px-3 py-2" name="optionKeys">
+                        <option th:text="#{inquiry.itinerary.keep}" value=""></option>
+                        <option th:each="option : ${group.options}" th:selected="${inquiryForm.optionKeys.contains(option.key)}"
+                                th:text="|${option.label} (#{inquiry.detail.delta(${option.deltaAmd})})|"
+                                th:value="${option.key}"></option>
+                    </select>
+                </label>
+                <label class="block" th:each="option : ${extras}">
+                    <input name="optionKeys" th:checked="${inquiryForm.optionKeys.contains(option.key)}"
+                           th:value="${option.key}" type="checkbox">
+                    <span th:text="|${option.label} (#{inquiry.detail.delta(${option.deltaAmd})})|"></span>
+                </label>
+                <div th:if="${adjustedEstimate != null}">
+                    <dl th:if="${adjustedEstimate.partyTotalAmd != null}">
+                        <dt class="font-semibold" th:text="#{inquiry.detail.partyTotal}"></dt>
+                        <dd th:text="#{catalog.price.amount(${adjustedEstimate.partyTotalAmd})}"></dd>
+                        <dt class="font-semibold" th:text="#{inquiry.detail.perPerson}"></dt>
+                        <dd th:text="#{catalog.price.amount(${adjustedEstimate.perPersonAmd})}"></dd>
+                    </dl>
+                    <p th:if="${adjustedEstimate.partyTotalAmd == null}" th:text="#{catalog.price.quote}"></p>
+                </div>
+            </section>
+        </th:block>
         <ul role="alert" th:if="${#fields.hasErrors('*')}">
             <li th:each="error : ${#fields.errors('*')}" th:text="${error}"></li>
         </ul>
@@ -71,12 +107,15 @@
             <input required th:field="*{consent}" type="checkbox">
             <span th:text="#{${noticeMessage}}"></span>
         </label>
+        <th:block th:if="${baseItinerary == null or itineraryReview != null}">
         <div class="cf-turnstile" th:attr="data-sitekey=${siteKey},data-action=${turnstileAction}"
              th:if="${!#strings.isEmpty(siteKey)}"></div>
         <script async
                 defer src="https://challenges.cloudflare.com/turnstile/v0/api.js" th:if="${!#strings.isEmpty(siteKey)}"></script>
+        </th:block>
         <div>
-            <button class="rounded bg-stone-900 px-4 py-2 text-white" th:text="#{inquiry.submit}"></button>
+            <button class="rounded bg-stone-900 px-4 py-2 text-white"
+                    th:text="${baseItinerary != null and itineraryReview == null} ? #{inquiry.itinerary.review} : #{inquiry.submit}"></button>
         </div>
     </form>
 </main>

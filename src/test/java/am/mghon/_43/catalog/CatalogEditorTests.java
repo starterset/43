@@ -48,6 +48,8 @@ class CatalogEditorTests {
     @Autowired
     SeasonalRateEditorService rateEditor;
     @Autowired
+    TourOptionEditorService optionEditor;
+    @Autowired
     TourTranslationRepository translations;
     @Autowired
     TagRepository tags;
@@ -111,14 +113,35 @@ class CatalogEditorTests {
     }
 
     @Test
-    void shouldPublishWithoutRatesOrCompleteSiblingTranslations() {
+    void shouldPublishWithoutOptionsRatesOrCompleteSiblingTranslations() {
         long templateId = readyTemplate();
         editor.saveTranslation(templateId, HY, Optional.empty(), new TranslationCopy(null, null, null, null, null));
 
         assertThat(publish(templateId, EN).status()).isEqualTo(PUBLISHED);
         assertTranslationStatus(templateId, HY, DRAFT);
         assertThat(rates.findCoveringDate(templateId, MAY)).isEmpty();
+        assertThat(optionEditor.list(templateId)).isEmpty();
         assertThat(catalog.publishedTour(templateId, Locale.ENGLISH)).isPresent();
+    }
+
+    @Test
+    void shouldRejectStaleOptionUpdateAndRemovalAfterFirstSave() {
+        long templateId = readyTemplate();
+        var original = new TourOption.Values(TourOption.Kind.SUBSTITUTION, "summit-picnic",
+                "Լճի էքսկուրսիա", "Lake excursion", "Экскурсия к озеру", -7002L);
+        long id = optionEditor.create(templateId, "lake-excursion", original);
+        var first = new TourOption.Values(original.kind(), original.activityKey(),
+                original.hy(), "Guided lake excursion", original.ru(), -9000L);
+        optionEditor.update(templateId, id, original, first);
+
+        assertEditError(STALE_EDIT, () -> optionEditor.update(templateId, id, original, original));
+        assertEditError(STALE_EDIT, () -> optionEditor.remove(templateId, id, original));
+        assertThat(optionEditor.find(templateId, id)).hasValueSatisfying(option -> {
+            assertThat(option.optionKey()).isEqualTo("lake-excursion");
+            assertThat(option.values()).isEqualTo(first);
+        });
+        optionEditor.remove(templateId, id, first);
+        assertThat(optionEditor.list(templateId)).isEmpty();
     }
 
     @Test

@@ -63,7 +63,7 @@ class StaffSecurity {
                         .requestMatchers(HttpMethod.GET, "/tours", "/tours/{id}", "/tours/{id}/price").permitAll()
                         .requestMatchers(HttpMethod.GET, "/questionnaire", "/questionnaire/steps/{n}",
                                 "/questionnaire/results").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/questionnaire/steps/{n}").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/questionnaire/steps/{n}", "/questionnaire/results").permitAll()
                         .requestMatchers("/staff/editor/**").access(staffAccess(accounts, StaffRole.EDITOR))
                         .requestMatchers("/staff/agent/**").access(staffAccess(accounts, StaffRole.AGENT))
                         .requestMatchers("/staff", "/staff/").access(staffAccess(accounts, StaffRole.values()))

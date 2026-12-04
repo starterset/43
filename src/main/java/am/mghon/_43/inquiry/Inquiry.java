@@ -23,6 +23,8 @@ public class Inquiry {
     private String travelerName;
     @Column(name = "tour_template_id")
     private Long tourTemplateId;
+    @Column(name = "questionnaire_completion_id")
+    private UUID questionnaireCompletionId;
     @Enumerated(EnumType.STRING)
     @Column(table = "inquiry_contact", name = "method")
     private ContactMethod contactMethod;
@@ -52,6 +54,11 @@ public class Inquiry {
 
     void completeSubmission(ContactMethod method, String contact, Instant recordedAt, int noticeVersion,
                             InquirySnapshot snapshot, JsonMapper json) {
+        completeSubmission(method, contact, recordedAt, noticeVersion, snapshot, null, json);
+    }
+
+    void completeSubmission(ContactMethod method, String contact, Instant recordedAt, int noticeVersion,
+                            InquirySnapshot snapshot, UUID completionId, JsonMapper json) {
         if (schemaVersion != null) {
             throw new IllegalStateException("Inquiry already submitted");
         }
@@ -60,15 +67,14 @@ public class Inquiry {
         this.consentedAt = recordedAt;
         this.noticeVersion = noticeVersion;
         this.tourTemplateId = snapshot.tour() == null ? null : snapshot.tour().templateId();
+        this.questionnaireCompletionId = completionId;
         this.schemaVersion = snapshot.schemaVersion();
         this.snapshotJson = json.writeValueAsString(snapshot);
     }
 
     InquiryService.Detail detail(JsonMapper json) {
-        if (schemaVersion != 1 && schemaVersion != 2) {
-            throw new IllegalStateException("Unsupported Inquiry Snapshot version " + schemaVersion);
-        }
+        var snapshot = InquirySnapshot.decode(schemaVersion, snapshotJson, json);
         return new InquiryService.Detail(id, travelerName, contactMethod, contactValue, consentedAt,
-                noticeVersion, tourTemplateId, json.readValue(snapshotJson, InquirySnapshot.class));
+                noticeVersion, tourTemplateId, schemaVersion, snapshot);
     }
 }

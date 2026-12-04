@@ -25,7 +25,13 @@ class QuestionnaireResultsFilter implements Filter {
         var session = ((HttpServletRequest) request).getSession();
         // Steps take the session mutex before accessing the database. Results use the same order.
         synchronized (WebUtils.getSessionMutex(session)) {
-            renderTransaction.render(request, (HttpServletResponse) response, chain);
+            var httpResponse = (HttpServletResponse) response;
+            renderTransaction.render(request, httpResponse, chain);
+            if (httpResponse.getStatus() == HttpServletResponse.SC_OK
+                    && request.getAttribute(ATTRIBUTE) instanceof Displayed
+                    && session.getAttribute(QuestionnaireSession.ATTRIBUTE) instanceof QuestionnaireSession state) {
+                state.displayed = state.shortlist;
+            }
         }
     }
 

@@ -38,7 +38,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties = {
         "inquiry.retention.cron=-",
-        "inquiry.notifications.scheduled=false"
+        "inquiry.notifications.scheduled=false",
+        "inquiry.submission-secret=test-only-key-with-at-least-32-bytes"
 })
 @AutoConfigureMockMvc
 @Testcontainers
@@ -71,6 +72,8 @@ class QuestionnaireControllerTests {
     RecommendationService recommendations;
     @Autowired
     EntityManager entities;
+    @Autowired
+    TourOptionEditorService tourOptions;
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry properties) {
@@ -159,6 +162,197 @@ class QuestionnaireControllerTests {
         mvc.perform(get(RESULTS)).andExpect(redirectedUrl(ENTRY));
     }
 
+    private static String packageCallbackLink(String html) {
+        var link = Pattern.compile("href=\"(/callback\\?[^\"]*tourTemplateId=[^\"]*)\"").matcher(html);
+        assertThat(link.find()).isTrue();
+        return link.group(1).replace("&amp;", "&");
+    }
+
+    private static MockHttpServletRequestBuilder selectItinerary(MockHttpSession session, long templateId) {
+        return post(RESULTS).session(session).cookie(ENGLISH).with(csrf())
+                .param("revision", state(session).shortlist.revision().toString())
+                .param("templateId", Long.toString(templateId)).param("partySize", "4");
+    }
+
+    @Test
+    void shouldPreviewSubstitutionsAndExtrasAndRestoreTheEstimateWithoutJavaScript() throws Exception {
+        var tour = publish("Heritage trip", "cultural-heritage", TourLanguage.EN);
+        rates.save(new SeasonalRate(tour, LocalDate.of(2028, 5, 1), LocalDate.of(2028, 5, 31), 100_000));
+        tourOptions.create(tour.id(), "village", new TourOption.Values(TourOption.Kind.SUBSTITUTION,
+                "forest-trail", "Գյուղ", "Village walk", "Прогулка по деревне", -15_000));
+        tourOptions.create(tour.id(), "lake", new TourOption.Values(TourOption.Kind.EXTRA,
+                null, "Լիճ", "Lake excursion", "Поездка на озеро", 7_002));
+        var session = completeQuestionnaire();
+
+        mvc.perform(get(RESULTS).session(session).cookie(ENGLISH))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("hx-post=\"/questionnaire/results\"")))
+                .andExpect(content().string(containsString("action=\"/questionnaire/results\"")))
+                .andExpect(content().string(containsString("name=\"_csrf\"")));
+
+        mvc.perform(selectItinerary(session, tour.id()).header("HX-Request", "true").param("optionKeys", "village", "lake"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().string(containsString("Day 1: Village walk")))
+                .andExpect(content().string(containsString("Add Lake excursion")))
+                .andExpect(content().string(containsString("92,002 AMD")))
+                .andExpect(content().string(containsString("23,001 AMD")))
+                .andExpect(content().string(not(containsString(state(session).opaqueId.toString()))));
+
+        var restored = mvc.perform(selectItinerary(session, tour.id()).param("optionKeys", "", "lake"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().string(not(containsString("Day 1: Village walk"))))
+                .andExpect(content().string(containsString("107,002 AMD")))
+                .andExpect(content().string(containsString("26,751 AMD"))).andReturn();
+        mvc.perform(get(packageCallbackLink(restored.getResponse().getContentAsString())).session(session).cookie(ENGLISH))
+                .andExpect(status().isOk())
+                .andExpect(result -> assertThat(result.getResponse().getContentAsString())
+                        .containsPattern("value=\"lake\"\\s+type=\"checkbox\" checked=\"checked\""));
+
+        mvc.perform(selectItinerary(session, tour.id()).param("optionKeys", ""))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("Add Lake excursion"))))
+                .andExpect(content().string(containsString("100,000 AMD")))
+                .andExpect(content().string(containsString("25,000 AMD")));
+    }
+
+    @Test
+    void shouldRejectOptionsFromAnotherTemplateWithoutChangingTheEstimate() throws Exception {
+        var tour = publish("Heritage trip", "cultural-heritage", TourLanguage.EN);
+        var otherTour = publish("Other heritage trip", "cultural-heritage", TourLanguage.EN);
+        rates.save(new SeasonalRate(tour, LocalDate.of(2028, 5, 1), LocalDate.of(2028, 5, 31), 100_000));
+        tourOptions.create(otherTour.id(), "lake", new TourOption.Values(TourOption.Kind.EXTRA,
+                null, "Լիճ", "Lake excursion", "Поездка на озеро", 7_002));
+        var session = completeQuestionnaire();
+
+        mvc.perform(selectItinerary(session, tour.id()).param("optionKeys", "lake"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().string(containsString("The estimate could not be updated")))
+                .andExpect(content().string(containsString("100,000 AMD")))
+                .andExpect(content().string(not(containsString("Add Lake excursion"))));
+    }
+
+    @Test
+    void shouldKeepQuoteAndRenderItineraryOptionsInEachLanguageWhenBaseIsUnknown() throws Exception {
+        var tour = publish("Heritage trip", "cultural-heritage", TourLanguage.EN);
+        publishTranslation(tour, "Ուղևորություն", TourLanguage.HY);
+        publishTranslation(tour, "Поездка", TourLanguage.RU);
+        tourOptions.create(tour.id(), "village", new TourOption.Values(TourOption.Kind.SUBSTITUTION, "forest-trail",
+                "Գյուղ", "Village walk", "Деревня", -15000));
+        tourOptions.create(tour.id(), "lake", new TourOption.Values(TourOption.Kind.EXTRA,
+                null, "Լիճ", "Lake excursion", "Поездка на озеро", 7_002));
+        var session = completeQuestionnaire();
+
+        mvc.perform(selectItinerary(session, tour.id()).header("HX-Request", "true").param("optionKeys", "lake"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().string(containsString("Request a quote")))
+                .andExpect(content().string(containsString("Add Lake excursion")))
+                .andExpect(content().string(not(containsString("Estimated price per person"))));
+
+        mvc.perform(get(RESULTS).session(session).param("lang", "hy"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().string(containsString("Թարմացնել նախահաշիվը")))
+                .andExpect(content().string(containsString("Գնառաջարկ խնդրել")))
+                .andExpect(content().string(containsString("Ավելացնել Լիճ")));
+        mvc.perform(get(RESULTS).session(session).param("lang", "ru"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().string(containsString("Обновить расчёт")))
+                .andExpect(content().string(containsString("Запросить расчёт стоимости")))
+                .andExpect(content().string(containsString("Добавить Поездка на озеро")))
+                .andExpect(content().string(containsString("Активность Лесная тропа")));
+    }
+
+    @Test
+    void shouldRejectAnOlderSelectionLinkOnTheSameShortlist() throws Exception {
+        var tour = publish("Heritage", "cultural-heritage", TourLanguage.EN);
+        tourOptions.create(tour.id(), "village", new TourOption.Values(TourOption.Kind.SUBSTITUTION,
+                "forest-trail", "Գյուղ", "Village walk", "Деревня", -15_000));
+        var session = completeQuestionnaire();
+        var first = mvc.perform(get(RESULTS).session(session).cookie(ENGLISH)).andReturn();
+        var second = mvc.perform(selectItinerary(session, tour.id())).andExpect(status().isOk()).andReturn();
+        mvc.perform(get(packageCallbackLink(first.getResponse().getContentAsString())).session(session).cookie(ENGLISH))
+                .andExpect(redirectedUrl(ENTRY));
+        String secondLink = packageCallbackLink(second.getResponse().getContentAsString());
+        mvc.perform(get(secondLink).session(session).cookie(ENGLISH)).andExpect(status().isOk());
+        var third = mvc.perform(selectItinerary(session, tour.id()).param("optionKeys", "village"))
+                .andExpect(status().isOk()).andReturn();
+        mvc.perform(get(secondLink).session(session).cookie(ENGLISH)).andExpect(redirectedUrl(ENTRY));
+        mvc.perform(get(packageCallbackLink(third.getResponse().getContentAsString())).session(session).cookie(ENGLISH))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void shouldOpenTheCallbackWithThePreviewedActivityAndBothPrices() throws Exception {
+        var tour = publish("Heritage", "cultural-heritage", TourLanguage.EN);
+        rates.save(new SeasonalRate(tour, LocalDate.of(2028, 5, 1), LocalDate.of(2028, 5, 31), 100_000));
+        tourOptions.create(tour.id(), "village", new TourOption.Values(TourOption.Kind.SUBSTITUTION,
+                "forest-trail", "Գյուղ", "Village walk", "Деревня", -15_000));
+        var session = completeQuestionnaire();
+        var selected = mvc.perform(selectItinerary(session, tour.id()).param("optionKeys", "village")).andReturn();
+        mvc.perform(get(packageCallbackLink(selected.getResponse().getContentAsString())).session(session).cookie(ENGLISH))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Day 1: Village walk")))
+                .andExpect(content().string(containsString("85,000 AMD")))
+                .andExpect(content().string(containsString("21,250 AMD")))
+                .andExpect(content().string(not(containsString("Day 1: Forest trail"))));
+    }
+
+    @Test
+    void shouldIdentifyUnmappedSwapsAndLinkEditorsToEachAffectedTranslation() throws Exception {
+        accounts.save(StaffAccountFixtures.editor());
+        var tour = publish("Heritage", "cultural-heritage", TourLanguage.EN);
+        for (var language : List.of(TourLanguage.RU, TourLanguage.HY)) {
+            translations.save(new TourTranslation(tour, language, TranslationStatus.PUBLISHED, "Title", "Summary",
+                    "Travelers", "Experience", language == TourLanguage.RU ? "Лесная тропа" : "Անտառային արահետ"));
+        }
+        tourOptions.create(tour.id(), "village", new TourOption.Values(TourOption.Kind.SUBSTITUTION,
+                "forest-trail", "Գյուղ", "Village walk", "Деревня", -15_000));
+        String path = "/staff/editor/tours/" + tour.id();
+        mvc.perform(get(path + "/options").with(user("editor")).cookie(ENGLISH))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("forest-trail")))
+                .andExpect(content().string(containsString("href=\"" + path + "/translations/RU\"")))
+                .andExpect(content().string(containsString("href=\"" + path + "/translations/HY\"")))
+                .andExpect(content().string(not(containsString("href=\"" + path + "/translations/EN\""))));
+    }
+
+    @Test
+    void shouldRejectAnEarlierResultsLinkWhenTheSameTourAppearsInAnotherLanguage() throws Exception {
+        var tour = publish("Heritage trip", "cultural-heritage", TourLanguage.EN);
+        publishTranslation(tour, "Поездка", TourLanguage.RU);
+        var session = completeQuestionnaire();
+        var englishPage = mvc.perform(get(RESULTS).session(session).cookie(ENGLISH)).andExpect(status().isOk()).andReturn();
+        mvc.perform(get(RESULTS).session(session).param("lang", "ru")).andExpect(status().isOk());
+        mvc.perform(get(packageCallbackLink(englishPage.getResponse().getContentAsString())).session(session))
+                .andExpect(redirectedUrl(ENTRY));
+    }
+
+    @Test
+    void shouldRefreshTheWholeResultsPageOnAStalePreview() throws Exception {
+        var tour = publish("Heritage trip", "cultural-heritage", TourLanguage.EN);
+        var session = completeQuestionnaire();
+        mvc.perform(get(RESULTS).session(session).cookie(ENGLISH)).andExpect(status().isOk());
+        mvc.perform(post(RESULTS).session(session).cookie(ENGLISH).with(csrf()).header("HX-Request", "true")
+                        .param("revision", UUID.randomUUID().toString()).param("templateId", tour.id().toString())
+                        .param("partySize", "7"))
+                .andExpect(header().string("HX-Redirect", RESULTS));
+        assertThat(state(session).selections).doesNotContainKey(tour.id());
+    }
+
+    private MockHttpSession completeQuestionnaire() throws Exception {
+        var session = enter();
+        for (int number = 1; number <= 6; number++) {
+            submitDefault(session, number);
+        }
+        mvc.perform(get(RESULTS).session(session).cookie(ENGLISH)).andExpect(status().isOk());
+        return session;
+    }
+
     @Test
     void shouldKeepTheFirstCompletionWhenAnAnswerIsRevisedOrTheLanguageChanges() throws Exception {
         var heritage = publish("Heritage day trip", "cultural-heritage", TourLanguage.EN);
@@ -224,7 +418,7 @@ class QuestionnaireControllerTests {
     }
 
     @Test
-    void shouldRefreshAnIneligibleStoredShortlistAndOfferTheDirectInquiry() throws Exception {
+    void shouldRefreshAnIneligibleStoredShortlistAndOfferAReferral() throws Exception {
         var tour = publish("Heritage day trip", "cultural-heritage", TourLanguage.EN);
         var session = enter();
         for (int number = 1; number <= 6; number++) {
@@ -236,7 +430,7 @@ class QuestionnaireControllerTests {
         mvc.perform(get(RESULTS).session(session).cookie(ENGLISH))
                 .andExpect(content().string(containsString("Revise answers")))
                 .andExpect(content().string(containsString("Request a callback")))
-                .andExpect(content().string(containsString("href=\"/callback\"")))
+                .andExpect(content().string(containsString("href=\"/callback?questionnaire=true&amp;revision=")))
                 .andExpect(content().string(not(containsString("Heritage day trip"))));
     }
 
@@ -306,7 +500,7 @@ class QuestionnaireControllerTests {
         for (var label : Map.of("hy", "Զանգի հայտ ուղարկել", "en", "Request a callback",
                 "ru", "Заказать обратный звонок").entrySet()) {
             mvc.perform(get(RESULTS).session(session).param("lang", label.getKey()))
-                    .andExpect(content().string(containsString("href=\"/callback\"")))
+                    .andExpect(content().string(containsString("href=\"/callback?questionnaire=true&amp;revision=")))
                     .andExpect(content().string(containsString(label.getValue())));
         }
     }
@@ -497,6 +691,10 @@ class QuestionnaireControllerTests {
 
     private void publishTranslation(TourTemplate template, String title, TourLanguage language) {
         translations.save(new TourTranslation(template, language, TranslationStatus.PUBLISHED,
-                title, "Summary", "Travelers", "Experience", "Itinerary"));
+                title, "Summary", "Travelers", "Experience", switch (language) {
+            case EN -> "Day 1: [[forest-trail|Forest trail]]";
+            case RU -> "[[forest-trail|Лесная тропа]]";
+            case HY -> "[[forest-trail|Անտառային արահետ]]";
+        }));
     }
 }

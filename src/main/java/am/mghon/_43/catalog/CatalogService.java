@@ -5,10 +5,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Month;
-import java.util.List;
-import java.util.Locale;
-import java.util.Objects;
-import java.util.Optional;
+import java.util.*;
 
 @Service
 @Transactional(readOnly = true)
@@ -32,7 +29,7 @@ public class CatalogService {
         return publishedTranslation(id, locale).map(tour -> {
             var template = tour.template();
             return new TourDetail(id, tour.title(), tour.summary(), tour.whomItSuits(), template.pace(),
-                    tour.signatureExperience(), tour.itinerary(),
+                    tour.signatureExperience(), TourItinerary.render(tour.itinerary(), Map.of()),
                     template.tags().stream().map(Tag::code).sorted()
                             .map(code -> messages.getMessage("catalog.tag." + code, null, null, locale))
                             .filter(Objects::nonNull).toList(),

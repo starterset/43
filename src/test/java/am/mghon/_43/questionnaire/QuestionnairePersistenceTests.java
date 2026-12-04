@@ -79,7 +79,8 @@ class QuestionnairePersistenceTests {
     @Test
     void shouldSeedSixActiveTravelerQuestionsAndScoringWeights() {
         flyway.validate();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("7");
+        assertThat(flyway.info().applied()).anySatisfy(migration ->
+                assertThat(migration.getVersion().getVersion()).isEqualTo("7"));
         assertThat(questions.findByActiveTrueOrderByDisplayOrderAscIdAsc())
                 .extracting(QuestionnaireQuestion::key)
                 .containsExactly("traveler-interests", "traveler-pace", "traveler-budget",
@@ -204,7 +205,8 @@ class QuestionnairePersistenceTests {
                 columnNames.add(columns.getString("COLUMN_NAME"));
             }
             assertThat(columnNames).containsExactlyInAnyOrder(
-                    "id", "opaque_id", "started_at", "completed_at", "zero_match");
+                    "id", "opaque_id", "started_at", "completed_at", "zero_match",
+                    "archived_conversion", "archived_booking");
         }
     }
 

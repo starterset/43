@@ -4,6 +4,7 @@ import am.mghon._43.staff.StaffAccount;
 import jakarta.persistence.*;
 
 import java.time.Instant;
+import java.util.UUID;
 
 @Entity
 @Table(name = "inquiry")
@@ -13,6 +14,9 @@ class InquiryWorkflow {
 
     @Column(name = "traveler_name")
     private String travelerName;
+
+    @Column(name = "questionnaire_completion_id", insertable = false, updatable = false)
+    private UUID questionnaireCompletionId;
 
     @Convert(converter = InquiryStatus.DatabaseConverter.class)
     private InquiryStatus status;

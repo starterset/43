@@ -98,13 +98,23 @@ Add localized questions, answer-to-profile mappings, and configurable scoring we
 
 **Open before this slice**
 
-- [ ] Specify per-person AMD precision and rounding order. Test a base rate with multiple deltas, the zero floor in ADR 0002, removal of a choice, and an unknown base rate.
-- [ ] Extend the versioned Inquiry Snapshot with displayed Level A results and the chosen Level B itinerary, labels, deltas, and estimate. Test submission after an editorial change and rendering of earlier snapshot versions.
-- [ ] Test that multiple inquiries from one completion count as one conversion in its original cohort, including a zero-match referral. Exclude direct inquiries from this measure.
+- [x] Define both Level B price figures in whole AMD. Apply each package delta once, floor the net total at zero once,
+  then divide by party size and round half up for the per-person figure.
+  See [Itinerary adjustments and pricing](slice-6-notes.md#itinerary-adjustments-and-pricing).
+- [x] Define snapshot v3 for assisted inquiries, including zero-match referrals. Freeze the profile, displayed rankings,
+  reasons and base prices, selected itinerary, option keys, labels, deltas, and final estimate with both displayed
+  figures or the quote state.
+  See [Displayed itinerary and inquiry snapshot](slice-6-notes.md#displayed-itinerary-and-inquiry-snapshot).
+- [x] Define attribution through a nullable, non-unique completion UUID foreign key on the inquiry. Count each converted
+  completion once in its original cohort. See [Measurement](slice-6-notes.md#measurement).
 
 Level A: carry the displayed result into the inquiry and show its immutable snapshot to the agent. Level B: add template-specific substitutions, extras, editor-managed price adjustments, and server-side recalculation. Include the traveler’s final choices in the same snapshot.
 
-**Done when.** Test the full journey from answers to agent view. Editing a tour or weight after results are displayed cannot silently change the submitted snapshot. Adding and removing an option updates the itinerary and estimate correctly. An unpriced itinerary can still be submitted. Count conversion once per completed questionnaire.
+**Done when.** Test the full journey from answers to agent view, including editorial changes after preview and rendering
+stored v1 and v2 snapshots. Verify both price figures with multiple deltas, option removal, the zero floor, half-up
+rounding, and submission with an unknown base. Verify reordered extras replay successfully and changed selections return
+HTTP 409 under [ADR 0004](adr/0004-inquiry-submission-and-notification.md). Cover multiple inquiries per completion, a
+zero-match referral, and exclusion of direct inquiries.
 
 ## 7. Services · depends on 4 and 6
 

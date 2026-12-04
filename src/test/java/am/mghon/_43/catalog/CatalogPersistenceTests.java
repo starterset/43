@@ -38,6 +38,8 @@ class CatalogPersistenceTests {
     @Autowired
     SeasonalRateRepository rates;
     @Autowired
+    TourOptionRepository options;
+    @Autowired
     TourTranslationRepository translations;
     @Autowired
     EntityManager entityManager;
@@ -93,6 +95,33 @@ class CatalogPersistenceTests {
         rates.saveAndFlush(rate(newTemplate(), 1, 1));
         rates.saveAndFlush(rate(newTemplate(), 1, 1));
         assertThat(rates.count()).isEqualTo(2);
+    }
+
+    @Test
+    void shouldMigrateAndRoundTripLocalizedOptionsWithTemplateScopedKeys() {
+        assertThat(flyway.info().applied()).anySatisfy(migration ->
+                assertThat(migration.getVersion().getVersion()).isEqualTo("8"));
+        var template = newTemplate();
+        var other = newTemplate();
+        var substitution = new TourOption.Values(TourOption.Kind.SUBSTITUTION, "summit-picnic",
+                "Լճի էքսկուրսիա", "Lake excursion", "Экскурсия к озеру", -7002L);
+        var extra = new TourOption.Values(TourOption.Kind.EXTRA, null,
+                "Լճի էքսկուրսիա", "Lake excursion", "Экскурсия к озеру", 7002L);
+        var saved = options.saveAndFlush(new TourOption(template, "lake-excursion", substitution));
+        options.saveAndFlush(new TourOption(other, "lake-excursion", extra));
+        entityManager.clear();
+
+        assertThat(options.findByTemplateIdAndId(other.id(), saved.id())).isEmpty();
+        assertThat(options.findAllByTemplateIdOrderById(template.id())).singleElement().satisfies(option -> {
+            assertThat(option.optionKey()).isEqualTo("lake-excursion");
+            assertThat(option.values()).isEqualTo(substitution);
+            assertThat(option.label(TourLanguage.HY)).isEqualTo(substitution.hy());
+            assertThat(option.label(TourLanguage.EN)).isEqualTo(substitution.en());
+            assertThat(option.label(TourLanguage.RU)).isEqualTo(substitution.ru());
+        });
+        assertThat(options.findAllByTemplateIdOrderById(other.id())).singleElement()
+                .extracting(TourOption::values).isEqualTo(extra);
+        assertSqlState("23505", () -> options.saveAndFlush(new TourOption(template, "lake-excursion", extra)));
     }
 
     @Test

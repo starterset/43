@@ -14,10 +14,25 @@ consent, immutable snapshot, and one pending Lead Notification in a single trans
 concurrent uniqueness conflict against the committed inquiry. Keep the UUID with the inquiry through
 retention cleanup.
 
-Compare a valid replay with the original normalized submission fields, selected contact method and value,
-and consent notice version. An identical replay returns the original confirmation. A changed payload
-returns HTTP 409 without changing the inquiry or queuing another notification. Ignore unselected contact
-values and the server-generated consent timestamp when comparing submissions.
+Compare a valid replay against the committed inquiry using normalized destination, party size, date mode
+and dates, traveler name, selected contact method and value, consent notice version, and nullable tour
+template ID. Include the selected Level B swap key for each activity and the set of selected extra keys.
+Treat historical submissions without Level B selections as having no swaps or extras.
+
+Reordering extras returns the original confirmation. Adding or removing an extra, changing a swap,
+or changing any other compared field returns HTTP 409. Resolve the replay before live catalog or
+questionnaire lookups and before consuming Turnstile. Ignore unselected contacts, consent timestamp,
+snapshot version, display order, localized text, rankings, rates, deltas, and calculated prices.
+Replays preserve the committed inquiry and its single notification.
+
+## Questionnaire attribution
+
+Store the completed journey's server-session identifier on each new assisted inquiry, including
+zero-match referrals, in the submission transaction. Use a nullable, non-unique UUID foreign key
+from `inquiry.questionnaire_completion_id` to `questionnaire_journey.opaque_id`. Direct inquiries
+leave this field null. Several submission UUIDs can share one completion identifier. Exclude the
+completion identifier from replay comparison and preserve the original attribution even when the
+current session has a different identifier or none.
 
 ## Notification delivery
 

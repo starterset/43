@@ -24,6 +24,12 @@ public class QuestionnaireJourney {
     @Column(updatable = false)
     private Boolean zeroMatch;
 
+    @Column(nullable = false)
+    private boolean archivedConversion;
+
+    @Column(nullable = false)
+    private boolean archivedBooking;
+
     protected QuestionnaireJourney() {
     }
 

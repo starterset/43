@@ -8,6 +8,8 @@
     <nav th:replace="~{layout :: languages(${path})}"></nav>
     <h1 class="text-4xl font-semibold" th:text="#{questionnaire.results.title}"></h1>
     <p th:if="${tours.isEmpty()}" th:text="#{questionnaire.results.empty}"></p>
+    <p role="alert" th:if="${selectionError == true and errorTemplate == null}"
+       th:text="#{questionnaire.results.selectionError}"></p>
     <ul class="space-y-4" th:unless="${tours.isEmpty()}">
         <li class="space-y-4 rounded border bg-white px-4 py-2" th:each="tour : ${tours}">
             <h2 class="font-semibold">
@@ -17,13 +19,59 @@
             <ul class="px-3" th:aria-label="#{questionnaire.results.reasons}">
                 <li th:each="reason : ${tour.reasons()}" th:text="${reason}"></li>
             </ul>
-            <p th:if="${tour.amount() != null}" th:text="#{questionnaire.results.price(${tour.amount()})}"></p>
-            <p th:if="${tour.requestQuote()}" th:text="#{catalog.price.quote}"></p>
+            <th:block th:with="preview=${tour.preview()}, previewId=|itinerary-preview-${tour.id()}|">
+                <form class="space-y-3" hx-swap="outerHTML" hx-trigger="change, submit"
+                      method="post" th:action="@{/questionnaire/results}"
+                      th:attr="hx-post=@{/questionnaire/results},hx-select=|#${previewId}|,hx-target=|#${previewId}|">
+                    <input name="revision" th:value="${revision}" type="hidden">
+                    <input name="templateId" th:value="${tour.id()}" type="hidden">
+                    <label class="block">
+                        <span th:text="#{inquiry.partySize}"></span>
+                        <input class="rounded border px-2 py-1" min="1" name="partySize" required th:value="${preview.selection().partySize()}"
+                               type="number">
+                    </label>
+                    <label class="block" th:each="group : ${preview.swapGroups()}">
+                        <span th:text="#{inquiry.itinerary.activity(${group.value[0].activityLabel()})}"></span>
+                        <select class="rounded border px-2 py-1" name="optionKeys">
+                            <option th:text="#{inquiry.itinerary.keep}" value=""></option>
+                            <option th:each="option : ${group.value}" th:selected="${preview.selection().optionKeys().contains(option.key())}"
+                                    th:text="|${option.label()} (#{inquiry.detail.delta(${option.deltaAmd()})})|"
+                                    th:value="${option.key()}"></option>
+                        </select>
+                    </label>
+                    <fieldset th:unless="${preview.extras().isEmpty()}">
+                        <legend th:text="#{questionnaire.results.extras}"></legend>
+                        <label class="block" th:each="option : ${preview.extras()}">
+                            <input name="optionKeys" th:checked="${preview.selection().optionKeys().contains(option.key())}" th:value="${option.key()}"
+                                   type="checkbox">
+                            <span th:text="|${option.label()} (#{inquiry.detail.delta(${option.deltaAmd()})})|"></span>
+                        </label>
+                    </fieldset>
+                    <button class="rounded border px-3 py-1" th:text="#{questionnaire.results.update}"
+                            type="submit"></button>
+                </form>
+                <div aria-live="polite">
+                    <section class="space-y-2" th:id="${previewId}">
+                        <p role="alert" th:if="${selectionError == true and errorTemplate == tour.id()}"
+                           th:text="#{questionnaire.results.selectionError}"></p>
+                        <h3 class="font-semibold" th:text="#{catalog.itinerary}"></h3>
+                        <p class="whitespace-pre-line" th:text="${preview.itinerary()}"></p>
+                        <th:block th:if="${preview.total() != null}">
+                            <p th:text="#{questionnaire.results.price(${preview.total()})}"></p>
+                            <p th:text="#{questionnaire.results.perPerson(${preview.perPerson()})}"></p>
+                        </th:block>
+                        <a class="underline"
+                           th:href="@{/callback(questionnaire=true,revision=${revision},tourTemplateId=${tour.id()},selectionRevision=${preview.selection().revision()})}"
+                           th:text="${preview.total() == null} ? #{catalog.price.quote} : #{inquiry.itinerary.customize}"></a>
+                    </section>
+                </div>
+            </th:block>
         </li>
     </ul>
     <div class="flex flex-wrap gap-4">
         <a class="underline" hx-boost="true" th:href="@{/questionnaire/steps/1}" th:text="#{questionnaire.revise}"></a>
-        <a class="underline" th:href="@{/callback}" th:if="${tours.isEmpty()}" th:text="#{questionnaire.send}"></a>
+        <a class="underline" th:href="@{/callback(questionnaire=true,revision=${revision})}" th:if="${tours.isEmpty()}"
+           th:text="#{questionnaire.send}"></a>
     </div>
 </main>
 </body>

@@ -8,7 +8,9 @@
 
 ### Curated catalog
 
-Launch with 12 specialist-selected templates spanning Armenia and outbound destinations. Each published tour explains whom it suits, its pace, signature experience, itinerary, tags, suitable seasons, and indicative per-person price in AMD. Each detail page offers personalization and a direct inquiry.
+Launch with 12 specialist-selected templates spanning Armenia and outbound destinations. Each published tour explains
+whom it suits, its pace, signature experience, itinerary, tags, suitable seasons, and indicative whole-package price in
+AMD when available. Each detail page offers personalization and a direct inquiry.
 
 ### Seasonal pricing
 
@@ -20,11 +22,18 @@ Target a three-minute mobile flow of 6–8 questions. Capture weighted interests
 
 ### Ranked recommendations · Level A
 
-Show up to three tours published in the selected language, with reasons tied to the traveler’s answers and an indicative price where available. Keep the shortlist private. Individual public tour pages can be shared. If nothing fits, offer to revise answers or send the preferences to an agent.
+Show up to three tours published in the selected language, with reasons tied to the traveler’s answers and an indicative
+whole-package price where available. Keep the shortlist private. Individual public tour pages can be shared. If nothing
+fits, offer to revise answers or send the preferences to an agent.
 
 ### Itinerary adjustments · Level B
 
-Suggest editor-defined activity swaps and optional excursions for the selected template. Show the itinerary change and revised per-person AMD estimate before submission. Removing an option restores the prior estimate. If the base rate is unknown, preserve the choices for a manual quote.
+Suggest editor-defined activity swaps and optional excursions for the selected template. Before submission, show the
+revised itinerary, the estimated whole-party total, and the estimated price per person, both in whole AMD. Apply each
+signed whole-AMD adjustment once per package. Add all selected adjustments to the base, floor the total at zero once,
+then divide by party size and round half up once for the per-person figure. Removing an option restores the itinerary
+and prices for the remaining choices. If the base rate is unknown, show “Request a quote” and preserve the choices for a
+manual quote.
 
 ### Callback request
 
@@ -32,7 +41,10 @@ Accept a destination or package, dates or preferred month, party size, name, and
 
 ### Inquiry snapshot
 
-An inquiry from results preserves the profile, ranked tours, match reasons, displayed prices, and selected itinerary and adjustments as seen at submission. A direct inquiry works without a questionnaire. Later editorial changes cannot alter an agent’s view of a submitted request.
+An inquiry from results preserves the profile, ranked tours, localized match reasons, and displayed base prices. Agents
+see the final itinerary, selected swaps and extras with their displayed labels and deltas, and both adjusted price
+figures or the quote request exactly as the traveler saw them. A zero-match referral preserves the profile and empty
+shortlist. Direct inquiries work without a questionnaire. Agents can read earlier snapshots after editorial changes.
 
 ### Staff workspace
 
@@ -66,7 +78,10 @@ Default to Armenian and support English and Russian. Publish translations indepe
 
 ## Success measure
 
-Count completed questionnaires that produce at least one inquiry, divided by completed questionnaires in the same cohort. Count each completion once, including zero-match completions. Also track starts, completion rate, zero-match rate, and booked outcomes for questionnaire-assisted inquiries.
+Group completed questionnaires by their first completion timestamp. Divide completions with at least one attributed
+inquiry by all completions in the same cohort, including zero-match completions. Several inquiries from one completion
+count as one conversion in that original cohort. Direct inquiries are excluded. Also track starts, completion rate,
+zero-match rate, and booked outcomes using the same completion identifier for attribution.
 
 ## Non-goals
 

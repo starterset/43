@@ -1,11 +1,11 @@
 package am.mghon._43.questionnaire;
 
-import am.mghon._43.catalog.CatalogPricing;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.questionnaire.QuestionnaireEditorForms.Mapping;
 import am.mghon._43.questionnaire.QuestionnaireEditorForms.Option;
 import am.mghon._43.questionnaire.QuestionnaireEditorForms.Question;
 import am.mghon._43.questionnaire.QuestionnaireEditorForms.Weight;
+import am.mghon._43.questionnaire.QuestionnaireItinerary.SelectionForm;
 import am.mghon._43.questionnaire.QuestionnaireService.EditorError;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -37,8 +37,11 @@ class QuestionnaireController {
     private static final String WEIGHTS = EDITOR + "/weights/{id}";
     private final QuestionnaireService service;
 
-    QuestionnaireController(QuestionnaireService service) {
+    private final QuestionnaireItinerary itinerary;
+
+    QuestionnaireController(QuestionnaireService service, QuestionnaireItinerary itinerary) {
         this.service = service;
+        this.itinerary = itinerary;
     }
 
     private static QuestionnaireSession state(HttpSession session) {
@@ -113,7 +116,18 @@ class QuestionnaireController {
     }
 
     @GetMapping(RESULTS)
-    String results(HttpSession session, Locale locale, HttpServletRequest request, Model model) {
+    String results(HttpSession session, Locale locale, HttpServletRequest request, HttpServletResponse response, Model model) {
+        return renderResults(session, locale, request, response, model, null, false);
+    }
+
+    @PostMapping(RESULTS)
+    String selectItinerary(@Valid @ModelAttribute("selection") SelectionForm form, BindingResult binding,
+                           HttpSession session, Locale locale, HttpServletRequest request, HttpServletResponse response, Model model) {
+        return renderResults(session, locale, request, response, model, form, binding.hasErrors());
+    }
+
+    private String renderResults(HttpSession session, Locale locale, HttpServletRequest request, HttpServletResponse response, Model model,
+                                 SelectionForm form, boolean invalid) {
         synchronized (WebUtils.getSessionMutex(session)) {
             var state = state(session);
             if (state == null) {
@@ -133,14 +147,24 @@ class QuestionnaireController {
 
             service.lockJourney(state.opaqueId);
             var shortlist = service.shortlist(questions, state, locale);
+            if (form != null && !shortlist.revision().equals(form.revision())) {
+                if ("true".equals(request.getHeader("HX-Request"))) {
+                    response.setHeader("HX-Redirect", request.getContextPath() + RESULTS);
+                    return null;
+                }
+                return "redirect:" + RESULTS;
+            }
+            if (form != null && (invalid || !itinerary.update(state, shortlist, form))) {
+                model.addAttribute("selectionError", true);
+                model.addAttribute("errorTemplate", form.templateId());
+            }
             var tours = shortlist.tours().stream().map(tour -> {
-                var price = tour.indicativePrice().orElse(null);
+                var preview = itinerary.preview(state, shortlist, tour);
                 return new TourCard(tour.templateId(), tour.title(),
-                        tour.reasons().stream().map(reason -> reason.label()).toList(),
-                        price instanceof CatalogPricing.Price amount ? amount.amd() : null,
-                        price == CatalogPricing.RequestQuote.INSTANCE);
+                        tour.reasons().stream().map(reason -> reason.label()).toList(), preview);
             }).toList();
             model.addAttribute("tours", tours);
+            model.addAttribute("revision", shortlist.revision());
             model.addAttribute("path", RESULTS);
             request.setAttribute(QuestionnaireResultsFilter.ATTRIBUTE,
                     new QuestionnaireResultsFilter.Displayed(state.opaqueId, tours.isEmpty()));
@@ -292,7 +316,7 @@ class QuestionnaireController {
         return "questionnaire/step";
     }
 
-    record TourCard(long id, String title, List<String> reasons, Long amount, boolean requestQuote) {
+    record TourCard(long id, String title, List<String> reasons, QuestionnaireItinerary.Preview preview) {
     }
 }
 

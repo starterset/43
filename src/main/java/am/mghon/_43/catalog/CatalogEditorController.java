@@ -35,13 +35,16 @@ class CatalogEditorController {
     private final TagEditorService tags;
     private final TourEditorService tours;
     private final SeasonalRateEditorService rates;
+    private final TourOptionEditorService options;
 
     CatalogEditorController(CatalogEditorQueries queries, TagEditorService tags,
-                            TourEditorService tours, SeasonalRateEditorService rates) {
+                            TourEditorService tours, SeasonalRateEditorService rates,
+                            TourOptionEditorService options) {
         this.queries = queries;
         this.tags = tags;
         this.tours = tours;
         this.rates = rates;
+        this.options = options;
     }
 
     private static TranslationForm translationForm(Optional<TranslationValues> current) {
@@ -65,6 +68,10 @@ class CatalogEditorController {
 
     private static String ratesPath(long id) {
         return tourPath(id) + "/rates";
+    }
+
+    private static String optionsPath(long id) {
+        return tourPath(id) + "/options";
     }
 
     private static String redirect(String path) {
@@ -374,6 +381,102 @@ class CatalogEditorController {
         }).toList());
         model.addAttribute("path", rateId == null ? ratesPath(id) : ratesPath(id) + "/" + rateId);
         return "editor/rates";
+    }
+
+    private static void showOptionError(CatalogEditException error, Model model, HttpServletResponse response) {
+        showError(error, model);
+        if (error.code() == STALE_EDIT) {
+            response.setStatus(HttpStatus.CONFLICT.value());
+        }
+    }
+
+    private static String optionRevision(TourOption.Values values) {
+        return revision(values.kind(), values.activityKey(), values.hy(), values.en(), values.ru(), values.deltaAmd());
+    }
+
+    @GetMapping("/tours/{id}/options")
+    String listOptions(@PathVariable long id, Locale locale, Model model) {
+        model.addAttribute("form", new OptionForm(null, null, null, null, null, null, null, null));
+        return optionsPage(id, null, locale, model);
+    }
+
+    @PostMapping("/tours/{id}/options")
+    String createOption(@PathVariable long id,
+                        @Validated({Default.class, CreateOption.class}) @ModelAttribute("form") OptionForm form,
+                        BindingResult binding, Locale locale, Model model) {
+        if (!binding.hasErrors()) {
+            try {
+                options.create(id, form.optionKey(), form.values());
+                return redirect(optionsPath(id));
+            } catch (CatalogEditException error) {
+                showError(error, model);
+            }
+        }
+        return optionsPage(id, null, locale, model);
+    }
+
+    @GetMapping("/tours/{id}/options/{optionId}")
+    String editOption(@PathVariable long id, @PathVariable long optionId, Locale locale, Model model) {
+        TourOption option = options.find(id, optionId).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
+        var values = option.values();
+        model.addAttribute("form", new OptionForm(option.optionKey(), values.kind(), values.activityKey(),
+                values.hy(), values.en(), values.ru(), values.deltaAmd(), optionRevision(values)));
+        return optionsPage(id, optionId, locale, model);
+    }
+
+    @PostMapping("/tours/{id}/options/{optionId}")
+    String updateOption(@PathVariable long id, @PathVariable long optionId,
+                        @Validated({Default.class, Edit.class}) @ModelAttribute("form") OptionForm form,
+                        BindingResult binding, Locale locale, Model model, HttpServletResponse response) {
+        if (!binding.hasErrors()) {
+            try {
+                options.update(id, optionId, currentOption(id, optionId, form.revision()), form.values());
+                return redirect(optionsPath(id));
+            } catch (CatalogEditException error) {
+                showOptionError(error, model, response);
+            }
+        }
+        return optionsPage(id, optionId, locale, model);
+    }
+
+    @PostMapping("/tours/{id}/options/{optionId}/remove")
+    String removeOption(@PathVariable long id, @PathVariable long optionId,
+                        @Valid @ModelAttribute("removal") RevisionForm form, BindingResult binding,
+                        Locale locale, Model model, HttpServletResponse response) {
+        if (!binding.hasErrors()) {
+            try {
+                options.remove(id, optionId, currentOption(id, optionId, form.revision()));
+                return redirect(optionsPath(id));
+            } catch (CatalogEditException error) {
+                showOptionError(error, model, response);
+            }
+        }
+        return listOptions(id, locale, model);
+    }
+
+    private TourOption.Values currentOption(long id, long optionId, String submittedRevision) {
+        var values = options.find(id, optionId).map(TourOption::values)
+                .orElseThrow(() -> new CatalogEditException(STALE_EDIT));
+        requireRevision(submittedRevision, optionRevision(values));
+        return values;
+    }
+
+    private String optionsPage(long id, Long optionId, Locale locale, Model model) {
+        var entries = options.list(id);
+        model.addAttribute("unmappedSwaps", options.unmappedSwaps(id, entries));
+        model.addAttribute("templateId", id);
+        model.addAttribute("optionId", optionId);
+        model.addAttribute("optionKey", entries.stream().filter(option -> option.id().equals(optionId))
+                .findFirst().map(TourOption::optionKey).orElse(null));
+        model.addAttribute("options", entries.stream().map(option ->
+                new OptionRow(option, optionRevision(option.values()))).toList());
+        model.addAttribute("language", editorLanguage(locale));
+        model.addAttribute("kinds", TourOption.Kind.values());
+        model.addAttribute("path", optionId == null ? optionsPath(id) : optionsPath(id) + "/" + optionId);
+        return "editor/options";
+    }
+
+    public record OptionRow(TourOption option, String revision) {
     }
 
     @ExceptionHandler(CatalogEditException.class)

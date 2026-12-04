@@ -16,6 +16,28 @@ public interface InquiryWorkflowRepository extends Repository<InquiryWorkflow, L
 
     List<InquiryWorkflow> findByStatusInOrderByIdAsc(Collection<InquiryStatus> statuses);
 
+    @Query("""
+            select count(distinct j.id) as completions,
+                   count(distinct case when j.archivedConversion = true or i.id is not null then j.id end) as convertedCompletions,
+                   count(distinct case when j.archivedBooking = true or i.status = :booked then j.id end) as bookedCompletions
+            from QuestionnaireJourney j
+            left join InquiryWorkflow i on i.questionnaireCompletionId = j.opaqueId
+            where j.completedAt >= :fromInclusive and j.completedAt < :toExclusive
+            """)
+    ConversionCounts countCompletions(@Param("fromInclusive") Instant fromInclusive,
+                                      @Param("toExclusive") Instant toExclusive,
+                                      @Param("booked") InquiryStatus booked);
+
+    @Modifying
+    @Query("""
+            update QuestionnaireJourney j set j.archivedConversion = true
+            where j.archivedConversion = false and exists (
+                select i.id from InquiryWorkflow i where i.questionnaireCompletionId = j.opaqueId
+                and i.status in :closedStatuses and i.closedAt <= :cutoff)
+            """)
+    int archiveConversions(@Param("closedStatuses") Collection<InquiryStatus> closedStatuses,
+                           @Param("cutoff") Instant cutoff);
+
     @Modifying(clearAutomatically = true)
     @Query("""
             update InquiryWorkflow i set i.status = :claimed, i.assignee = :staff
@@ -32,6 +54,23 @@ public interface InquiryWorkflowRepository extends Repository<InquiryWorkflow, L
             """)
     int transition(@Param("id") long id, @Param("from") InquiryStatus from, @Param("to") InquiryStatus to,
                    @Param("staffId") long staffId, @Param("closedAt") Instant closedAt);
+
+    @Modifying
+    @Query("""
+            update QuestionnaireJourney j set j.archivedBooking = true
+            where j.archivedBooking = false and exists (
+                select i.id from InquiryWorkflow i where i.questionnaireCompletionId = j.opaqueId
+                and i.status = :booked and i.closedAt <= :cutoff)
+            """)
+    int archiveBookings(@Param("booked") InquiryStatus booked, @Param("cutoff") Instant cutoff);
+
+    interface ConversionCounts {
+        long getCompletions();
+
+        long getConvertedCompletions();
+
+        long getBookedCompletions();
+    }
 
     @Modifying(clearAutomatically = true)
     @Query("""

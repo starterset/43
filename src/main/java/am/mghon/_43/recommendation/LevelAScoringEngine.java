@@ -18,7 +18,7 @@ public final class LevelAScoringEngine {
                     .reversed()
                     .thenComparingLong(RankedResult::templateId);
 
-    private static Map<TagKey, BigInteger> fixedPointWeights(TravelerProfile profile,
+    static Map<TagKey, BigInteger> fixedPointWeights(TravelerProfile profile,
                                                              Map<TagKey, BigDecimal> scoringWeights) {
         Map<TagKey, BigDecimal> mappingSums = new HashMap<>();
         for (var mapping : profile.selectedMappings()) {
@@ -66,7 +66,11 @@ public final class LevelAScoringEngine {
      */
     public List<RankedResult> rank(TravelerProfile profile, Collection<Candidate> candidates,
                                    Map<TagKey, BigDecimal> scoringWeights) {
-        var profileWeights = fixedPointWeights(profile, scoringWeights);
+        return rankWithProfileWeights(profile, candidates, fixedPointWeights(profile, scoringWeights));
+    }
+
+    List<RankedResult> rankWithProfileWeights(TravelerProfile profile, Collection<Candidate> candidates,
+                                              Map<TagKey, BigInteger> profileWeights) {
         if (profileWeights.isEmpty()) {
             return List.of();
         }

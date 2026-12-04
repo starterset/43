@@ -1,6 +1,9 @@
 package am.mghon._43.inquiry;
 
 import am.mghon._43.catalog.*;
+import am.mghon._43.questionnaire.QuestionnaireScoringWeight;
+import am.mghon._43.questionnaire.QuestionnaireSession;
+import am.mghon._43.questionnaire.QuestionnaireTagKey;
 import am.mghon._43.staff.StaffAccountService;
 import am.mghon._43.staff.StaffOperatorCommand;
 import jakarta.persistence.*;
@@ -42,17 +45,17 @@ import javax.swing.text.html.HTMLEditorKit;
 import java.io.Console;
 import java.io.IOException;
 import java.io.StringReader;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.sql.DatabaseMetaData;
 import java.time.*;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.*;
 import java.util.regex.Pattern;
 
 import static am.mghon._43.inquiry.InquiryHandlingService.Result.*;
+import static am.mghon._43.inquiry.InquirySnapshot.*;
 import static am.mghon._43.inquiry.InquiryStatus.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -87,6 +90,8 @@ class InquiryIntegrationTests {
     @Autowired
     InquiryHandlingService handling;
     @Autowired
+    InquiryConversionService conversions;
+    @Autowired
     InquiryRetentionService retention;
     @Autowired
     InquiryRetentionWorker retentionWorker;
@@ -116,8 +121,12 @@ class InquiryIntegrationTests {
     EntityManager entityManager;
     @Autowired
     JsonMapper json;
+    @Autowired
+    TourOptionEditorService options;
     @MockitoSpyBean
     CatalogPricing pricing;
+    @MockitoSpyBean
+    CatalogService catalog;
     @MockitoBean
     Clock clock;
     @MockitoBean
@@ -155,6 +164,7 @@ class InquiryIntegrationTests {
         assertThat(inquiry.consentedAt()).isEqualTo(NOW);
         assertThat(inquiry.noticeVersion()).isEqualTo(1);
         assertThat(inquiry.snapshot()).isEqualTo(new InquirySnapshot("Armenia", 2, null, null, "2027-05"));
+        assertThat(attributedCompletion()).isNull();
 
         jdbc.sql("DELETE FROM inquiry WHERE id = ?").param(inquiry.id()).update();
         for (String table : new String[]{"inquiry_contact", "inquiry_consent", "inquiry_snapshot", "lead_notification"}) {
@@ -440,6 +450,524 @@ class InquiryIntegrationTests {
     }
 
     @Test
+    void shouldDecodeAndRenderHistoricalSnapshotPayloads() throws Exception {
+        String agent = provision("historical-snapshot-agent", "AGENT");
+        long v1 = storeHistoricalSnapshot(1, """
+                {"destination":"Historic destination","partySize":2,"preferredMonth":"2027-05"}
+                """);
+        long v2 = storeHistoricalSnapshot(2, """
+                {"destination":"Armenia","partySize":3,"startDate":"2027-06-01","endDate":"2027-06-07",
+                 "tour":{"templateId":999,"language":"EN","title":"Archived package"},
+                 "estimate":{"kind":"PRICE","amd":120000,"rateId":88,"basis":"DATE"}}
+                """);
+
+        var legacy = service.detail(v1).orElseThrow();
+        assertThat(legacy.schemaVersion()).isEqualTo(1);
+        assertThat(legacy.snapshot()).isEqualTo(new InquirySnapshot("Historic destination", 2, null, null, "2027-05"));
+        var directPackage = service.detail(v2).orElseThrow();
+        assertThat(directPackage.schemaVersion()).isEqualTo(2);
+        assertThat(directPackage.snapshot().tour().templateId()).isEqualTo(999);
+        assertThat(directPackage.snapshot().estimate()).isEqualTo(new Estimate(Kind.PRICE, 120000L, 88L, Basis.DATE));
+        assertThat(renderSnapshot(v1, agent)).contains("Historic destination", "2027-05")
+                .doesNotContain("Estimated package price", "Questionnaire profile");
+        assertThat(renderSnapshot(v2, agent)).contains("Archived package", "120,000 AMD", "2027-06-01")
+                .doesNotContain("Questionnaire profile", "Ranked tour matches", "Adjusted estimate");
+    }
+
+    @Test
+    void shouldRejectAnUnsupportedStoredSnapshotVersion() {
+        long id = storeHistoricalSnapshot(4, """
+                {"destination":"Armenia","partySize":2,"preferredMonth":"2027-05"}
+                """);
+
+        assertThatThrownBy(() -> service.detail(id))
+                .isInstanceOf(IllegalStateException.class).hasMessage("Unsupported Inquiry Snapshot version 4");
+    }
+
+    @Test
+    void shouldRoundTripAndRenderTheFrozenAssistedInquiryAfterEditorialChanges() throws Exception {
+        String agent = provision("assisted-snapshot-agent", "AGENT");
+        var rate = publishedPackage();
+        long tourId = rate.template().id();
+        updatePrice(rate.id(), 100000);
+        var originalOption = new TourOption.Values(TourOption.Kind.EXTRA, null,
+                "Էքսկուրսիա", "Lake excursion", "Экскурсия", 7002);
+        long optionId = options.create(tourId, "lake-excursion", originalOption);
+        var weightKey = new QuestionnaireTagKey(TagCategory.INTEREST, "snapshot-lakes");
+        new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            entityManager.persist(new Tag(weightKey.key()));
+            entityManager.persist(new QuestionnaireScoringWeight(weightKey, BigDecimal.valueOf(3)));
+        });
+        var tour = new CatalogService.PublishedTour(tourId, TourLanguage.EN, "Spring hike");
+        var base = new Estimate(Kind.PRICE, 100000L, rate.id(), Basis.MONTH);
+        var profile = new Profile(List.of(
+                new Answer("interests", "What would you like to see?",
+                        List.of(new AnswerSelection("lakes", "Alpine lakes")))),
+                null, null, "2027-05", List.of(new ProfileWeight(TagCategory.INTEREST, weightKey.key(), BigInteger.valueOf(3))));
+        var snapshot = new InquirySnapshot("Armenia", 4, null, null, "2027-05", tour, base, profile,
+                List.of(
+                        new RankedResult(tourId + 1, TourLanguage.EN, "Hilltop ruins",
+                                List.of(new Reason(TagCategory.INTEREST, "history", "Historic sites")),
+                                new Estimate(Kind.REQUEST_QUOTE, null, null, Basis.MONTH)),
+                        new RankedResult(tourId, TourLanguage.EN, tour.title(),
+                                List.of(new Reason(TagCategory.INTEREST, weightKey.key(), "Lakeside trails")), base)),
+                "Day 1: Lake excursion\nDay 2: Village walk",
+                List.of(
+                        new Choice("village-walk", TourOption.Kind.SUBSTITUTION, "forest-trail", "Village walk", -15000),
+                        new Choice("lake-excursion", TourOption.Kind.EXTRA, null, "Lake excursion", 7002)),
+                new AdjustedEstimate(Kind.PRICE, 92002L, 23001L));
+        long id = storeSnapshot(snapshot);
+        var stored = storedSnapshots().getFirst();
+        assertThat(stored.version()).isEqualTo(3);
+        assertThat(json.readTree(stored.payload()).has("schemaVersion")).isFalse();
+        assertThat(service.detail(id).orElseThrow().snapshot()).isEqualTo(snapshot);
+        String originalPage = renderSnapshot(id, agent);
+        assertThat(originalPage).contains("What would you like to see?", "Alpine lakes", "Interest / snapshot-lakes — 3",
+                "Historic sites", "Lakeside trails", "100,000 AMD", "Request a quote", "Day 1: Lake excursion",
+                "Day 2: Village walk", "forest-trail", "-15,000 AMD", "+7,002 AMD",
+                "Estimated total for the party", "92,002 AMD", "Estimated price per person", "23,001 AMD");
+        assertThat(originalPage.indexOf("Hilltop ruins")).isBetween(0, originalPage.indexOf("Lakeside trails"));
+        assertThat(originalPage.indexOf("-15,000 AMD")).isLessThan(originalPage.indexOf("+7,002 AMD"));
+
+        new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            entityManager.createQuery("update TourTranslation set title = :title where template.id = :id")
+                    .setParameter("title", "Revised spring hike").setParameter("id", tourId).executeUpdate();
+            entityManager.createQuery("update QuestionnaireScoringWeight set weight = :weight where tagKey = :key")
+                    .setParameter("weight", BigDecimal.valueOf(9)).setParameter("key", weightKey).executeUpdate();
+        });
+        updatePrice(rate.id(), 175000);
+        options.update(tourId, optionId, originalOption, new TourOption.Values(TourOption.Kind.EXTRA, null,
+                "Էքսկուրսիա", "Revised excursion", "Экскурсия", 9000));
+
+        assertThat(storedSnapshots()).containsExactly(stored);
+        assertThat(service.detail(id).orElseThrow().snapshot()).isEqualTo(snapshot);
+        assertThat(renderSnapshot(id, agent))
+                .containsSubsequence("Hilltop ruins", "Historic sites", "Spring hike", "Lakeside trails",
+                        "100,000 AMD", "Day 1: Lake excursion", "-15,000 AMD", "+7,002 AMD", "92,002 AMD", "23,001 AMD")
+                .contains("Interest / snapshot-lakes — 3")
+                .doesNotContain("Revised spring hike", "Revised excursion", "175,000 AMD", "+9,000 AMD");
+    }
+
+    @Test
+    void shouldRenderAZeroMatchReferralAndAnUnpricedAssistedInquiry() throws Exception {
+        String agent = provision("unpriced-snapshot-agent", "AGENT");
+        var profile = new Profile(List.of(new Answer("pace", "What pace do you prefer?",
+                List.of(new AnswerSelection("relaxed", "Relaxed")))), "2027-06-01", "2027-06-08", null, List.of());
+        var referral = new InquirySnapshot("Armenia", 2, "2027-06-01", "2027-06-08", null,
+                null, null, profile, List.of(), null, null, null);
+        long referralId = storeSnapshot(referral);
+        assertThat(storedSnapshots().getFirst().version()).isEqualTo(3);
+        var referralJson = json.readTree(storedSnapshots().getFirst().payload());
+        for (String omitted : List.of("tour", "estimate", "itinerary", "choices", "adjustedEstimate")) {
+            assertThat(referralJson.has(omitted)).as(omitted).isFalse();
+        }
+        assertThat(service.detail(referralId).orElseThrow().snapshot()).isEqualTo(referral);
+        assertThat(renderSnapshot(referralId, agent)).contains("Relaxed", "2027-06-08", "matches your preferences")
+                .doesNotContain("Estimated package price", "Adjusted estimate");
+
+        var rate = publishedPackage();
+        long tourId = rate.template().id();
+        var tour = new CatalogService.PublishedTour(tourId, TourLanguage.EN, "Spring hike");
+        var quote = new Estimate(Kind.REQUEST_QUOTE, null, null, Basis.DATE);
+        var unpriced = new InquirySnapshot("Armenia", 2, "2027-06-01", "2027-06-08", null,
+                tour, quote, profile, List.of(new RankedResult(tourId, TourLanguage.EN, tour.title(), List.of(), quote)),
+                "Lake excursion", List.of(new Choice("lake", TourOption.Kind.EXTRA, null, "Lake excursion", 7002)),
+                new AdjustedEstimate(Kind.REQUEST_QUOTE, null, null));
+        long unpricedId = storeSnapshot(unpriced);
+        var unpricedJson = json.readTree(storedSnapshots().getLast().payload());
+        assertThat(unpricedJson.get("estimate")).isEqualTo(json.readTree("""
+                {"kind":"REQUEST_QUOTE","basis":"DATE"}
+                """));
+        assertThat(unpricedJson.get("adjustedEstimate")).isEqualTo(json.readTree("""
+                {"kind":"REQUEST_QUOTE"}
+                """));
+        assertThat(service.detail(unpricedId).orElseThrow().snapshot()).isEqualTo(unpriced);
+        assertThat(renderSnapshot(unpricedId, agent)).contains("Spring hike", "Lake excursion", "+7,002 AMD",
+                        "Adjusted estimate", "Request a quote")
+                .doesNotContain("Estimated total for the party", "Estimated price per person");
+    }
+
+    @Test
+    void shouldFreezeTheDisplayedShortlistAndServerCalculatedItineraryAfterEditorialChanges() throws Exception {
+        long tour = heritageTour();
+        var lake = new TourOption.Values(TourOption.Kind.EXTRA, null, "Լիճ", "Lake excursion", "Озеро", 7002);
+        long lakeId = options.create(tour, "lake", lake);
+        options.create(tour, "picnic", new TourOption.Values(TourOption.Kind.EXTRA, null,
+                "Պիկնիկ", "Picnic lunch", "Пикник", 5000));
+        options.create(tour, "village", new TourOption.Values(TourOption.Kind.SUBSTITUTION, "forest-trail",
+                "Գյուղ", "Village walk", "Деревня", -15000));
+        options.create(tour, "overflow", new TourOption.Values(TourOption.Kind.EXTRA, null,
+                "Լիճ", "Lake excursion", "Озеро", Long.MAX_VALUE));
+        options.create(tour, "museum", new TourOption.Values(TourOption.Kind.SUBSTITUTION, "forest-trail",
+                "Թանգարան", "Museum visit", "Музей", -2000));
+        options.create(publishedPackage().template().id(), "foreign-option", lake);
+        var session = displayResults("cultural-heritage", "2027-05");
+        mvc.perform(assistedRequest(assistedKey(session, tour), tour, "2027-05").session(session)
+                        .param("optionKeys", "overflow"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("Choose valid options for this itinerary.")));
+        mvc.perform(selectResultOptions(session, tour, "village", "lake").header("HX-Request", "true"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Day 1: Village walk")))
+                .andExpect(content().string(containsString("Add Lake excursion")))
+                .andExpect(content().string(containsString("Estimated package price: 92,002 AMD")))
+                .andExpect(content().string(containsString("Estimated price per person: 23,001 AMD")));
+        mvc.perform(selectResultOptions(session, tour, "", "lake"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("Day 1: Village walk"))))
+                .andExpect(content().string(containsString("Add Lake excursion")))
+                .andExpect(content().string(containsString("Estimated package price: 107,002 AMD")))
+                .andExpect(content().string(containsString("Estimated price per person: 26,751 AMD")));
+        mvc.perform(selectResultOptions(session, tour, "village", "lake"))
+                .andExpect(content().string(containsString("Day 1: Village walk")));
+        mvc.perform(selectResultOptions(session, tour, "museum", "lake", "picnic"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Add Picnic lunch")))
+                .andExpect(content().string(containsString("Estimated package price: 110,002 AMD")))
+                .andExpect(content().string(containsString("Estimated price per person: 27,501 AMD")));
+
+        var displayed = QuestionnaireSession.displayedResult(session);
+        var rankedIds = displayed.shortlist().tours().stream().map(result -> result.templateId()).toList();
+        var selected = assistedForm(session, tour);
+        assertThat(selected.partySize()).isEqualTo(4);
+        assertThat(selected.optionKeys()).containsExactlyInAnyOrder("museum", "lake", "picnic");
+        String key = selected.submissionKey();
+
+        mvc.perform(assistedRequest(key, tour, "2027-05").session(session).param("optionKeys", "foreign-option"))
+                .andExpect(status().isBadRequest());
+        assertThat(entityManager.createQuery("select count(i) from Inquiry i", Long.class).getSingleResult()).isZero();
+        verifyNoInteractions(turnstile);
+
+        var finalReview = mvc.perform(assistedRequest(key, tour, "2027-05").session(session)
+                        .param("optionKeys", selected.optionKeys().toArray(String[]::new)))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("110,002 AMD")))
+                .andExpect(content().string(containsString("27,501 AMD")))
+                .andReturn().getModelAndView();
+        String reviewToken = (String) finalReview.getModel().get("itineraryReview");
+        assertThat(reviewToken).isNotBlank();
+        assertThat(entityManager.createQuery("select count(n) from LeadNotification n", Long.class).getSingleResult()).isZero();
+
+        new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            entityManager.createQuery("""
+                    update TourTranslation set title = 'New title', itinerary = 'New itinerary' where template.id = :id
+                    """).setParameter("id", tour).executeUpdate();
+            entityManager.createQuery("update SeasonalRate set amountAmd = 175000 where template.id = :id")
+                    .setParameter("id", tour).executeUpdate();
+            entityManager.createQuery("update QuestionnaireScoringWeight set weight = 9 where tagKey = :key")
+                    .setParameter("key", new QuestionnaireTagKey(TagCategory.INTEREST, "cultural-heritage")).executeUpdate();
+        });
+        options.update(tour, lakeId, lake, new TourOption.Values(TourOption.Kind.EXTRA, null,
+                "Լիճ", "New excursion", "Озеро", 9000));
+        clearInvocations(catalog, pricing);
+
+        String location = mvc.perform(assistedRequest(key, tour, "2027-05").session(session)
+                        .param("optionKeys", "museum", "lake", "picnic").param("itineraryReview", reviewToken)
+                        .param("partyTotalAmd", "1").param("perPersonAmd", "1").param("deltaAmd", "1"))
+                .andExpect(status().isSeeOther()).andReturn().getResponse().getRedirectedUrl();
+        mvc.perform(get(location)).andExpect(status().isOk());
+        mvc.perform(assistedRequest(key, tour, "2027-05").param("optionKeys", "picnic", "lake", "museum"))
+                .andExpect(status().isSeeOther()).andExpect(redirectedUrl(location));
+        mvc.perform(assistedRequest(key, tour, "2027-05").param("optionKeys", "lake"))
+                .andExpect(status().isConflict());
+        mvc.perform(assistedRequest(key, tour, "2027-05").param("optionKeys", "village", "lake", "picnic"))
+                .andExpect(status().isConflict());
+
+        var row = storedSnapshots().getFirst();
+        var snapshot = service.detail(row.inquiryId()).orElseThrow().snapshot();
+        assertThat(row.version()).isEqualTo(3);
+        assertThat(snapshot.tour().title()).isEqualTo("Heritage route");
+        assertThat(snapshot.rankedResults()).extracting(RankedResult::templateId).containsExactlyElementsOf(rankedIds);
+        assertThat(snapshot.rankedResults().stream().filter(result -> result.templateId() == tour)
+                .findFirst().orElseThrow().reasons())
+                .contains(new Reason(TagCategory.INTEREST, "cultural-heritage", "Cultural heritage"));
+        assertThat(snapshot.profile().weights())
+                .contains(new ProfileWeight(TagCategory.INTEREST, "cultural-heritage", BigInteger.ONE));
+        assertThat(snapshot.profile().answers().getFirst().selections())
+                .containsExactly(new AnswerSelection("cultural-heritage", "Cultural heritage"));
+        assertThat(snapshot.estimate().amd()).isEqualTo(100000L);
+        assertThat(snapshot.itinerary()).isEqualTo("Day 1: Museum visit\nAdd Lake excursion\nAdd Picnic lunch");
+        assertThat(snapshot.choices()).extracting(Choice::key).containsExactly("museum", "lake", "picnic");
+        assertThat(snapshot.choices().get(1)).isEqualTo(new Choice("lake", TourOption.Kind.EXTRA, null,
+                "Lake excursion", 7002));
+        assertThat(snapshot.adjustedEstimate()).isEqualTo(new AdjustedEstimate(Kind.PRICE, 110002L, 27501L));
+        assertThat(attributedCompletion()).isEqualTo(displayed.completionId()).isNotEqualTo(keys.read(key).submissionUuid());
+        assertThat(entityManager.createQuery("select count(i) from Inquiry i", Long.class).getSingleResult()).isOne();
+        assertThat(entityManager.createQuery("select count(n) from LeadNotification n", Long.class).getSingleResult()).isOne();
+        verify(turnstile).verify("challenge");
+        verifyNoInteractions(catalog, pricing);
+        assertThat(renderSnapshot(row.inquiryId(), provision("assisted-agent", "AGENT")))
+                .contains("Heritage route", "Day 1: Museum visit", "Lake excursion", "110,002 AMD", "27,501 AMD")
+                .doesNotContain("Village walk", "Forest trail", "New title", "New itinerary", "New excursion", "175,000 AMD");
+    }
+
+    @Test
+    void shouldSubmitAnUnpricedItineraryAndResolveConcurrentIdenticalAndChangedRetries() throws Exception {
+        long tour = heritageTour();
+        options.create(tour, "lake", new TourOption.Values(TourOption.Kind.EXTRA, null,
+                "Լիճ", "Lake excursion", "Озеро", 7002));
+        var session = displayResults("cultural-heritage", "");
+        mvc.perform(selectResultOptions(session, tour, "lake"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Request a quote")))
+                .andExpect(content().string(containsString("Add Lake excursion")))
+                .andExpect(content().string(not(containsString("Estimated price per person"))));
+        var selected = assistedForm(session, tour);
+        assertThat(selected.optionKeys()).containsExactly("lake");
+        String key = selected.submissionKey();
+        var preview = mvc.perform(assistedRequest(key, tour, "2027-06").session(session).param("optionKeys", "lake"))
+                .andExpect(status().isOk()).andExpect(content().string(containsString("Request a quote")))
+                .andReturn().getModelAndView();
+        String reviewToken = (String) preview.getModel().get("itineraryReview");
+
+        var verifying = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        when(turnstile.verify("challenge")).thenAnswer(call -> {
+            verifying.countDown();
+            return release.await(15, TimeUnit.SECONDS);
+        });
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            Callable<String> confirm = () -> mvc.perform(assistedRequest(key, tour, "2027-06").session(session)
+                            .param("optionKeys", "lake").param("itineraryReview", reviewToken))
+                    .andExpect(status().isSeeOther()).andReturn().getResponse().getRedirectedUrl();
+            var first = executor.submit(confirm);
+            try {
+                assertThat(verifying.await(5, TimeUnit.SECONDS)).isTrue();
+                var identical = executor.submit(confirm);
+                var changed = executor.submit(() -> mvc.perform(assistedRequest(key, tour, "2027-06"))
+                        .andExpect(status().isConflict()).andReturn());
+                assertThat(awaitDatabaseLockWaiters(2)).isEqualTo(2);
+                release.countDown();
+                assertThat(identical.get(10, TimeUnit.SECONDS)).isEqualTo(first.get(10, TimeUnit.SECONDS));
+                changed.get(10, TimeUnit.SECONDS);
+            } finally {
+                release.countDown();
+            }
+        }
+        var row = storedSnapshots().getFirst();
+        var snapshot = service.detail(row.inquiryId()).orElseThrow().snapshot();
+        assertThat(snapshot.estimate()).isEqualTo(new Estimate(Kind.REQUEST_QUOTE, null, null, Basis.MONTH));
+        assertThat(snapshot.adjustedEstimate()).isEqualTo(new AdjustedEstimate(Kind.REQUEST_QUOTE, null, null));
+        assertThat(snapshot.rankedResults()).isNotEmpty().allSatisfy(result ->
+                assertThat(result.estimate()).isEqualTo(new Estimate(Kind.REQUEST_QUOTE, null, null, null)));
+        assertThat(snapshot.choices()).extracting(Choice::key).containsExactly("lake");
+        assertThat(entityManager.createQuery("select count(i) from Inquiry i", Long.class).getSingleResult()).isOne();
+        assertThat(entityManager.createQuery("select count(n) from LeadNotification n", Long.class).getSingleResult()).isOne();
+        assertThat(attributedCompletion()).isEqualTo(QuestionnaireSession.displayedResult(session).completionId());
+        verify(turnstile).verify("challenge");
+        assertThat(renderSnapshot(row.inquiryId(), provision("quote-agent", "AGENT")))
+                .contains("Heritage route", "Forest trail", "Lake excursion", "Adjusted estimate", "Request a quote")
+                .doesNotContain("Estimated total for the party", "Estimated price per person");
+    }
+
+    @Test
+    void shouldFreezeTheUncoveredQuestionnaireMonthThroughSubmission() throws Exception {
+        long tour = mayTour("natural-landscapes");
+        var session = displayResults("natural-landscapes", "2027-06");
+        var page = mvc.perform(selectResultOptions(session, tour)).andExpect(status().isOk())
+                .andExpect(content().string(containsString("Request a quote"))).andReturn();
+        var link = Pattern.compile("href=\"(/callback\\?[^\"]*tourTemplateId=" + tour + "(?:&amp;[^\"]*)?)\"")
+                .matcher(page.getResponse().getContentAsString());
+        assertThat(link.find()).isTrue();
+        var callback = mvc.perform(get(link.group(1).replace("&amp;", "&")).session(session)
+                        .cookie(new Cookie("language", "en")))
+                .andExpect(status().isOk()).andExpect(content().string(containsString("Request a quote")))
+                .andReturn().getModelAndView();
+        String key = ((InquiryForm) callback.getModel().get("inquiryForm")).submissionKey();
+        var review = mvc.perform(assistedRequest(key, tour, "2027-06").session(session))
+                .andExpect(status().isOk()).andReturn().getModelAndView();
+        mvc.perform(assistedRequest(key, tour, "2027-06").session(session)
+                        .param("itineraryReview", (String) review.getModel().get("itineraryReview")))
+                .andExpect(status().isSeeOther());
+        var snapshot = service.detail(storedSnapshots().getFirst().inquiryId()).orElseThrow().snapshot();
+        var quote = new Estimate(Kind.REQUEST_QUOTE, null, null, Basis.MONTH);
+        assertThat(snapshot.profile().preferredMonth()).isEqualTo("2027-06");
+        assertThat(snapshot.estimate()).isEqualTo(quote);
+        assertThat(snapshot.rankedResults()).isNotEmpty().allSatisfy(result -> assertThat(result.estimate()).isEqualTo(quote));
+    }
+
+    @Test
+    void shouldAttributeAZeroMatchReferralAndKeepItsEmptyShortlist() throws Exception {
+        var session = displayResults("local-cuisine", "2027-05");
+        var displayed = QuestionnaireSession.displayedResult(session);
+        assertThat(displayed.shortlist().tours()).isEmpty();
+        mvc.perform(get("/callback").param("questionnaire", "true")).andExpect(redirectedUrl("/questionnaire"));
+        String key = assistedKey(session, null);
+        mvc.perform(assistedRequest(key, null, "2027-05").session(session).param("optionKeys", "lake"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(turnstile);
+        mvc.perform(assistedRequest(key, null, "2027-05").session(session)).andExpect(status().isSeeOther());
+
+        var row = storedSnapshots().getFirst();
+        assertThat(row.version()).isEqualTo(3);
+        var snapshot = service.detail(row.inquiryId()).orElseThrow().snapshot();
+        assertThat(snapshot.profile().answers().getFirst().selections())
+                .containsExactly(new AnswerSelection("local-cuisine", "Local cuisine"));
+        assertThat(snapshot.rankedResults()).isEmpty();
+        assertThat(snapshot.tour()).isNull();
+        assertThat(snapshot.itinerary()).isNull();
+        assertThat(snapshot.estimate()).isNull();
+        assertThat(snapshot.adjustedEstimate()).isNull();
+        assertThat(attributedCompletion()).isEqualTo(displayed.completionId());
+        assertThat(entityManager.createQuery("select count(n) from LeadNotification n", Long.class).getSingleResult()).isOne();
+    }
+
+    @Test
+    void shouldCountAttributedInquiriesAndBookingsOnceInTheOriginalCompletionCohort() throws Exception {
+        Instant march = Instant.parse("2027-03-01T00:00:00Z");
+        Instant april = Instant.parse("2027-04-01T00:00:00Z");
+        Instant may = Instant.parse("2027-05-01T00:00:00Z");
+        fixClockAt(march);
+        long tour = heritageTour();
+        var matched = displayResults("cultural-heritage", "2027-05");
+        var zeroMatch = displayResults("local-cuisine", "2027-05");
+        displayResults("cultural-heritage", "2027-05");
+        assertThat(conversions.countCompletions(march, april))
+                .isEqualTo(new InquiryConversionService.CohortCounts(3, 0, 0));
+
+        fixClockAt(april);
+        displayResults("cultural-heritage", "2027-05");
+        for (int submission = 0; submission < 2; submission++) {
+            String key = assistedKey(matched, tour);
+            var preview = mvc.perform(assistedRequest(key, tour, "2027-05").session(matched))
+                    .andExpect(status().isOk()).andReturn().getModelAndView();
+            String reviewToken = (String) preview.getModel().get("itineraryReview");
+            mvc.perform(assistedRequest(key, tour, "2027-05").session(matched).param("itineraryReview", reviewToken))
+                    .andExpect(status().isSeeOther());
+            assertThat(conversions.countCompletions(march, april))
+                    .isEqualTo(new InquiryConversionService.CohortCounts(3, 1, 0));
+        }
+        var matchedInquiries = storedSnapshots();
+        assertThat(matchedInquiries).hasSize(2);
+        assertThat(entityManager.createQuery("select i.questionnaireCompletionId from Inquiry i", UUID.class)
+                .getResultList()).containsExactly(
+                QuestionnaireSession.displayedResult(matched).completionId(),
+                QuestionnaireSession.displayedResult(matched).completionId());
+        String referralKey = assistedKey(zeroMatch, null);
+        mvc.perform(assistedRequest(referralKey, null, "2027-05").session(zeroMatch))
+                .andExpect(status().isSeeOther());
+        long directInquiry = submitInquiry();
+
+        var marchCounts = conversions.countCompletions(march, april);
+        assertThat(marchCounts).isEqualTo(new InquiryConversionService.CohortCounts(3, 2, 0));
+        assertThat(marchCounts.conversionRate()).isEqualTo(2.0 / 3.0);
+        assertThat(conversions.countCompletions(april, may))
+                .isEqualTo(new InquiryConversionService.CohortCounts(1, 0, 0));
+
+        fixClockAt(may);
+        String agent = provision("conversion-agent", "AGENT");
+        advanceTo(directInquiry, agent, BOOKED);
+        assertThat(conversions.countCompletions(march, april)).isEqualTo(marchCounts);
+        for (var inquiry : matchedInquiries) {
+            advanceTo(inquiry.inquiryId(), agent, BOOKED);
+            assertThat(conversions.countCompletions(march, april))
+                    .isEqualTo(new InquiryConversionService.CohortCounts(3, 2, 1));
+        }
+        assertThat(conversions.countCompletions(april, may))
+                .isEqualTo(new InquiryConversionService.CohortCounts(1, 0, 0));
+        fixClockAt(may.plus(Duration.ofDays(90)));
+        assertThat(retention.deleteExpired()).isEqualTo(3);
+        assertThat(conversions.countCompletions(march, april))
+                .isEqualTo(new InquiryConversionService.CohortCounts(3, 2, 1));
+    }
+
+    private UUID attributedCompletion() {
+        return entityManager.createQuery("select i.questionnaireCompletionId from Inquiry i", UUID.class)
+                .getSingleResult();
+    }
+
+    private long heritageTour() {
+        return mayTour("cultural-heritage");
+    }
+
+    private long mayTour(String interest) {
+        return new TransactionTemplate(transactions).execute(tx -> {
+            var tag = entityManager.createQuery("select t from Tag t where t.code = :interest", Tag.class)
+                    .setParameter("interest", interest).getSingleResult();
+            var tour = new TourTemplate(TourPace.RELAXED, Set.of(tag), Set.of());
+            entityManager.persist(tour);
+            entityManager.persist(new TourTranslation(tour, TourLanguage.EN, TranslationStatus.PUBLISHED,
+                    "Heritage route", "Summary", "Travelers", "Picnic", "Day 1: [[forest-trail|Forest trail]]"));
+            entityManager.persist(new SeasonalRate(tour, LocalDate.of(2027, 5, 1), LocalDate.of(2027, 5, 31), 100000));
+            return tour.id();
+        });
+    }
+
+    private MockHttpSession displayResults(String interest, String month) throws Exception {
+        var session = new MockHttpSession();
+        var language = new Cookie("language", "en");
+        mvc.perform(get("/questionnaire").session(session).cookie(language)).andExpect(status().is3xxRedirection());
+        var questions = List.of("interests", "pace", "budget", "group", "region", "dates");
+        for (int i = 0; i < questions.size(); i++) {
+            var step = questions.get(i);
+            var request = post("/questionnaire/steps/{number}", i + 1).session(session).cookie(language).with(csrf())
+                    .param("questionKey", "traveler-" + step);
+            switch (step) {
+                case "interests" -> request.param("choices", interest);
+                case "pace" -> request.param("skip", "true");
+                case "group", "region" -> request.param("choices", "no-preference");
+                case "dates" -> request.param("preferredMonth", month);
+            }
+            mvc.perform(request).andExpect(status().is3xxRedirection());
+        }
+        mvc.perform(get("/questionnaire/results").session(session).cookie(language))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"));
+        return session;
+    }
+
+    private MockHttpServletRequestBuilder selectResultOptions(MockHttpSession session, long tour, String... optionKeys) {
+        return post("/questionnaire/results").session(session).cookie(new Cookie("language", "en")).with(csrf())
+                .param("revision", QuestionnaireSession.displayedResult(session).shortlist().revision().toString())
+                .param("templateId", Long.toString(tour)).param("partySize", "4").param("optionKeys", optionKeys);
+    }
+
+    private String assistedKey(MockHttpSession session, Long tour) throws Exception {
+        return assistedForm(session, tour).submissionKey();
+    }
+
+    private InquiryForm assistedForm(MockHttpSession session, Long tour) throws Exception {
+        var request = get("/callback").session(session).cookie(new Cookie("language", "en")).param("questionnaire", "true");
+        request.param("revision", QuestionnaireSession.displayedResult(session).shortlist().revision().toString());
+        if (tour != null) {
+            request.param("tourTemplateId", tour.toString())
+                    .param("selectionRevision", QuestionnaireSession.displayedResult(session).selection(tour).revision());
+        }
+        var page = mvc.perform(request).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store")).andReturn().getModelAndView();
+        return (InquiryForm) page.getModel().get("inquiryForm");
+    }
+
+    private MockHttpServletRequestBuilder assistedRequest(String key, Long tour, String month) {
+        var request = post("/callback").with(csrf()).cookie(new Cookie("language", "en"))
+                .param("submissionKey", key).param("destination", "Armenia").param("travelerName", "Traveler")
+                .param("partySize", "4").param("preferredMonth", month).param("contactMethod", "EMAIL")
+                .param("email", "a@example.com").param("consent", "true").param("cf-turnstile-response", "challenge");
+        return tour == null ? request : request.param("tourTemplateId", tour.toString());
+    }
+
+    private long storeHistoricalSnapshot(int version, String payload) {
+        long id = submitInquiry();
+        new TransactionTemplate(transactions).executeWithoutResult(tx -> entityManager.createQuery("""
+                update Inquiry set schemaVersion = :version, snapshotJson = :payload where id = :id
+                """).setParameter("version", version).setParameter("payload", payload).setParameter("id", id).executeUpdate());
+        return id;
+    }
+
+    private long storeSnapshot(InquirySnapshot snapshot) {
+        return new TransactionTemplate(transactions).execute(tx -> {
+            var inquiry = new Inquiry(UUID.randomUUID(), "Traveler");
+            entityManager.persist(inquiry);
+            inquiry.completeSubmission(ContactMethod.EMAIL, "traveler@example.com", NOW, 1, snapshot, json);
+            return inquiry.id();
+        });
+    }
+
+    private String renderSnapshot(long id, String agent) throws Exception {
+        return mvc.perform(get("/staff/agent/inquiries/{id}", id).with(user(agent)).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    @Test
     void shouldFreezeTitleAndRateFromTheSameCatalogRevision() throws Exception {
         var rate = publishedPackage();
         long tour = rate.template().id();
@@ -503,7 +1031,7 @@ class InquiryIntegrationTests {
         var tour = publishedPackage().template();
         new TransactionTemplate(transactions).executeWithoutResult(tx -> entityManager.persist(
                 new TourTranslation(tour, TourLanguage.RU, TranslationStatus.DRAFT, "Черновик",
-                        "Summary", "Hikers", "Picnic", "Forest trail")));
+                        "Summary", "Hikers", "Picnic", "Day 1: [[forest-trail|Forest trail]]")));
         mvc.perform(packageRequest(keys.issue(), tour.id(), "ru").param("preferredMonth", "2027-05"))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().string(containsString("Этот тур недоступен")));
@@ -548,7 +1076,7 @@ class InquiryIntegrationTests {
             var tour = new TourTemplate(TourPace.RELAXED, Set.of(), Set.of());
             entityManager.persist(tour);
             entityManager.persist(new TourTranslation(tour, TourLanguage.EN, TranslationStatus.PUBLISHED,
-                    "Spring hike", "Summary", "Hikers", "Picnic", "Forest trail"));
+                    "Spring hike", "Summary", "Hikers", "Picnic", "Day 1: [[forest-trail|Forest trail]]"));
             var rate = new SeasonalRate(tour, LocalDate.of(2027, 5, 1), LocalDate.of(2027, 5, 31), 150000);
             entityManager.persist(rate);
             return rate;

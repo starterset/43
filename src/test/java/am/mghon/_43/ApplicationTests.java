@@ -1,9 +1,6 @@
 package am.mghon._43;
 
-import am.mghon._43.catalog.SeasonalRateRepository;
-import am.mghon._43.catalog.TagRepository;
-import am.mghon._43.catalog.TourTemplateRepository;
-import am.mghon._43.catalog.TourTranslationRepository;
+import am.mghon._43.catalog.*;
 import am.mghon._43.inquiry.InquiryDetailsRepository;
 import am.mghon._43.inquiry.InquiryRepository;
 import am.mghon._43.inquiry.InquiryWorkflowRepository;
@@ -51,6 +48,8 @@ class ApplicationTests {
     private TagRepository tags;
     @MockitoBean
     private TourTemplateRepository tourTemplates;
+    @MockitoBean
+    private TourOptionRepository tourOptions;
     @MockitoBean
     private TourTranslationRepository tourTranslations;
     @MockitoBean

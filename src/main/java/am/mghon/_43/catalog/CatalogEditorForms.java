@@ -11,6 +11,8 @@ import static am.mghon._43.catalog.TagEditorService.TagLabels;
 import static am.mghon._43.catalog.TourEditorService.*;
 
 final class CatalogEditorForms {
+    private static final String STABLE_KEY = "[a-z0-9]+(-[a-z0-9]+)*";
+
     private CatalogEditorForms() {
     }
 
@@ -19,6 +21,27 @@ final class CatalogEditorForms {
     }
 
     interface Edit {
+    }
+
+    interface CreateOption {
+    }
+
+    public record OptionForm(
+            @NotBlank(groups = CreateOption.class, message = "{editor.validation.required}")
+            @Size(max = 100, groups = CreateOption.class, message = "{editor.validation.size}")
+            @Pattern(regexp = STABLE_KEY, groups = CreateOption.class, message = "{editor.validation.optionKey}")
+            String optionKey,
+            @NotNull(message = "{editor.validation.required}") TourOption.Kind kind,
+            @Size(max = 100, message = "{editor.validation.size}")
+            @Pattern(regexp = "(?:" + STABLE_KEY + ")?", message = "{editor.validation.optionKey}") String activityKey,
+            @NotBlank(message = "{editor.validation.required}") String hy,
+            @NotBlank(message = "{editor.validation.required}") String en,
+            @NotBlank(message = "{editor.validation.required}") String ru,
+            @NotNull(message = "{editor.validation.required}") Long deltaAmd,
+            @NotBlank(groups = Edit.class, message = "{editor.error.STALE_EDIT}") String revision) {
+        TourOption.Values values() {
+            return new TourOption.Values(kind, "".equals(activityKey) ? null : activityKey, hy, en, ru, deltaAmd);
+        }
     }
 
     public record TagForm(

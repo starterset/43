@@ -1,6 +1,8 @@
 package am.mghon._43.inquiry;
 
 import am.mghon._43.catalog.CatalogService;
+import am.mghon._43.catalog.TourItinerary;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -17,6 +19,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -26,13 +29,15 @@ class InquiryController {
     private final InquiryService service;
     private final String siteKey;
     private final CatalogService catalog;
+    private final AssistedInquiry assisted;
 
-    InquiryController(SubmissionKeys keys, InquiryService service, CatalogService catalog,
+    InquiryController(SubmissionKeys keys, InquiryService service, CatalogService catalog, AssistedInquiry assisted,
                       @Value("${inquiry.turnstile.site-key}") String siteKey) {
         this.catalog = catalog;
         this.keys = keys;
         this.service = service;
         this.siteKey = siteKey;
+        this.assisted = assisted;
     }
 
     @InitBinder
@@ -45,7 +50,37 @@ class InquiryController {
                 @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
                 @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
                 @RequestParam(required = false) @DateTimeFormat(pattern = "uuuu-MM") YearMonth preferredMonth,
-                Locale locale, Model model, HttpServletResponse response) {
+                @RequestParam(required = false) UUID revision,
+                @RequestParam(required = false) String selectionRevision,
+                @RequestParam(name = "questionnaire", defaultValue = "false") boolean fromQuestionnaire,
+                Locale locale, Model model, HttpServletRequest request, HttpServletResponse response) {
+        if (fromQuestionnaire) {
+            response.setHeader("Cache-Control", "no-store");
+            try {
+                var context = assisted.open(request.getSession(false), tourTemplateId, revision, selectionRevision);
+                var shortlist = context.result().shortlist();
+                var form = InquiryForm.empty(keys.issue(shortlist.revision(), tourTemplateId), tourTemplateId,
+                        shortlist.date(), shortlist.date(), shortlist.month(),
+                        tourTemplateId == null ? null : context.result().selection(tourTemplateId));
+                model.addAttribute("inquiryForm", form);
+                renderAssisted(model, context);
+                if (tourTemplateId != null) {
+                    var preview = assisted.customize(context, form.selectedOptionKeys(), form.partySize());
+                    model.addAttribute("reviewedItinerary", preview.itinerary());
+                    model.addAttribute("adjustedEstimate", preview.estimate());
+                }
+                return renderForm(model, SubmissionKeys.CURRENT_NOTICE_VERSION, form);
+            } catch (InquiryService.Rejected rejection) {
+                if ("inquiry.error.shortlist".equals(rejection.getMessage())) {
+                    return "redirect:/questionnaire";
+                }
+                response.setStatus("inquiry.error.unavailable".equals(rejection.getMessage())
+                        ? HttpStatus.SERVICE_UNAVAILABLE.value() : HttpStatus.BAD_REQUEST.value());
+                model.addAttribute("questionnaireInquiry", true);
+                model.addAttribute("inquiryError", rejection.getMessage());
+                return "inquiry-refresh";
+            }
+        }
         if (tourTemplateId != null) {
             model.addAttribute("selectedTour", catalog.publishedTour(tourTemplateId, locale)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND)));
@@ -62,22 +97,34 @@ class InquiryController {
     @PostMapping("/callback")
     Object submit(@ModelAttribute InquiryForm inquiryForm, BindingResult binding,
                   @RequestParam(name = "cf-turnstile-response", required = false) String turnstileResponse,
-                  Locale locale, Model model, HttpServletResponse response) {
+                  Locale locale, Model model, HttpServletRequest request, HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
         try {
-            int noticeVersion = keys.read((String) binding.getFieldValue("submissionKey")).noticeVersion();
+            var key = keys.read((String) binding.getFieldValue("submissionKey"));
+            int noticeVersion = key.noticeVersion();
+            if (key.assisted()) {
+                model.addAttribute("questionnaireInquiry", true);
+            }
             if (binding.hasErrors()) {
                 response.setStatus(HttpStatus.BAD_REQUEST.value());
-                return redisplayForm(model, noticeVersion, inquiryForm, locale);
+                return redisplayForm(model, key, inquiryForm, locale, request);
             }
             try {
-                var confirmation = service.submit(inquiryForm, turnstileResponse, locale);
+                var confirmation = service.submit(inquiryForm, turnstileResponse, locale,
+                        () -> request.getSession(false));
                 var redirect = new RedirectView("/callback/confirmation/" + confirmation.submissionUuid(), true);
                 redirect.setStatusCode(HttpStatus.SEE_OTHER);
                 redirect.setExposeModelAttributes(false);
                 return redirect;
+            } catch (AssistedInquiry.ReviewRequired review) {
+                renderAssisted(model, review.context);
+                model.addAttribute("reviewedItinerary", review.snapshot.itinerary());
+                model.addAttribute("adjustedEstimate", review.snapshot.adjustedEstimate());
+                model.addAttribute("itineraryReview", review.token);
+                return renderForm(model, noticeVersion, inquiryForm);
             } catch (InquiryService.Rejected rejection) {
                 String view = renderRejection(rejection, model, response);
-                return "inquiry-form".equals(view) ? redisplayForm(model, noticeVersion, inquiryForm, locale) : view;
+                return "inquiry-form".equals(view) ? redisplayForm(model, key, inquiryForm, locale, request) : view;
             }
         } catch (InquiryService.Rejected rejection) {
             return renderRejection(rejection, model, response);
@@ -92,11 +139,25 @@ class InquiryController {
         return "inquiry-confirmation";
     }
 
-    private String redisplayForm(Model model, int noticeVersion, InquiryForm form, Locale locale) {
-        if (form != null && form.tourTemplateId() != null) {
+    private String redisplayForm(Model model, SubmissionKeys.Key key, InquiryForm form, Locale locale,
+                                 HttpServletRequest request) {
+        if (key.assisted()) {
+            renderAssisted(model, assisted.context(request.getSession(false), key, key.templateId()));
+        } else if (form != null && form.tourTemplateId() != null) {
             catalog.publishedTour(form.tourTemplateId(), locale).ifPresent(tour -> model.addAttribute("selectedTour", tour));
         }
-        return renderForm(model, noticeVersion, form);
+        return renderForm(model, key.noticeVersion(), form);
+    }
+
+    private void renderAssisted(Model model, AssistedInquiry.Context context) {
+        model.addAttribute("questionnaireInquiry", true);
+        if (context.tour() != null) {
+            model.addAttribute("selectedTour", context.tour());
+            model.addAttribute("baseItinerary", TourItinerary.render(context.tour().itinerary(), Map.of()));
+            model.addAttribute("baseEstimate", context.baseEstimate());
+            model.addAttribute("swapGroups", context.swapGroups());
+            model.addAttribute("extras", context.extras());
+        }
     }
 
     private String renderForm(Model model, int noticeVersion, InquiryForm form) {
@@ -107,7 +168,8 @@ class InquiryController {
                     .queryParamIfPresent("endDate", Optional.ofNullable(form.endDate()))
                     .queryParamIfPresent("preferredMonth", Optional.ofNullable(form.preferredMonth()));
         }
-        model.addAttribute("languagePath", path.toUriString());
+        model.addAttribute("languagePath", model.containsAttribute("questionnaireInquiry")
+                ? "/questionnaire/results" : path.toUriString());
         model.addAttribute("siteKey", siteKey);
         model.addAttribute("turnstileAction", Turnstile.ACTION);
         model.addAttribute("contactMethods", ContactMethod.values());
@@ -123,7 +185,7 @@ class InquiryController {
                 response.setStatus(HttpStatus.CONFLICT.value());
                 yield "inquiry-refresh";
             }
-            case "inquiry.error.refresh" -> {
+            case "inquiry.error.refresh", "inquiry.error.shortlist" -> {
                 response.setStatus(HttpStatus.BAD_REQUEST.value());
                 yield "inquiry-refresh";
             }

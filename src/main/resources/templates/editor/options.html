@@ -1,0 +1,84 @@
+<!doctype html>
+<html th:replace="~{editor/layout :: page(#{editor.options}, ~{::section})}" xmlns:th="http://www.thymeleaf.org">
+<section class="space-y-4">
+    <a class="underline" th:href="@{/staff/editor/tours/{id}(id=${templateId})}"
+       th:text="#{editor.tour.identifier(${templateId})}"></a>
+    <th:block th:replace="~{editor/layout :: domainError}"></th:block>
+    <div th:if="${removal != null}" th:object="${removal}">
+        <ul th:replace="~{editor/layout :: errors('*')}"></ul>
+    </div>
+    <p th:if="${#lists.isEmpty(options)}" th:text="#{editor.options.empty}"></p>
+    <ul class="space-y-2" th:unless="${unmappedSwaps.isEmpty()}">
+        <li th:each="swap : ${unmappedSwaps}">
+            <span th:text="#{editor.option.unmapped(${swap.optionKey},${swap.activityKey})}"></span>
+            <a class="underline"
+               th:href="@{/staff/editor/tours/{id}/translations/{lang}(id=${templateId},lang=${swap.language})}"
+               th:text="#{editor.translation.language(#{${'language.' + #strings.toLowerCase(swap.language.name())}})}"></a>
+        </li>
+    </ul>
+    <ul class="space-y-2">
+        <li class="flex flex-wrap gap-4" th:each="row : ${options}">
+            <span th:text="${row.option.label(language)}"></span>
+            <span th:text="${row.option.optionKey}"></span>
+            <span th:text="#{${'editor.option.kind.' + row.option.values().kind}}"></span>
+            <span th:text="#{editor.option.delta(${row.option.values().deltaAmd})}"></span>
+            <a class="underline"
+               th:href="@{/staff/editor/tours/{id}/options/{optionId}(id=${templateId},optionId=${row.option.id})}"
+               th:text="#{editor.edit}"></a>
+            <form method="post"
+                  th:action="@{/staff/editor/tours/{id}/options/{optionId}/remove(id=${templateId},optionId=${row.option.id})}">
+                <input name="revision" th:value="${row.revision}" type="hidden">
+                <button class="underline" th:text="#{editor.remove}"></button>
+            </form>
+        </li>
+    </ul>
+    <form class="space-y-4" method="post" th:action="@{${path}}" th:object="${form}">
+        <input th:field="*{revision}" th:if="${optionId != null}" type="hidden">
+        <fieldset class="space-y-4">
+            <legend class="font-semibold"
+                    th:text="${optionId == null} ? #{editor.option.new} : #{editor.option.edit}"></legend>
+            <ul th:replace="~{editor/layout :: errors('*')}"></ul>
+            <div th:if="${optionId == null}">
+                <label for="optionKey" th:text="#{editor.field.optionKey}"></label>
+                <input class="rounded border px-3 py-2" maxlength="100" required th:field="*{optionKey}" type="text">
+            </div>
+            <p th:if="${optionKey != null}">
+                <span th:text="#{editor.field.optionKey}"></span>
+                <strong th:text="${optionKey}"></strong>
+            </p>
+            <div>
+                <label for="kind" th:text="#{editor.field.kind}"></label>
+                <select class="rounded border px-3 py-2" required th:field="*{kind}">
+                    <option th:text="#{editor.choose}" value=""></option>
+                    <option th:each="kind : ${kinds}" th:text="#{${'editor.option.kind.' + kind}}"
+                            th:value="${kind}"></option>
+                </select>
+            </div>
+            <div>
+                <label for="activityKey" th:text="#{editor.field.activityKey}"></label>
+                <input class="rounded border px-3 py-2" maxlength="100" th:field="*{activityKey}" type="text">
+            </div>
+            <div>
+                <label for="hy" th:text="#{editor.field.hy}"></label>
+                <input class="rounded border px-3 py-2" required th:field="*{hy}" type="text">
+            </div>
+            <div>
+                <label for="en" th:text="#{editor.field.en}"></label>
+                <input class="rounded border px-3 py-2" required th:field="*{en}" type="text">
+            </div>
+            <div>
+                <label for="ru" th:text="#{editor.field.ru}"></label>
+                <input class="rounded border px-3 py-2" required th:field="*{ru}" type="text">
+            </div>
+            <div>
+                <label for="deltaAmd" th:text="#{editor.field.deltaAmd}"></label>
+                <input class="rounded border px-3 py-2" required step="1" th:field="*{deltaAmd}" type="number">
+            </div>
+        </fieldset>
+        <button class="rounded bg-stone-900 px-4 py-2 text-white"
+                th:text="${optionId == null} ? #{editor.add} : #{editor.save}"></button>
+        <a class="underline" th:href="@{/staff/editor/tours/{id}/options(id=${templateId})}"
+           th:if="${optionId != null}" th:text="#{editor.cancel}"></a>
+    </form>
+</section>
+</html>

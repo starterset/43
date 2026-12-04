@@ -12,7 +12,8 @@
             <dt class="font-semibold" th:text="#{inquiry.destination}"></dt>
             <dd th:text="${snapshot.destination}"></dd>
         </div>
-        <th:block th:if="${snapshot.tour}" th:with="tour=${snapshot.tour}, estimate=${snapshot.estimate}">
+        <th:block th:if="${inquiry.schemaVersion >= 2 and snapshot.tour != null}"
+                  th:with="tour=${snapshot.tour}, estimate=${snapshot.estimate}">
             <div>
                 <dt class="font-semibold" th:text="#{inquiry.tour}"></dt>
                 <dd th:text="|${tour.title} (#${tour.templateId}, ${tour.language})|"></dd>
@@ -60,6 +61,79 @@
             <dd th:text="${inquiry.noticeVersion}"></dd>
         </div>
     </dl>
+    <th:block th:if="${inquiry.schemaVersion == 3}"
+              th:with="snapshot=${inquiry.snapshot}, profile=${inquiry.snapshot.profile}">
+        <section class="space-y-4">
+            <h2 class="text-2xl font-semibold" th:text="#{inquiry.detail.profile}"></h2>
+            <dl class="space-y-2">
+                <div th:each="answer : ${profile.answers}">
+                    <dt class="font-semibold" th:text="${answer.prompt}"></dt>
+                    <dd th:each="selection : ${answer.selections}" th:text="${selection.label}"></dd>
+                </div>
+                <div th:if="${profile.preferredMonth != null}">
+                    <dt class="font-semibold" th:text="#{inquiry.preferredMonth}"></dt>
+                    <dd th:text="${profile.preferredMonth}"></dd>
+                </div>
+                <div th:if="${profile.startDate != null}">
+                    <dt class="font-semibold" th:text="#{inquiry.startDate}"></dt>
+                    <dd th:text="${profile.startDate}"></dd>
+                </div>
+                <div th:if="${profile.endDate != null}">
+                    <dt class="font-semibold" th:text="#{inquiry.endDate}"></dt>
+                    <dd th:text="${profile.endDate}"></dd>
+                </div>
+            </dl>
+            <div th:unless="${profile.weights.isEmpty()}">
+                <h3 class="font-semibold" th:text="#{inquiry.detail.weights}"></h3>
+                <ul class="list-disc pl-6">
+                    <li th:each="weight : ${profile.weights}"
+                        th:text="|#{${'editor.category.' + weight.category.name()}} / ${weight.key} — ${weight.weight}|"></li>
+                </ul>
+            </div>
+        </section>
+        <section class="space-y-4">
+            <h2 class="text-2xl font-semibold" th:text="#{inquiry.detail.rankedResults}"></h2>
+            <p th:if="${snapshot.rankedResults.isEmpty()}" th:text="#{questionnaire.results.empty}"></p>
+            <ol class="list-decimal space-y-4 pl-6" th:unless="${snapshot.rankedResults.isEmpty()}">
+                <li th:each="result : ${snapshot.rankedResults}">
+                    <h3 class="font-semibold"
+                        th:text="|${result.title} (#${result.templateId}, ${result.language})|"></h3>
+                    <ul class="list-disc pl-6" th:aria-label="#{questionnaire.results.reasons}">
+                        <li th:each="reason : ${result.reasons}" th:text="${reason.text}"></li>
+                    </ul>
+                    <p th:if="${result.estimate?.kind?.name() == 'PRICE'}"
+                       th:text="#{questionnaire.results.price(${result.estimate.amd})}"></p>
+                    <p th:if="${result.estimate?.kind?.name() == 'REQUEST_QUOTE'}"
+                       th:text="#{catalog.price.quote}"></p>
+                </li>
+            </ol>
+        </section>
+        <section class="space-y-4" th:if="${snapshot.tour != null}">
+            <h2 class="text-2xl font-semibold" th:text="#{catalog.itinerary}"></h2>
+            <p class="whitespace-pre-wrap" th:text="${snapshot.itinerary}"></p>
+            <div th:unless="${snapshot.choices.isEmpty()}">
+                <h3 class="font-semibold" th:text="#{inquiry.detail.choices}"></h3>
+                <ul class="list-disc pl-6">
+                    <li th:each="choice : ${snapshot.choices}">
+                        <span th:text="${choice.label}"></span>
+                        <span th:text="#{inquiry.detail.delta(${choice.deltaAmd})}"></span>
+                        <span th:text="#{${'editor.option.kind.' + choice.kind.name()}}"></span>
+                        <span th:if="${choice.activityKey != null}" th:text="|(${choice.activityKey})|"></span>
+                    </li>
+                </ul>
+            </div>
+            <div th:with="adjusted=${snapshot.adjustedEstimate}">
+                <h3 class="font-semibold" th:text="#{inquiry.detail.adjustedEstimate}"></h3>
+                <dl th:if="${adjusted.kind.name() == 'PRICE'}">
+                    <dt class="font-semibold" th:text="#{inquiry.detail.partyTotal}"></dt>
+                    <dd th:text="#{catalog.price.amount(${adjusted.partyTotalAmd})}"></dd>
+                    <dt class="font-semibold" th:text="#{inquiry.detail.perPerson}"></dt>
+                    <dd th:text="#{catalog.price.amount(${adjusted.perPersonAmd})}"></dd>
+                </dl>
+                <p th:if="${adjusted.kind.name() == 'REQUEST_QUOTE'}" th:text="#{catalog.price.quote}"></p>
+            </div>
+        </section>
+    </th:block>
     <div class="flex flex-wrap gap-4" hx-select="#inquiry-detail" hx-swap="outerHTML" hx-target="#inquiry-detail">
         <form method="post" th:action="@{/staff/agent/inquiries/{id}/claim(id=${inquiry.id})}"
               th:attr="hx-post=@{/staff/agent/inquiries/{id}/claim(id=${inquiry.id})}"

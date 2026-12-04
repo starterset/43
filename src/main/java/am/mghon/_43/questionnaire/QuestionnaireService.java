@@ -1,9 +1,6 @@
 package am.mghon._43.questionnaire;
 
-import am.mghon._43.catalog.Tag;
-import am.mghon._43.catalog.TagCategory;
-import am.mghon._43.catalog.TagRepository;
-import am.mghon._43.catalog.TourLanguage;
+import am.mghon._43.catalog.*;
 import am.mghon._43.questionnaire.QuestionnaireEditorForms.Mapping;
 import am.mghon._43.questionnaire.QuestionnaireEditorForms.Option;
 import am.mghon._43.questionnaire.QuestionnaireEditorForms.Question;
@@ -38,10 +35,11 @@ class QuestionnaireService {
     private final Clock clock;
     private final TagRepository tags;
     private final QuestionnaireScoringWeightRepository weights;
+    private final TourOptionRepository tourOptions;
 
     QuestionnaireService(QuestionnaireQuestionRepository questions, QuestionnaireJourneyRepository journeys,
                          RecommendationService recommendations, Validator validator, Clock clock,
-                         TagRepository tags, QuestionnaireScoringWeightRepository weights) {
+                         TagRepository tags, QuestionnaireScoringWeightRepository weights, TourOptionRepository tourOptions) {
         this.questions = questions;
         this.journeys = journeys;
         this.recommendations = recommendations;
@@ -49,6 +47,7 @@ class QuestionnaireService {
         this.clock = clock;
         this.tags = tags;
         this.weights = weights;
+        this.tourOptions = tourOptions;
     }
 
     private static Question questionForm(QuestionnaireQuestion question) {
@@ -146,7 +145,9 @@ class QuestionnaireService {
             state.opaqueId = id;
         }
         if (!Objects.equals(state.answers.put(form.questionKey(), form), form)) {
+            state.selections.clear();
             state.shortlist = null;
+            state.displayed = null;
         }
     }
 
@@ -160,6 +161,7 @@ class QuestionnaireService {
         }
 
         var mappings = new ArrayList<AnswerMapping>();
+        var answers = new ArrayList<QuestionnaireSession.Answer>();
         String region = null;
         LocalDate date = null;
         YearMonth month = null;
@@ -172,11 +174,13 @@ class QuestionnaireService {
                 date = answer.date();
                 month = answer.month();
             }
+            var selections = new ArrayList<QuestionnaireSession.Selection>();
             boolean regionQuestion = question.isRegionChoice();
             for (var option : question.options()) {
                 if (!answer.choices().contains(option.key())) {
                     continue;
                 }
+                selections.add(new QuestionnaireSession.Selection(option.key(), option.label(language)));
                 for (var mapping : option.mappings()) {
                     var key = mapping.tagKey();
                     if (key.category() != TagCategory.REGION) {
@@ -186,10 +190,22 @@ class QuestionnaireService {
                     }
                 }
             }
+            answers.add(new QuestionnaireSession.Answer(question.key(), question.prompt(language), List.copyOf(selections)));
         }
         var profile = new TravelerProfile(mappings, Optional.ofNullable(region));
-        var tours = recommendations.recommend(profile, locale, date, month);
-        state.shortlist = new QuestionnaireSession.Shortlist(language, profile, date, month, tours);
+        var match = recommendations.match(profile, locale, date, month);
+        var options = match.tours().stream().collect(Collectors.toUnmodifiableMap(
+                RecommendationService.Recommendation::templateId, tour -> {
+                    var activities = TourItinerary.activities(tour.itinerary());
+                    return tourOptions.findAllByTemplateIdOrderById(tour.templateId()).stream().map(option -> {
+                        var values = option.values();
+                        return new QuestionnaireSession.ItineraryOption(option.optionKey(), values.kind(),
+                                values.activityKey(), activities.get(values.activityKey()), option.label(language),
+                                values.deltaAmd());
+                    }).filter(option -> option.activityKey() == null || option.activityLabel() != null).toList();
+                }));
+        state.shortlist = new QuestionnaireSession.Shortlist(UUID.randomUUID(), language, profile, date, month,
+                List.copyOf(answers), match.weights(), match.tours(), options);
         return state.shortlist;
     }
 
