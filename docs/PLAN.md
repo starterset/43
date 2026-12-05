@@ -127,11 +127,12 @@ Add localized service records, editor controls, public showcase and detail pages
 
 **Done when.** An editor publishes a service in one language and a visitor reaches the inquiry from it.
 
-## 8. Blog · depends on 4 and 6
+## 8. Blog · depends on 4, 6, and 7
 
 **Open before this slice**
 
-- [ ] Add direct-URL test cases for HTTP 404 on draft and withdrawn article translations while a published sibling translation remains accessible.
+- [x] Define the direct-URL acceptance cases for HTTP 404 on draft and withdrawn article translations
+  while a published sibling remains accessible. See [Slice 8 notes](slice-8-notes.md#acceptance).
 
 Add localized articles, editorial forms, publication state, public index, and article pages.
 

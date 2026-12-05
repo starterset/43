@@ -1,0 +1,15 @@
+<!doctype html>
+<html th:replace="~{editor/layout :: page(#{editor.blog}, ~{::section})}"
+      xmlns:th="http://www.thymeleaf.org">
+<section class="space-y-4">
+    <th:block th:replace="~{editor/layout :: domainError}"></th:block>
+    <a class="underline" th:href="@{/staff/editor/blog/new}" th:text="#{editor.blog.new}"></a>
+    <p th:if="${articles != null and #lists.isEmpty(articles)}" th:text="#{editor.blog.empty}"></p>
+    <ul class="space-y-2">
+        <li th:each="article : ${articles}">
+            <a class="underline" th:href="@{/staff/editor/blog/{id}(id=${article.id()})}"
+               th:text="#{editor.blog.row(${article.id()},${article.articleDate()})}"></a>
+        </li>
+    </ul>
+</section>
+</html>

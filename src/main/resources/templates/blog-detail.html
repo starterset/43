@@ -1,0 +1,15 @@
+<!doctype html>
+<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head(${article.title})}"></head>
+<body class="bg-stone-50 text-stone-900">
+<main class="mx-auto max-w-3xl space-y-8 px-6 py-12" th:with="languagePath=${'/blog/' + article.id}">
+    <nav th:replace="~{layout :: languages(${languagePath})}"></nav>
+    <a class="underline" th:href="@{/blog(lang=${#locale.language})}" th:text="#{blog.title}"></a>
+    <article class="space-y-4">
+        <h1 class="text-4xl font-semibold" th:text="${article.title}"></h1>
+        <time th:datetime="${article.date}" th:text="${article.date}"></time>
+        <p class="whitespace-pre-line" th:each="paragraph : ${paragraphs}" th:text="${paragraph}"></p>
+    </article>
+</main>
+</body>
+</html>

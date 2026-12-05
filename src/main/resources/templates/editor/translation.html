@@ -25,13 +25,15 @@
                 th:text="${translationStatus == null or translationStatus.name() == 'DRAFT'} ? #{editor.draft} : #{editor.save}"></button>
     </form>
     <form method="post"
-          th:action="@{${path + '/publish'}}" th:if="${translationStatus != null and translationStatus.name() != 'PUBLISHED'}">
+          th:action="@{${path + '/publish'}}"
+          th:if="${reloadRequired != true and translationStatus != null and translationStatus.name() != 'PUBLISHED'}">
         <input name="revision" th:value="${currentRevision}" type="hidden">
         <p th:text="#{editor.publish.help}"></p>
         <button class="rounded border px-3 py-2" th:text="#{editor.publish}"></button>
     </form>
     <form method="post"
-          th:action="@{${path + '/withdraw'}}" th:if="${translationStatus != null and translationStatus.name() == 'PUBLISHED'}">
+          th:action="@{${path + '/withdraw'}}"
+          th:if="${reloadRequired != true and translationStatus != null and translationStatus.name() == 'PUBLISHED'}">
         <input name="revision" th:value="${currentRevision}" type="hidden">
         <button class="rounded border px-3 py-2" th:text="#{editor.withdraw}"></button>
     </form>

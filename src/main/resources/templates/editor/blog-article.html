@@ -1,0 +1,22 @@
+<!doctype html>
+<html th:replace="~{editor/layout :: page(${article == null} ? #{editor.blog.new} : #{editor.blog.identifier(${article.id()})}, ~{::section})}"
+      xmlns:th="http://www.thymeleaf.org">
+<section class="space-y-4">
+    <a class="underline" th:href="@{/staff/editor/blog}" th:text="#{editor.blog}"></a>
+    <th:block th:replace="~{editor/layout :: domainError}"></th:block>
+    <form class="space-y-4" method="post" th:action="@{${action}}" th:object="${form}">
+        <ul th:replace="~{editor/layout :: errors('*')}"></ul>
+        <input th:field="*{revision}" th:if="${article != null}" type="hidden">
+        <div>
+            <label for="articleDate" th:text="#{editor.field.articleDate}"></label>
+            <input class="w-full rounded border px-3 py-2" required th:field="*{articleDate}" type="date">
+        </div>
+        <button class="rounded bg-stone-900 px-4 py-2 text-white" th:text="#{editor.save}"></button>
+    </form>
+    <nav class="flex flex-wrap gap-4" th:aria-label="#{editor.blog.translations}" th:if="${article != null}">
+        <a class="underline" th:each="language : ${languages}"
+           th:href="@{/staff/editor/blog/{id}/translations/{language}(id=${article.id()},language=${language.name()})}"
+           th:text="#{editor.translation.language(#{${'language.' + #strings.toLowerCase(language.name())}})}"></a>
+    </nav>
+</section>
+</html>

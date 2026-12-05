@@ -1,5 +1,7 @@
 package am.mghon._43;
 
+import am.mghon._43.blog.BlogEditorService;
+import am.mghon._43.blog.BlogService;
 import am.mghon._43.catalog.*;
 import am.mghon._43.inquiry.InquiryDetailsRepository;
 import am.mghon._43.inquiry.InquiryRepository;
@@ -34,6 +36,10 @@ class ApplicationTests {
     @Autowired
     private MockMvc mvc;
 
+    @MockitoBean
+    private BlogService blog;
+    @MockitoBean
+    private BlogEditorService blogEditor;
     @MockitoBean
     private ServiceShowcaseService showcase;
     @MockitoBean
