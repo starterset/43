@@ -8,6 +8,8 @@ import am.mghon._43.inquiry.LeadNotificationRepository;
 import am.mghon._43.questionnaire.QuestionnaireJourneyRepository;
 import am.mghon._43.questionnaire.QuestionnaireQuestionRepository;
 import am.mghon._43.questionnaire.QuestionnaireScoringWeightRepository;
+import am.mghon._43.showcase.ServiceEditorService;
+import am.mghon._43.showcase.ServiceShowcaseService;
 import am.mghon._43.staff.StaffAccountRepository;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.Cookie;
@@ -31,6 +33,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ApplicationTests {
     @Autowired
     private MockMvc mvc;
+
+    @MockitoBean
+    private ServiceShowcaseService showcase;
+    @MockitoBean
+    private ServiceEditorService serviceEditor;
 
     @MockitoBean
     private InquiryRepository reservations;

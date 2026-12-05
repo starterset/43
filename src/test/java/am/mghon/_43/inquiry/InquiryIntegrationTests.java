@@ -4,6 +4,7 @@ import am.mghon._43.catalog.*;
 import am.mghon._43.questionnaire.QuestionnaireScoringWeight;
 import am.mghon._43.questionnaire.QuestionnaireSession;
 import am.mghon._43.questionnaire.QuestionnaireTagKey;
+import am.mghon._43.showcase.ServiceShowcaseService;
 import am.mghon._43.staff.StaffAccountService;
 import am.mghon._43.staff.StaffOperatorCommand;
 import jakarta.persistence.*;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -23,6 +25,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -32,6 +35,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.util.HtmlUtils;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -47,6 +51,7 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.net.URI;
 import java.sql.DatabaseMetaData;
 import java.time.*;
 import java.time.temporal.ChronoUnit;
@@ -127,6 +132,8 @@ class InquiryIntegrationTests {
     CatalogPricing pricing;
     @MockitoSpyBean
     CatalogService catalog;
+    @MockitoSpyBean
+    ServiceShowcaseService showcase;
     @MockitoBean
     Clock clock;
     @MockitoBean
@@ -474,14 +481,384 @@ class InquiryIntegrationTests {
                 .doesNotContain("Questionnaire profile", "Ranked tour matches", "Adjusted estimate");
     }
 
+    private static String formValue(String html, String name) {
+        var field = Pattern.compile("name=\"" + Pattern.quote(name) + "\" value=\"([^\"]+)\"").matcher(html);
+        assertThat(field.find()).as("rendered field %s", name).isTrue();
+        return HtmlUtils.htmlUnescape(field.group(1));
+    }
+
+    private static URI renderedLink(String html, String path) {
+        var href = Pattern.compile("href=\"(" + Pattern.quote(path) + "(?:\\?[^\"]*)?)\"").matcher(html);
+        assertThat(href.find()).as("rendered link to %s", path).isTrue();
+        return URI.create(HtmlUtils.htmlUnescape(href.group(1)));
+    }
+
+    @Test
+    void shouldDecodeAndRenderBothPreSliceSevenVersionThreeSnapshotShapes() throws Exception {
+        String agent = provision("historical-assisted-snapshot-agent", "AGENT");
+        // Keep these payloads independent of the current snapshot writer.
+        long selectedTour = storeHistoricalSnapshot(3, """
+                {
+                  "destination":"Armenia","partySize":2,"preferredMonth":"2027-05",
+                  "tour":{"templateId":999,"language":"EN","title":"Archived heritage tour"},
+                  "estimate":{"kind":"PRICE","amd":120000,"rateId":88,"basis":"MONTH"},
+                  "profile":{
+                    "answers":[{"questionKey":"interests","prompt":"What would you like to see?",
+                                "selections":[{"key":"heritage","label":"Cultural heritage"}]}],
+                    "preferredMonth":"2027-05","weights":[{"category":"INTEREST","key":"heritage","weight":3}]
+                  },
+                  "rankedResults":[{"templateId":999,"language":"EN","title":"Archived heritage tour",
+                                    "reasons":[{"category":"INTEREST","key":"heritage","text":"Historic sites"}],
+                                    "estimate":{"kind":"PRICE","amd":120000,"rateId":88,"basis":"MONTH"}}],
+                  "itinerary":"Day 1: Museum visit",
+                  "choices":[
+                    {"key":"museum","kind":"SUBSTITUTION","activityKey":"first-stop","label":"Museum visit","deltaAmd":-5000},
+                    {"key":"picnic","kind":"EXTRA","label":"Picnic lunch","deltaAmd":3000}
+                  ],
+                  "adjustedEstimate":{"kind":"PRICE","partyTotalAmd":118000,"perPersonAmd":59000}
+                }
+                """);
+        long referral = storeHistoricalSnapshot(3, """
+                {
+                  "destination":"Armenia","partySize":2,"startDate":"2027-06-01","endDate":"2027-06-07",
+                  "profile":{
+                    "answers":[{"questionKey":"pace","prompt":"What pace do you prefer?",
+                                "selections":[{"key":"relaxed","label":"Relaxed"}]}],
+                    "startDate":"2027-06-01","endDate":"2027-06-07","weights":[]
+                  },
+                  "rankedResults":[]
+                }
+                """);
+
+        var selectedSnapshot = service.detail(selectedTour).orElseThrow().snapshot();
+        assertThat(selectedSnapshot.service()).isNull();
+        assertThat(selectedSnapshot.selectedOptionKeys()).containsExactlyInAnyOrder("museum", "picnic");
+        assertThat(renderSnapshot(selectedTour, agent))
+                .contains("Archived heritage tour", "Cultural heritage", "Historic sites",
+                        "Day 1: Museum visit", "Picnic lunch", "120,000 AMD", "118,000 AMD");
+
+        var referralSnapshot = service.detail(referral).orElseThrow().snapshot();
+        assertThat(referralSnapshot.service()).isNull();
+        assertThat(referralSnapshot.selectedOptionKeys()).isEmpty();
+        assertThat(renderSnapshot(referral, agent))
+                .contains("Relaxed", "2027-06-07", "matches your preferences")
+                .doesNotContain("Estimated package price", "Adjusted estimate");
+    }
+
     @Test
     void shouldRejectAnUnsupportedStoredSnapshotVersion() {
-        long id = storeHistoricalSnapshot(4, """
+        long id = storeHistoricalSnapshot(5, """
                 {"destination":"Armenia","partySize":2,"preferredMonth":"2027-05"}
                 """);
 
         assertThatThrownBy(() -> service.detail(id))
-                .isInstanceOf(IllegalStateException.class).hasMessage("Unsupported Inquiry Snapshot version 4");
+                .isInstanceOf(IllegalStateException.class).hasMessage("Unsupported Inquiry Snapshot version 5");
+    }
+
+    @Test
+    void shouldRejectMissingSnapshotVersionAndMissingServiceInVersionFour() {
+        assertThatThrownBy(() -> InquirySnapshot.decode(null, "{}", json))
+                .isInstanceOf(IllegalStateException.class).hasMessage("Unsupported Inquiry Snapshot version null");
+        long id = storeHistoricalSnapshot(4, """
+                {"destination":"Armenia","partySize":2,"preferredMonth":"2027-05"}
+                """);
+        assertThatThrownBy(() -> service.detail(id))
+                .isInstanceOf(IllegalStateException.class).hasMessage("Inquiry Snapshot version 4 requires a service");
+    }
+
+    @Test
+    void shouldFollowAnEditorPublishedServiceFromItsListCardToTheFrozenAgentDetail() throws Exception {
+        String editor = provision("published-service-editor", "editor");
+        String root = "/staff/editor/services";
+        String shared = mvc.perform(post(root).with(user(editor)).with(csrf())
+                        .param("serviceKey", "published-journey").param("order", "0"))
+                .andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl();
+        String id = shared.substring(root.length() + 1);
+        String translation = shared + "/translations/EN";
+        String title = "Travel document assistance";
+        saveServiceCopy(translation, editor, title);
+        mvc.perform(post(translation + "/publish").with(user(editor)).with(csrf())
+                        .param("revision", serviceCopyRevision(translation, editor)))
+                .andExpect(redirectedUrl(translation));
+
+        String publicPath = "/services/" + id;
+        for (String language : List.of("hy", "ru")) {
+            mvc.perform(get("/services").param("lang", language)).andExpect(status().isOk())
+                    .andExpect(content().string(not(containsString("href=\"" + publicPath + "\""))))
+                    .andExpect(content().string(not(containsString("href=\"" + publicPath + "?"))));
+            mvc.perform(get(publicPath).param("lang", language)).andExpect(status().isNotFound());
+        }
+
+        String home = mvc.perform(get("/").param("lang", "en")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String list = mvc.perform(get(renderedLink(home, "/services")).cookie(new Cookie("language", "en")))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        URI detailLink = renderedLink(list, publicPath);
+        String detail = mvc.perform(get(detailLink).cookie(new Cookie("language", "ru")))
+                .andExpect(status().isOk()).andExpect(content().string(containsString(title)))
+                .andReturn().getResponse().getContentAsString();
+        String form = mvc.perform(get(renderedLink(detail, "/callback")).cookie(new Cookie("language", "ru")))
+                .andExpect(status().isOk()).andExpect(content().string(containsString(title)))
+                .andReturn().getResponse().getContentAsString();
+        String confirmation = mvc.perform(serviceRequest(formValue(form, "submissionKey"),
+                        Long.valueOf(formValue(form, "serviceId")), formValue(form, "lang")))
+                .andExpect(status().isSeeOther()).andReturn().getResponse().getRedirectedUrl();
+        mvc.perform(get(confirmation)).andExpect(status().isOk());
+
+        saveServiceCopy(translation, editor, "Renamed document assistance");
+        mvc.perform(get(detailLink)).andExpect(content().string(containsString("Renamed document assistance")));
+        var stored = storedSnapshots().getFirst();
+        assertThat(stored.version()).isEqualTo(4);
+        assertThat(renderSnapshot(stored.inquiryId(), provision("published-service-agent", "agent")))
+                .contains(title + " (#" + id + ", EN)")
+                .doesNotContain("Renamed document assistance");
+    }
+
+    @Test
+    void shouldRefreshAnExpiredKeyInTheSelectedServiceAndFormLanguage() throws Exception {
+        long selected = publishService("expired-key", TourLanguage.EN, "Service to refresh");
+        String form = mvc.perform(get("/callback").param("serviceId", Long.toString(selected)).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String expiredKey = formValue(form, "submissionKey");
+        fixClockAt(NOW.plus(Duration.ofHours(24)));
+
+        String rejection = mvc.perform(serviceRequest(expiredKey, selected, formValue(form, "lang")))
+                .andExpect(status().isBadRequest()).andExpect(view().name("inquiry-refresh"))
+                .andReturn().getResponse().getContentAsString();
+        verifyNoInteractions(turnstile);
+        URI refreshLink = renderedLink(rejection, "/callback");
+        String refreshed = mvc.perform(get(refreshLink).cookie(new Cookie("language", "ru")))
+                .andExpect(status().isOk()).andExpect(content().string(containsString("Service to refresh")))
+                .andReturn().getResponse().getContentAsString();
+        String freshKey = formValue(refreshed, "submissionKey");
+        assertThat(freshKey).isNotEqualTo(expiredKey);
+        mvc.perform(serviceRequest(freshKey, Long.valueOf(formValue(refreshed, "serviceId")),
+                formValue(refreshed, "lang"))).andExpect(status().isSeeOther());
+        assertThat(service.detail(storedSnapshots().getFirst().inquiryId()).orElseThrow().snapshot().service())
+                .isEqualTo(new ServiceSelection(selected, TourLanguage.EN, "Service to refresh"));
+
+        withdrawService(selected);
+        mvc.perform(get(refreshLink)).andExpect(status().isNotFound());
+    }
+
+    private void saveServiceCopy(String path, String editor, String title) throws Exception {
+        mvc.perform(post(path).with(user(editor)).with(csrf())
+                        .param("revision", serviceCopyRevision(path, editor)).param("title", title)
+                        .param("summary", "Service summary").param("description", "Service description")
+                        .param("callToAction", "Request this service"))
+                .andExpect(redirectedUrl(path));
+    }
+
+    private String serviceCopyRevision(String path, String editor) throws Exception {
+        String html = mvc.perform(get(path).with(user(editor))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return formValue(html, "revision");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"visa,HY,Visa assistance", "guided,EN,Guided tours", "roadmap,RU,Personalized roadmaps"})
+    void shouldFreezeServiceAndReplayAfterRenameAndWithdrawal(String kind, TourLanguage language, String title)
+            throws Exception {
+        long selected = publishService(kind, language, title);
+        long other = publishService("other", language, "Other service");
+        String key = keys.issue();
+        String lang = language == TourLanguage.HY ? null : language.name().toLowerCase(Locale.ROOT);
+        String confirmation = mvc.perform(serviceRequest(key, selected, lang))
+                .andExpect(status().isSeeOther()).andReturn().getResponse().getRedirectedUrl();
+        var stored = entityManager.createQuery("select s from SnapshotRow s", SnapshotRow.class).getSingleResult();
+        assertThat(stored.version).isEqualTo(4);
+        assertThat(json.readTree(stored.payload)).isEqualTo(json.readTree("""
+                {"destination":"Armenia","partySize":4,"preferredMonth":"2027-05",
+                 "service":{"serviceId":%d,"language":"%s","title":"%s"}}
+                """.formatted(selected, language, title)));
+        assertThat(service.detail(stored.inquiryId).orElseThrow().serviceId()).isEqualTo(selected);
+        assertThat(jdbc.sql("SELECT questionnaire_completion_id IS NULL FROM inquiry").query(Boolean.class).single())
+                .isTrue();
+
+        jdbc.sql("UPDATE service_translation SET title = 'Renamed service' WHERE service_template_id = :id")
+                .param("id", selected).update();
+        clearInvocations(showcase, catalog, pricing, turnstile);
+        mvc.perform(serviceRequest(key, selected, lang)).andExpect(redirectedUrl(confirmation));
+        withdrawService(selected);
+        String otherLanguage = language == TourLanguage.RU ? "en" : "ru";
+        mvc.perform(serviceRequest(key, selected, otherLanguage))
+                .andExpect(status().isSeeOther()).andExpect(redirectedUrl(confirmation));
+        mvc.perform(serviceRequest(key, null, lang)).andExpect(status().isConflict());
+        mvc.perform(serviceRequest(key, other, lang)).andExpect(status().isConflict());
+        mvc.perform(serviceRequest(key, selected, lang).param("optionKeys", "changed"))
+                .andExpect(status().isConflict());
+
+        assertThat(renderSnapshot(stored.inquiryId, provision("service-agent-" + kind, "agent")))
+                .contains(title + " (#" + selected + ", " + language + ")")
+                .doesNotContain("Renamed service", "Estimated package price", "Questionnaire profile");
+        assertThat(entityManager.find(SnapshotRow.class, stored.inquiryId).payload).isEqualTo(stored.payload);
+        assertThat(count("inquiry")).isOne();
+        assertThat(count("lead_notification")).isOne();
+        verifyNoInteractions(showcase, catalog, pricing, turnstile);
+    }
+
+    @Test
+    void shouldRejectUnavailableServiceBeforeTurnstileAndPreserveTheReservationKey() throws Exception {
+        long selected = publishService("withdrawal", TourLanguage.EN, "Service to withdraw");
+        String page = mvc.perform(get("/callback").param("serviceId", Long.toString(selected)).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var keyField = Pattern.compile("name=\"submissionKey\" value=\"([^\"]+)\"").matcher(page);
+        assertThat(keyField.find()).isTrue();
+        String key = keyField.group(1);
+        mvc.perform(serviceRequest(key, selected, "ru")).andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("Эта услуга недоступна")))
+                .andExpect(content().string(containsString("/services?lang=ru")));
+        withdrawService(selected);
+        mvc.perform(serviceRequest(key, selected, "en")).andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("This service is unavailable")))
+                .andExpect(content().string(containsString(key)));
+        assertThat(count("inquiry")).isZero();
+        assertThat(count("lead_notification")).isZero();
+        verifyNoInteractions(turnstile);
+    }
+
+    @Test
+    void shouldConflictWhenAddingServiceToAnExistingDestinationInquiry() throws Exception {
+        long selected = publishService("added", TourLanguage.EN, "Added service");
+        String key = keys.issue();
+        mvc.perform(serviceRequest(key, null, "en")).andExpect(status().isSeeOther());
+        clearInvocations(turnstile, showcase);
+        mvc.perform(serviceRequest(key, selected, "en")).andExpect(status().isConflict());
+        verifyNoInteractions(turnstile, showcase);
+        assertThat(count("inquiry")).isOne();
+        assertThat(count("lead_notification")).isOne();
+    }
+
+    @Test
+    void shouldConflictWhenOtherSubmittedFieldsChangeOnServiceReplay() throws Exception {
+        long selected = publishService("compared-fields", TourLanguage.EN, "Selected service");
+        String key = keys.issue();
+        mvc.perform(serviceRequest(key, selected, "en")).andExpect(status().isSeeOther());
+        clearInvocations(turnstile, showcase);
+        for (var change : Map.of("destination", "Gyumri", "travelerName", "Another traveler",
+                "partySize", "5", "preferredMonth", "2027-06", "email", "another@example.com").entrySet()) {
+            mvc.perform(serviceRequest(key, selected, "en").with(request -> {
+                request.setParameter(change.getKey(), change.getValue());
+                return request;
+            })).andExpect(status().isConflict());
+        }
+        mvc.perform(serviceRequest(key, selected, "en").with(request -> {
+            request.removeParameter("preferredMonth");
+            request.setParameter("startDate", "2027-05-01");
+            request.setParameter("endDate", "2027-05-02");
+            return request;
+        })).andExpect(status().isConflict());
+        mvc.perform(serviceRequest(key, selected, "en").with(request -> {
+            request.setParameter("contactMethod", "PHONE");
+            request.setParameter("phone", "+37499123456");
+            return request;
+        })).andExpect(status().isConflict());
+        assertThat(count("inquiry")).isOne();
+        assertThat(count("lead_notification")).isOne();
+        verifyNoInteractions(turnstile, showcase);
+    }
+
+    @Test
+    void shouldRejectMixedAndAssistedServiceSelectionsBeforeLookup() throws Exception {
+        long selected = publishService("mixed", TourLanguage.EN, "Service");
+        mvc.perform(serviceRequest(keys.issue(), selected, "en").param("tourTemplateId", "1"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(serviceRequest(keys.issue(UUID.randomUUID(), null), selected, "en"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(serviceRequest(keys.issue(UUID.randomUUID(), 1L), selected, "en").param("tourTemplateId", "1"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(turnstile, showcase);
+        assertThat(count("inquiry")).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void shouldResolveConcurrentServiceSubmissions(boolean identical) throws Exception {
+        long first = publishService("first", TourLanguage.EN, "First service");
+        long second = identical ? first : publishService("second", TourLanguage.EN, "Second service");
+        String key = keys.issue();
+        var start = new CyclicBarrier(2);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var responses = new ArrayList<Future<MockHttpServletResponse>>();
+            for (long selected : List.of(first, second)) {
+                responses.add(executor.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    return mvc.perform(serviceRequest(key, selected, "en")).andReturn().getResponse();
+                }));
+            }
+            var left = responses.getFirst().get(10, TimeUnit.SECONDS);
+            var right = responses.getLast().get(10, TimeUnit.SECONDS);
+            if (identical) {
+                assertThat(List.of(left.getStatus(), right.getStatus())).containsExactly(303, 303);
+                assertThat(right.getRedirectedUrl()).isEqualTo(left.getRedirectedUrl());
+            } else {
+                assertThat(List.of(left.getStatus(), right.getStatus())).containsExactlyInAnyOrder(303, 409);
+            }
+            var row = entityManager.createQuery("select s from SnapshotRow s", SnapshotRow.class).getSingleResult();
+            assertThat(service.detail(row.inquiryId).orElseThrow().snapshot().service().serviceId())
+                    .isEqualTo(left.getStatus() == 303 ? first : second);
+        }
+        assertThat(count("inquiry")).isOne();
+        assertThat(count("lead_notification")).isOne();
+        verify(showcase).detail(anyLong(), eq(Locale.ENGLISH));
+        verify(turnstile).verify("challenge");
+    }
+
+    @Test
+    void shouldRollBackFailedChallengeAndApplyRetentionToServiceInquiry() throws Exception {
+        long selected = publishService("retention", TourLanguage.EN, "Retained service");
+        String key = keys.issue();
+        when(turnstile.verify("challenge")).thenReturn(false);
+        mvc.perform(serviceRequest(key, selected, "en")).andExpect(status().isForbidden());
+        assertThat(count("inquiry")).isZero();
+        assertThat(count("lead_notification")).isZero();
+
+        when(turnstile.verify("challenge")).thenReturn(true);
+        mvc.perform(serviceRequest(key, selected, "en")).andExpect(status().isSeeOther());
+        long inquiryId = entityManager.createQuery("select s from SnapshotRow s", SnapshotRow.class)
+                .getSingleResult().inquiryId;
+        advanceTo(inquiryId, provision("service-retention-agent", "agent"), DECLINED);
+        Instant expiresAt = NOW.plus(Duration.ofDays(90));
+        fixClockAt(expiresAt.minus(1, ChronoUnit.MICROS));
+        assertThat(retention.deleteExpired()).isZero();
+        assertDependentsPresent(inquiryId, true);
+        fixClockAt(expiresAt);
+        assertThat(retention.deleteExpired()).isOne();
+        assertDependentsPresent(inquiryId, false);
+        assertThat(count("inquiry")).isZero();
+        assertThat(jdbc.sql("SELECT id FROM service_template WHERE id = :id")
+                .param("id", selected).query(Long.class).single()).isEqualTo(selected);
+    }
+
+    private long publishService(String kind, TourLanguage language, String title) {
+        long id = jdbc.sql("INSERT INTO service_template (service_key, display_order) VALUES (:key, 0) RETURNING id")
+                .param("key", kind + UUID.randomUUID()).query(Long.class).single();
+        jdbc.sql("""
+                INSERT INTO service_translation
+                    (service_template_id, language, status, title, summary, description, call_to_action)
+                VALUES (:id, :language, 'PUBLISHED', :title, 'Summary', 'Description', 'Request')
+                """).param("id", id).param("language", language.name()).param("title", title).update();
+        return id;
+    }
+
+    private void withdrawService(long id) {
+        jdbc.sql("UPDATE service_translation SET status = 'WITHDRAWN' WHERE service_template_id = :id")
+                .param("id", id).update();
+    }
+
+    private MockHttpServletRequestBuilder serviceRequest(String key, Long selected, String language) {
+        var request = post("/callback").with(csrf()).param("submissionKey", key)
+                .param("destination", "Armenia").param("travelerName", "Traveler").param("partySize", "4")
+                .param("preferredMonth", "2027-05").param("contactMethod", "EMAIL")
+                .param("email", "a@example.com").param("consent", "true").param("cf-turnstile-response", "challenge");
+        if (selected != null) {
+            request.param("serviceId", selected.toString());
+        }
+        if (language != null) {
+            request.cookie(new Cookie("language", "hy")).param("lang", language);
+        }
+        return request;
     }
 
     @Test
@@ -1009,8 +1386,10 @@ class InquiryIntegrationTests {
                         update TourTranslation set status = :status, title = :title where template.id = :tour
                         """).setParameter("status", TranslationStatus.WITHDRAWN)
                 .setParameter("title", "New title").setParameter("tour", tour).executeUpdate());
+        clearInvocations(catalog, pricing);
         mvc.perform(packageRequest(key, tour, "ru").param("preferredMonth", "2027-05"))
                 .andExpect(status().isSeeOther()).andExpect(redirectedUrl(location));
+        verifyNoInteractions(catalog, pricing);
         mvc.perform(packageRequest(key, publishedPackage().template().id(), "en").param("preferredMonth", "2027-05"))
                 .andExpect(status().isConflict());
         var currentDetail = mvc.perform(get(detail).with(user(agent)).param("lang", "en"))

@@ -6,9 +6,14 @@
     <nav th:replace="~{layout :: languages(${languagePath})}"></nav>
     <h1 class="text-4xl font-semibold" th:text="#{inquiry.title}"></h1>
     <p role="alert" th:if="${inquiryError}" th:text="#{${inquiryError}}"></p>
+    <a th:href="@{/services(lang=${#locale.language})}"
+       th:if="${inquiryError == 'inquiry.error.service'}" th:text="#{services.title}"></a>
     <form class="space-y-8" method="post" th:action="@{/callback}" th:object="${inquiryForm}">
         <input th:field="*{submissionKey}" type="hidden">
         <input th:field="*{tourTemplateId}" type="hidden">
+        <input th:field="*{serviceId}" th:if="${serviceId != null or #fields.hasErrors('serviceId')}" type="hidden">
+        <input name="lang" th:if="${serviceId != null or #fields.hasErrors('serviceId')}" th:value="${#locale.language}"
+               type="hidden">
         <p th:if="${selectedTour}" th:text="${selectedTour.title}"></p>
         <th:block th:if="${baseItinerary != null}">
             <input name="itineraryReview" th:if="${itineraryReview != null}" th:value="${itineraryReview}"
@@ -50,6 +55,7 @@
             <li th:each="error : ${#fields.errors('*')}" th:text="${error}"></li>
         </ul>
         <div>
+            <p th:if="${selectedService}" th:text="${selectedService.title}"></p>
             <label for="destination" th:text="#{inquiry.destination}"></label>
             <input class="w-full rounded border px-3 py-2" maxlength="200" required th:field="*{destination}">
         </div>

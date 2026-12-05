@@ -9,6 +9,8 @@
        th:text="#{inquiry.queue.title}"></a>
     <a class="underline" th:href="@{/staff/editor/tours}" th:if="${catalogEditor}"
        th:text="#{editor.tours}"></a>
+    <a class="underline" th:href="@{/staff/editor/services}" th:if="${catalogEditor}"
+       th:text="#{editor.services}"></a>
     <form method="post" th:action="@{/staff/logout}">
         <button class="rounded bg-stone-900 px-4 py-2 text-white" th:text="#{staff.logout}" type="submit"></button>
     </form>

@@ -1,0 +1,231 @@
+package am.mghon._43.showcase;
+
+import am.mghon._43.catalog.TourLanguage;
+import jakarta.persistence.EntityManager;
+import jakarta.servlet.http.Cookie;
+import org.flywaydb.core.Flyway;
+import org.hibernate.SessionFactory;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+import java.util.List;
+import java.util.regex.Pattern;
+
+import static am.mghon._43.catalog.TourLanguage.*;
+import static am.mghon._43.catalog.TranslationStatus.PUBLISHED;
+import static am.mghon._43.catalog.TranslationStatus.WITHDRAWN;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest(properties = {
+        "inquiry.retention.cron=-",
+        "inquiry.submission-secret=test-only-key-with-at-least-32-bytes",
+        "inquiry.notifications.scheduled=false",
+        "spring.jpa.properties.hibernate.generate_statistics=true"
+})
+@AutoConfigureMockMvc
+@Testcontainers
+@Transactional
+class ServiceShowcaseTests {
+    @Container
+    static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
+
+    @Autowired
+    MockMvc mvc;
+    @Autowired
+    Flyway flyway;
+    @Autowired
+    EntityManager entityManager;
+    @Autowired
+    ServiceTemplateRepository templates;
+    @Autowired
+    ServiceTranslationRepository translations;
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry properties) {
+        properties.add("spring.datasource.url", postgres::getJdbcUrl);
+        properties.add("spring.datasource.username", postgres::getUsername);
+        properties.add("spring.datasource.password", postgres::getPassword);
+    }
+
+    @Test
+    void shouldApplyMigrationWithNoSeededContentAndRenderEmptyLists() throws Exception {
+        flyway.validate();
+        assertThat(flyway.info().applied()).anySatisfy(migration ->
+                assertThat(migration.getVersion().getVersion()).isEqualTo("11"));
+        assertThat(templates.count()).isZero();
+        assertThat(translations.count()).isZero();
+
+        for (String lang : new String[]{"hy", "en", "ru"}) {
+            mvc.perform(get("/services").param("lang", lang))
+                    .andExpect(status().isOk())
+                    .andExpect(model().attribute("services", List.of()));
+        }
+        mvc.perform(get("/")).andExpect(content().string(containsString("href=\"/services\"")));
+    }
+
+    @Test
+    void shouldListPublishedCopyInTheActiveLanguageAndSortByDisplayOrderThenId() throws Exception {
+        var visa = templates.save(new ServiceTemplate("visa-assistance", 20));
+        var guided = templates.save(new ServiceTemplate("guided-tours", 10));
+        var roadmap = templates.save(new ServiceTemplate("personalized-roadmaps", 10));
+        publish(visa, HY, "Վիզայի աջակցություն");
+        publish(visa, EN, "Visa assistance");
+        publish(guided, EN, "Guided tours");
+        publish(roadmap, EN, "Personalized roadmaps");
+        publish(roadmap, RU, "Персональные маршруты");
+        translations.save(new ServiceTranslation(guided, HY, "Draft guided tours", null, null, null));
+        entityManager.flush();
+        entityManager.clear();
+
+        mvc.perform(get("/services")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("Վիզայի աջակցություն")))
+                .andExpect(content().string(not(containsString("Draft guided tours"))))
+                .andExpect(content().string(not(containsString("Visa assistance"))));
+        var english = mvc.perform(get("/services").param("lang", "en")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("Guided tours summary")))
+                .andExpect(content().string(not(containsString("Персональные маршруты"))))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(english).containsSubsequence("Guided tours", "Personalized roadmaps", "Visa assistance");
+        mvc.perform(get("/services").cookie(new Cookie("language", "ru"))).andExpect(status().isOk())
+                .andExpect(content().string(containsString("Персональные маршруты")))
+                .andExpect(content().string(not(containsString("Personalized roadmaps"))));
+    }
+
+    @Test
+    void shouldFetchPublishedCardsInOneQueryWithAnEmptyPersistenceContext() throws Exception {
+        var visa = templates.save(new ServiceTemplate("visa", 2));
+        var guided = templates.save(new ServiceTemplate("guided", 1));
+        publish(visa, EN, "Visa assistance");
+        publish(guided, EN, "Guided tours");
+        entityManager.flush();
+        entityManager.clear();
+
+        var statistics = entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        long before = statistics.getPrepareStatementCount();
+        mvc.perform(get("/services").param("lang", "en")).andExpect(status().isOk())
+                .andExpect(model().attribute("services", List.of(
+                        new ServiceShowcaseService.ServiceCard(guided.id(), "Guided tours", "Guided tours summary"),
+                        new ServiceShowcaseService.ServiceCard(visa.id(), "Visa assistance", "Visa assistance summary"))));
+        assertThat(statistics.getPrepareStatementCount() - before).isOne();
+    }
+
+    @Test
+    void shouldReturnNotFoundForUnknownDraftWithdrawnAndMissingTranslations() throws Exception {
+        var visa = templates.save(new ServiceTemplate("visa", 0));
+        publish(visa, HY, "Visa");
+        translations.save(new ServiceTranslation(visa, EN, null, null, null, null));
+        assertUnavailable(Long.MAX_VALUE, "hy");
+        assertUnavailable(visa.id(), "en");
+        assertUnavailable(visa.id(), "ru");
+
+        publish(visa, RU, "Виза").changeStatus(WITHDRAWN);
+        assertUnavailable(visa.id(), "ru");
+        mvc.perform(get("/services/{id}", visa.id())).andExpect(status().isOk());
+    }
+
+    @Test
+    void shouldHideOnlyWithdrawnLanguagesAndKeepTheIdForRepublication() throws Exception {
+        var visa = templates.save(new ServiceTemplate("visa", 0));
+        var hy = publish(visa, HY, "Վիզա");
+        var en = publish(visa, EN, "Visa");
+        var ru = publish(visa, RU, "Виза");
+
+        hy.changeStatus(WITHDRAWN);
+        assertUnavailable(visa.id(), "hy");
+        mvc.perform(get("/services")).andExpect(status().isOk())
+                .andExpect(model().attribute("services", List.of()));
+        mvc.perform(get("/services/{id}", visa.id()).param("lang", "en")).andExpect(status().isOk());
+
+        mvc.perform(get("/services/{id}", visa.id()).param("lang", "ru")).andExpect(status().isOk());
+
+        en.changeStatus(WITHDRAWN);
+        ru.changeStatus(WITHDRAWN);
+        for (String lang : new String[]{"hy", "en", "ru"}) {
+            assertUnavailable(visa.id(), lang);
+            mvc.perform(get("/services").param("lang", lang)).andExpect(status().isOk())
+                    .andExpect(model().attribute("services", List.of()));
+        }
+        en.changeStatus(PUBLISHED);
+        mvc.perform(get("/services/{id}", visa.id()).param("lang", "en")).andExpect(status().isOk());
+    }
+
+    @Test
+    void shouldCarryServiceAndExplicitFormLanguageAcrossCallbackValidation() throws Exception {
+        var visa = templates.save(new ServiceTemplate("visa", 0));
+        publish(visa, EN, "Visa assistance");
+        publish(visa, RU, "Помощь с визой");
+        String id = visa.id().toString();
+        mvc.perform(get("/services/{id}", id).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Visa assistance description")))
+                .andExpect(content().string(containsString("Request Visa assistance")))
+                .andExpect(content().string(containsString("/callback?serviceId=" + id + "&amp;lang=en")));
+
+        var page = mvc.perform(get("/callback").param("serviceId", id).param("lang", "ru"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Помощь с визой")))
+                .andExpect(content().string(containsString("/callback?serviceId=" + id + "&amp;lang=en")))
+                .andExpect(content().string(containsString("name=\"serviceId\" value=\"" + id + "\"")))
+                .andExpect(content().string(containsString("name=\"lang\" value=\"ru\"")))
+                .andReturn().getResponse().getContentAsString();
+        var key = Pattern.compile("name=\"submissionKey\" value=\"([^\"]+)\"").matcher(page);
+        assertThat(key.find()).isTrue();
+
+        mvc.perform(post("/callback").with(csrf()).cookie(new Cookie("language", "en"))
+                        .param("serviceId", id).param("lang", "ru")
+                        .param("submissionKey", key.group(1)).param("partySize", "many"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("Помощь с визой")))
+                .andExpect(content().string(containsString("name=\"submissionKey\" value=\"" + key.group(1) + "\"")))
+                .andExpect(content().string(containsString("name=\"serviceId\" value=\"" + id + "\"")))
+                .andExpect(content().string(containsString("name=\"lang\" value=\"ru\"")));
+    }
+
+    @Test
+    void shouldRejectDuplicateTranslationForTheSameServiceAndLanguage() {
+        var visa = templates.save(new ServiceTemplate("visa", 0));
+        publish(visa, HY, "Visa");
+        assertThatThrownBy(() -> translations.saveAndFlush(
+                new ServiceTranslation(visa, HY, null, null, null, null)))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void shouldRejectWhitespaceOnlyPublishedCopy() {
+        var visa = templates.save(new ServiceTemplate("visa", 0));
+        var translation = new ServiceTranslation(visa, HY, "Visa", "Summary", "Description", "\t\n");
+        translation.changeStatus(PUBLISHED);
+        assertThatThrownBy(() -> translations.saveAndFlush(translation))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    private ServiceTranslation publish(ServiceTemplate template, TourLanguage language, String title) {
+        var translation = new ServiceTranslation(template, language, title, title + " summary",
+                title + " description", "Request " + title);
+        translation.changeStatus(PUBLISHED);
+        return translations.save(translation);
+    }
+
+    private void assertUnavailable(long id, String lang) throws Exception {
+        mvc.perform(get("/services/{id}", id).param("lang", lang)).andExpect(status().isNotFound());
+        mvc.perform(get("/callback").param("serviceId", Long.toString(id)).param("lang", lang))
+                .andExpect(status().isNotFound());
+    }
+}

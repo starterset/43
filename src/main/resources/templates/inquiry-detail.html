@@ -12,7 +12,7 @@
             <dt class="font-semibold" th:text="#{inquiry.destination}"></dt>
             <dd th:text="${snapshot.destination}"></dd>
         </div>
-        <th:block th:if="${inquiry.schemaVersion >= 2 and snapshot.tour != null}"
+        <th:block th:if="${(inquiry.schemaVersion == 2 or inquiry.schemaVersion == 3) and snapshot.tour != null}"
                   th:with="tour=${snapshot.tour}, estimate=${snapshot.estimate}">
             <div>
                 <dt class="font-semibold" th:text="#{inquiry.tour}"></dt>
@@ -26,6 +26,10 @@
                 <dd th:if="${estimate.rateId != null}" th:text="#{inquiry.estimate.rate(${estimate.rateId.toString()})}"></dd>
             </div>
         </th:block>
+        <div th:if="${inquiry.schemaVersion == 4}" th:with="service=${snapshot.service}">
+            <dt class="font-semibold" th:text="#{inquiry.service}"></dt>
+            <dd th:text="|${service.title} (#${service.serviceId}, ${service.language})|"></dd>
+        </div>
         <div>
             <dt class="font-semibold" th:text="#{inquiry.detail.name}"></dt>
             <dd th:text="${inquiry.travelerName}"></dd>

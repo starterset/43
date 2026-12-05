@@ -40,6 +40,9 @@ class InquiryService {
             String template = violation.getMessageTemplate();
             throw new Rejected(template.substring(1, template.length() - 1));
         });
+        if (key.assisted() && form.serviceId() != null) {
+            throw new Rejected("inquiry.error.serviceSelection");
+        }
         InquirySnapshot snapshot = InquirySnapshot.from(form);
         ContactMethod method = form.contactMethod();
         String contact = method.normalize(form.selectedContact());
@@ -64,6 +67,7 @@ class InquiryService {
         if (!stored.travelerName().equals(name) || stored.contactMethod() != method
                 || !stored.contactValue().equals(contact) || stored.noticeVersion() != key.noticeVersion()
                 || !Objects.equals(stored.tourTemplateId(), form.tourTemplateId())
+                || !Objects.equals(stored.serviceId(), form.serviceId())
                 || !stored.snapshot().submittedFields().equals(snapshot)
                 || !stored.snapshot().selectedOptionKeys().equals(form.selectedOptionKeys())) {
             throw new Rejected("inquiry.error.conflict");
@@ -83,7 +87,7 @@ class InquiryService {
     }
 
     record Detail(long id, String travelerName, ContactMethod contactMethod, String contactValue,
-                  Instant consentedAt, int noticeVersion, Long tourTemplateId, int schemaVersion,
+                  Instant consentedAt, int noticeVersion, Long tourTemplateId, Long serviceId, int schemaVersion,
                   InquirySnapshot snapshot) {
     }
 

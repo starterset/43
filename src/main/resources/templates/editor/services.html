@@ -1,0 +1,15 @@
+<!doctype html>
+<html th:replace="~{editor/layout :: page(#{editor.services}, ~{::section})}"
+      xmlns:th="http://www.thymeleaf.org">
+<section class="space-y-4">
+    <th:block th:replace="~{editor/layout :: domainError}"></th:block>
+    <a class="underline" th:href="@{/staff/editor/services/new}" th:text="#{editor.service.new}"></a>
+    <p th:if="${templates != null and #lists.isEmpty(templates)}" th:text="#{editor.services.empty}"></p>
+    <ul class="space-y-2">
+        <li th:each="template : ${templates}">
+            <a class="underline" th:href="@{/staff/editor/services/{id}(id=${template.id()})}"
+               th:text="${template.serviceKey()}"></a>
+        </li>
+    </ul>
+</section>
+</html>

@@ -23,6 +23,8 @@ public class Inquiry {
     private String travelerName;
     @Column(name = "tour_template_id")
     private Long tourTemplateId;
+    @Column(name = "service_id")
+    private Long serviceId;
     @Column(name = "questionnaire_completion_id")
     private UUID questionnaireCompletionId;
     @Enumerated(EnumType.STRING)
@@ -67,6 +69,7 @@ public class Inquiry {
         this.consentedAt = recordedAt;
         this.noticeVersion = noticeVersion;
         this.tourTemplateId = snapshot.tour() == null ? null : snapshot.tour().templateId();
+        this.serviceId = snapshot.service() == null ? null : snapshot.service().serviceId();
         this.questionnaireCompletionId = completionId;
         this.schemaVersion = snapshot.schemaVersion();
         this.snapshotJson = json.writeValueAsString(snapshot);
@@ -75,6 +78,6 @@ public class Inquiry {
     InquiryService.Detail detail(JsonMapper json) {
         var snapshot = InquirySnapshot.decode(schemaVersion, snapshotJson, json);
         return new InquiryService.Detail(id, travelerName, contactMethod, contactValue, consentedAt,
-                noticeVersion, tourTemplateId, schemaVersion, snapshot);
+                noticeVersion, tourTemplateId, serviceId, schemaVersion, snapshot);
     }
 }

@@ -2,8 +2,8 @@
 <html th:replace="~{editor/layout :: page(#{editor.translation.language(#{${'language.' + #strings.toLowerCase(language.name())}})}, ~{::section})}"
       xmlns:th="http://www.thymeleaf.org">
 <section class="space-y-4">
-    <a class="underline" hx-boost="true" th:href="@{/staff/editor/tours/{id}(id=${templateId})}"
-       th:text="#{editor.tour.identifier(${templateId})}"></a>
+    <a class="underline" hx-boost="true" th:href="@{${templatePath ?: '/staff/editor/tours/' + templateId}}"
+       th:text="#{${templateLabel ?: 'editor.tour.identifier'}(${templateId})}"></a>
     <p th:text="#{${'editor.status.' + (translationStatus ?: 'NEW')}}"></p>
     <th:block th:replace="~{editor/layout :: domainError}"></th:block>
     <div th:if="${transition != null}" th:object="${transition}">
@@ -16,7 +16,7 @@
             <label for="title" th:text="#{editor.field.title}"></label>
             <input class="w-full rounded border px-3 py-2" th:field="*{title}">
         </div>
-        <div th:each="field : ${ {'summary', 'whomItSuits', 'signatureExperience', 'itinerary'} }">
+        <div th:each="field : ${copyFields ?: {'summary', 'whomItSuits', 'signatureExperience', 'itinerary'}}">
             <label th:for="${field}" th:text="#{${'editor.field.' + field}}"></label>
             <p th:if="${field == 'itinerary'}" th:text="#{editor.itinerary.activityHelp}"></p>
             <textarea class="w-full rounded border px-3 py-2" rows="4" th:field="*{__${field}__}"></textarea>

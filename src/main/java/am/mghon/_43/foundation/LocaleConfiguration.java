@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.LocaleResolver;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -36,13 +37,18 @@ class LocaleConfiguration implements WebMvcConfigurer {
             @Override
             public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler)
                     throws ServletException {
+                boolean serviceSubmission = "POST".equals(request.getMethod())
+                        && "/callback".equals(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE))
+                        && request.getParameter("serviceId") != null;
+                if (!"GET".equals(request.getMethod()) && !serviceSubmission) {
+                    return true;
+                }
                 String requested = request.getParameter(getParamName());
                 return requested == null || !SUPPORTED.contains(requested)
                         || super.preHandle(request, response, handler);
             }
         };
         interceptor.setParamName("lang");
-        interceptor.setHttpMethods("GET");
         registry.addInterceptor(interceptor);
     }
 }

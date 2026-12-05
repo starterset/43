@@ -120,7 +120,8 @@ zero-match referral, and exclusion of direct inquiries.
 
 **Open before this slice**
 
-- [ ] Apply the per-translation publication rule to service lists and detail URLs. Specify how the inquiry link preserves the selected service and language.
+- [x] Apply the per-translation publication rule to service lists and detail URLs. Specify how the inquiry link
+  preserves the selected service and language. See [Slice 7 notes](slice-7-notes.md).
 
 Add localized service records, editor controls, public showcase and detail pages, and inquiry links.
 

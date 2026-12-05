@@ -17,7 +17,8 @@ import java.util.stream.Collectors;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 record InquirySnapshot(String destination, int partySize, String startDate, String endDate, String preferredMonth,
                        PublishedTour tour, Estimate estimate, Profile profile, List<RankedResult> rankedResults,
-                       String itinerary, List<Choice> choices, AdjustedEstimate adjustedEstimate) {
+                       String itinerary, List<Choice> choices, AdjustedEstimate adjustedEstimate,
+                       ServiceSelection service) {
     enum Kind { PRICE, REQUEST_QUOTE }
     enum Basis { DATE, MONTH }
 
@@ -25,6 +26,9 @@ record InquirySnapshot(String destination, int partySize, String startDate, Stri
     record Estimate(Kind kind, Long amd, Long rateId, Basis basis) {}
 
     InquirySnapshot {
+        if (service != null && (tour != null || estimate != null || profile != null)) {
+            throw new IllegalArgumentException("A service snapshot must represent a direct inquiry");
+        }
         if (profile != null) {
             rankedResults = List.copyOf(rankedResults);
             if (tour != null) {
@@ -41,6 +45,23 @@ record InquirySnapshot(String destination, int partySize, String startDate, Stri
         }
     }
 
+    InquirySnapshot(String destination, int partySize, String startDate, String endDate, String preferredMonth,
+                    PublishedTour tour, Estimate estimate, Profile profile, List<RankedResult> rankedResults,
+                    String itinerary, List<Choice> choices, AdjustedEstimate adjustedEstimate) {
+        this(destination, partySize, startDate, endDate, preferredMonth, tour, estimate, profile, rankedResults,
+                itinerary, choices, adjustedEstimate, null);
+    }
+
+    static InquirySnapshot decode(Integer version, String payload, JsonMapper json) {
+        return switch (version) {
+            case 1 -> json.readValue(payload, V1.class).snapshot();
+            case 2 -> json.readValue(payload, V2.class).snapshot();
+            case 3 -> json.readValue(payload, V3.class).snapshot();
+            case 4 -> json.readValue(payload, V4.class).snapshot();
+            case null, default -> throw new IllegalStateException("Unsupported Inquiry Snapshot version " + version);
+        };
+    }
+
     InquirySnapshot(String destination, int partySize, String startDate, String endDate, String preferredMonth) {
         this(destination, partySize, startDate, endDate, preferredMonth, null, null, null, null, null, null, null);
     }
@@ -52,19 +73,9 @@ record InquirySnapshot(String destination, int partySize, String startDate, Stri
         };
     }
 
-    static InquirySnapshot decode(Integer version, String payload, JsonMapper json) {
-        return switch (version) {
-            case 1 -> json.readValue(payload, V1.class).snapshot();
-            case 2 -> json.readValue(payload, V2.class).snapshot();
-            case 3 -> {
-                var snapshot = json.readValue(payload, InquirySnapshot.class);
-                if (snapshot.profile() == null) {
-                    throw new IllegalStateException("Inquiry Snapshot version 3 requires a profile");
-                }
-                yield snapshot;
-            }
-            case null, default -> throw new IllegalStateException("Unsupported Inquiry Snapshot version " + version);
-        };
+    InquirySnapshot withService(ServiceSelection service) {
+        return new InquirySnapshot(destination, partySize, startDate, endDate, preferredMonth,
+                null, null, null, null, null, null, null, Objects.requireNonNull(service));
     }
 
     InquirySnapshot withTour(PublishedTour tour, CatalogPricing.Result result) {
@@ -73,16 +84,27 @@ record InquirySnapshot(String destination, int partySize, String startDate, Stri
                 null, null, null, null, null);
     }
 
+    int schemaVersion() {
+        if (profile != null) {
+            return 3;
+        }
+        if (service != null) {
+            return 4;
+        }
+        return tour == null ? 1 : 2;
+    }
+
     Set<String> selectedOptionKeys() {
         // Within the submitted template a stable key identifies one swap or extra.
         return choices == null ? Set.of() : choices.stream().map(Choice::key).collect(Collectors.toUnmodifiableSet());
     }
 
-    int schemaVersion() {
-        if (profile != null) {
-            return 3;
+    record ServiceSelection(long serviceId, TourLanguage language, String title) {
+        ServiceSelection {
+            if (serviceId <= 0 || language == null || title == null || title.isBlank()) {
+                throw new IllegalArgumentException("A service snapshot requires an ID, language and title");
+            }
         }
-        return tour == null ? 1 : 2;
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -149,6 +171,28 @@ record InquirySnapshot(String destination, int partySize, String startDate, Stri
         InquirySnapshot snapshot() {
             return new InquirySnapshot(destination, partySize, startDate, endDate, preferredMonth, tour, estimate,
                     null, null, null, null, null);
+        }
+    }
+
+    private record V3(String destination, int partySize, String startDate, String endDate, String preferredMonth,
+                      PublishedTour tour, Estimate estimate, Profile profile, List<RankedResult> rankedResults,
+                      String itinerary, List<Choice> choices, AdjustedEstimate adjustedEstimate) {
+        InquirySnapshot snapshot() {
+            if (profile == null) {
+                throw new IllegalStateException("Inquiry Snapshot version 3 requires a profile");
+            }
+            return new InquirySnapshot(destination, partySize, startDate, endDate, preferredMonth, tour, estimate,
+                    profile, rankedResults, itinerary, choices, adjustedEstimate);
+        }
+    }
+
+    private record V4(String destination, int partySize, String startDate, String endDate, String preferredMonth,
+                      ServiceSelection service) {
+        InquirySnapshot snapshot() {
+            if (service == null) {
+                throw new IllegalStateException("Inquiry Snapshot version 4 requires a service");
+            }
+            return new InquirySnapshot(destination, partySize, startDate, endDate, preferredMonth).withService(service);
         }
     }
 

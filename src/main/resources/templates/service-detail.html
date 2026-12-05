@@ -1,0 +1,15 @@
+<!doctype html>
+<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head(${service.title})}"></head>
+<body class="bg-stone-50 text-stone-900">
+<main class="mx-auto max-w-3xl space-y-8 px-6 py-12" th:with="languagePath=${'/services/' + service.id}">
+    <nav th:replace="~{layout :: languages(${languagePath})}"></nav>
+    <a class="underline" th:href="@{/services}" th:text="#{services.title}"></a>
+    <h1 class="text-4xl font-semibold" th:text="${service.title}"></h1>
+    <p class="whitespace-pre-line" th:text="${service.description}"></p>
+    <a class="inline-block rounded bg-stone-900 px-4 py-2 text-white"
+       th:href="@{/callback(serviceId=${service.id},lang=${#locale.language})}"
+       th:text="${service.callToAction}"></a>
+</main>
+</body>
+</html>

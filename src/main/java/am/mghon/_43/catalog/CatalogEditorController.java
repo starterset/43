@@ -11,12 +11,8 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.*;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Month;
 import java.util.Arrays;
-import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Optional;
 
@@ -25,6 +21,7 @@ import static am.mghon._43.catalog.CatalogEditorForms.*;
 import static am.mghon._43.catalog.SeasonalRateEditorService.RateValues;
 import static am.mghon._43.catalog.TagEditorService.TagLabels;
 import static am.mghon._43.catalog.TourEditorService.*;
+import static am.mghon._43.foundation.EditorRevision.revision;
 
 @Controller
 @RequestMapping("/staff/editor")
@@ -86,6 +83,7 @@ class CatalogEditorController {
         model.addAttribute("errorFields", error.fields());
     }
 
+    // Compare the form's revision before passing the original values to the service's locked comparison.
     private static void requireRevision(String submitted, String current) {
         if (!current.equals(submitted)) {
             throw new CatalogEditException(STALE_EDIT);
@@ -105,21 +103,6 @@ class CatalogEditorController {
 
     private static String rateRevision(RateValues values) {
         return revision(values.startDate(), values.endDate(), values.amountAmd());
-    }
-
-    // Compare the form's revision before passing the original values to the service's locked comparison.
-    private static String revision(Object... fields) {
-        try {
-            var digest = MessageDigest.getInstance("SHA-256");
-            for (Object field : fields) {
-                String value = String.valueOf(field);
-                digest.update((value.length() + ":").getBytes(StandardCharsets.UTF_8));
-                digest.update(value.getBytes(StandardCharsets.UTF_8));
-            }
-            return HexFormat.of().formatHex(digest.digest());
-        } catch (NoSuchAlgorithmException error) {
-            throw new IllegalStateException(error);
-        }
     }
 
     @InitBinder

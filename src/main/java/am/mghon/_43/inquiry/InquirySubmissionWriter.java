@@ -2,6 +2,7 @@ package am.mghon._43.inquiry;
 
 import am.mghon._43.catalog.CatalogPricing;
 import am.mghon._43.catalog.CatalogService;
+import am.mghon._43.showcase.ServiceShowcaseService;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -24,10 +25,11 @@ class InquirySubmissionWriter {
     private final Clock clock;
     private final JsonMapper json;
     private final AssistedInquiry assisted;
+    private final ServiceShowcaseService showcase;
 
     InquirySubmissionWriter(InquiryRepository inquiries, CatalogService catalog, CatalogPricing pricing,
                             Turnstile turnstile, LeadNotificationRepository notifications, Clock clock, JsonMapper json,
-                            AssistedInquiry assisted) {
+                            AssistedInquiry assisted, ServiceShowcaseService showcase) {
         this.inquiries = inquiries;
         this.catalog = catalog;
         this.pricing = pricing;
@@ -36,6 +38,7 @@ class InquirySubmissionWriter {
         this.clock = clock;
         this.json = json;
         this.assisted = assisted;
+        this.showcase = showcase;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.REPEATABLE_READ)
@@ -52,6 +55,11 @@ class InquirySubmissionWriter {
             completionId = context.result().completionId();
         } else if (!form.selectedOptionKeys().isEmpty()) {
             throw new InquiryService.Rejected("inquiry.error.options");
+        } else if (form.serviceId() != null) {
+            var service = showcase.detail(form.serviceId(), locale)
+                    .orElseThrow(() -> new InquiryService.Rejected("inquiry.error.service"));
+            snapshot = snapshot.withService(new InquirySnapshot.ServiceSelection(
+                    service.id(), service.language(), service.title()));
         } else if (form.tourTemplateId() != null) {
             long templateId = form.tourTemplateId();
             var tour = catalog.publishedTour(templateId, locale)

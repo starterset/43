@@ -7,6 +7,8 @@ import am.mghon._43.inquiry.LeadNotificationRepository;
 import am.mghon._43.questionnaire.QuestionnaireJourneyRepository;
 import am.mghon._43.questionnaire.QuestionnaireQuestionRepository;
 import am.mghon._43.questionnaire.QuestionnaireScoringWeightRepository;
+import am.mghon._43.showcase.ServiceEditorService;
+import am.mghon._43.showcase.ServiceShowcaseService;
 import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
 import jakarta.servlet.http.Cookie;
@@ -63,6 +65,11 @@ class CatalogEditorControllerTests {
 
     @Autowired
     MockMvc mvc;
+    @MockitoBean
+    private ServiceShowcaseService showcase;
+    @MockitoBean
+    private ServiceEditorService serviceEditor;
+
     @MockitoBean
     StaffAccountRepository staffAccounts;
     @MockitoBean

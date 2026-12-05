@@ -1,0 +1,30 @@
+<!doctype html>
+<html th:replace="~{editor/layout :: page(${template == null} ? #{editor.service.new} : #{editor.service.identifier(${template.id()})}, ~{::section})}"
+      xmlns:th="http://www.thymeleaf.org">
+<section class="space-y-4">
+    <a class="underline" th:href="@{/staff/editor/services}" th:text="#{editor.services}"></a>
+    <th:block th:replace="~{editor/layout :: domainError}"></th:block>
+    <form class="space-y-4" method="post" th:action="@{${action}}" th:object="${form}">
+        <ul th:replace="~{editor/layout :: errors('*')}"></ul>
+        <div th:if="${template == null}">
+            <label for="serviceKey" th:text="#{editor.field.serviceKey}"></label>
+            <input class="w-full rounded border px-3 py-2" required th:field="*{serviceKey}">
+        </div>
+        <div th:if="${template != null}">
+            <input th:field="*{revision}" type="hidden">
+            <p th:text="#{editor.field.serviceKey}"></p>
+            <p th:text="${template.serviceKey()}"></p>
+        </div>
+        <div>
+            <label for="order" th:text="#{editor.questionnaire.field.order}"></label>
+            <input class="w-full rounded border px-3 py-2" required th:field="*{order}" type="number">
+        </div>
+        <button class="rounded bg-stone-900 px-4 py-2 text-white" th:text="#{editor.save}"></button>
+    </form>
+    <nav class="flex flex-wrap gap-4" th:aria-label="#{editor.tour.sections}" th:if="${template != null}">
+        <a class="underline" th:each="language : ${languages}"
+           th:href="@{/staff/editor/services/{id}/translations/{language}(id=${template.id()},language=${language.name()})}"
+           th:text="#{editor.translation.language(#{${'language.' + #strings.toLowerCase(language.name())}})}"></a>
+    </nav>
+</section>
+</html>

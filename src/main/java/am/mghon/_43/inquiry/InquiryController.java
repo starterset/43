@@ -2,6 +2,7 @@ package am.mghon._43.inquiry;
 
 import am.mghon._43.catalog.CatalogService;
 import am.mghon._43.catalog.TourItinerary;
+import am.mghon._43.showcase.ServiceShowcaseService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
@@ -30,14 +31,16 @@ class InquiryController {
     private final String siteKey;
     private final CatalogService catalog;
     private final AssistedInquiry assisted;
+    private final ServiceShowcaseService showcase;
 
     InquiryController(SubmissionKeys keys, InquiryService service, CatalogService catalog, AssistedInquiry assisted,
-                      @Value("${inquiry.turnstile.site-key}") String siteKey) {
+                      ServiceShowcaseService showcase, @Value("${inquiry.turnstile.site-key}") String siteKey) {
         this.catalog = catalog;
         this.keys = keys;
         this.service = service;
         this.siteKey = siteKey;
         this.assisted = assisted;
+        this.showcase = showcase;
     }
 
     @InitBinder
@@ -45,8 +48,36 @@ class InquiryController {
         binder.setDeclarativeBinding(true);
     }
 
+    private static void requireDirectServiceFlow(Long tourTemplateId, boolean assisted) {
+        if (tourTemplateId != null || assisted) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    private static Long submittedServiceId(BindingResult binding) {
+        // Binding can reject another field before it constructs the record.
+        Object value = binding.getFieldValue("serviceId");
+        if (value == null) {
+            return null;
+        }
+        try {
+            return Long.valueOf(value.toString());
+        } catch (NumberFormatException invalid) {
+            return null;
+        }
+    }
+
+    @GetMapping("/callback/confirmation/{submissionUuid}")
+    String confirmation(@PathVariable UUID submissionUuid) {
+        if (!service.confirmed(submissionUuid)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return "inquiry-confirmation";
+    }
+
     @GetMapping("/callback")
     String form(@RequestParam(required = false) Long tourTemplateId,
+                @RequestParam(required = false) Long serviceId,
                 @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
                 @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
                 @RequestParam(required = false) @DateTimeFormat(pattern = "uuuu-MM") YearMonth preferredMonth,
@@ -54,6 +85,12 @@ class InquiryController {
                 @RequestParam(required = false) String selectionRevision,
                 @RequestParam(name = "questionnaire", defaultValue = "false") boolean fromQuestionnaire,
                 Locale locale, Model model, HttpServletRequest request, HttpServletResponse response) {
+        if (serviceId != null) {
+            requireDirectServiceFlow(tourTemplateId, fromQuestionnaire);
+            model.addAttribute("serviceId", serviceId);
+            model.addAttribute("selectedService", showcase.detail(serviceId, locale)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND)));
+        }
         if (fromQuestionnaire) {
             response.setHeader("Cache-Control", "no-store");
             try {
@@ -86,7 +123,7 @@ class InquiryController {
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND)));
         }
         try {
-            var form = InquiryForm.empty(keys.issue(), tourTemplateId, startDate, endDate, preferredMonth);
+            var form = InquiryForm.emptyDirect(keys.issue(), tourTemplateId, serviceId, startDate, endDate, preferredMonth);
             model.addAttribute("inquiryForm", form);
             return renderForm(model, SubmissionKeys.CURRENT_NOTICE_VERSION, form);
         } catch (InquiryService.Rejected rejection) {
@@ -99,8 +136,13 @@ class InquiryController {
                   @RequestParam(name = "cf-turnstile-response", required = false) String turnstileResponse,
                   Locale locale, Model model, HttpServletRequest request, HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
+        Long serviceId = inquiryForm == null ? submittedServiceId(binding) : inquiryForm.serviceId();
+        model.addAttribute("serviceId", serviceId);
         try {
             var key = keys.read((String) binding.getFieldValue("submissionKey"));
+            if (key.assisted() && request.getParameter("serviceId") != null) {
+                throw new InquiryService.Rejected("inquiry.error.serviceSelection");
+            }
             int noticeVersion = key.noticeVersion();
             if (key.assisted()) {
                 model.addAttribute("questionnaireInquiry", true);
@@ -124,6 +166,9 @@ class InquiryController {
                 return renderForm(model, noticeVersion, inquiryForm);
             } catch (InquiryService.Rejected rejection) {
                 String view = renderRejection(rejection, model, response);
+                if ("inquiry.error.service".equals(rejection.getMessage())) {
+                    return renderForm(model, noticeVersion, inquiryForm);
+                }
                 return "inquiry-form".equals(view) ? redisplayForm(model, key, inquiryForm, locale, request) : view;
             }
         } catch (InquiryService.Rejected rejection) {
@@ -131,20 +176,16 @@ class InquiryController {
         }
     }
 
-    @GetMapping("/callback/confirmation/{submissionUuid}")
-    String confirmation(@PathVariable UUID submissionUuid) {
-        if (!service.confirmed(submissionUuid)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        }
-        return "inquiry-confirmation";
-    }
-
     private String redisplayForm(Model model, SubmissionKeys.Key key, InquiryForm form, Locale locale,
                                  HttpServletRequest request) {
         if (key.assisted()) {
             renderAssisted(model, assisted.context(request.getSession(false), key, key.templateId()));
-        } else if (form != null && form.tourTemplateId() != null) {
+        } else if (form != null && form.tourTemplateId() != null && form.serviceId() == null) {
             catalog.publishedTour(form.tourTemplateId(), locale).ifPresent(tour -> model.addAttribute("selectedTour", tour));
+        }
+        if (model.getAttribute("serviceId") instanceof Long id && id > 0
+                && (form == null || form.tourTemplateId() == null)) {
+            showcase.detail(id, locale).ifPresent(detail -> model.addAttribute("selectedService", detail));
         }
         return renderForm(model, key.noticeVersion(), form);
     }
@@ -161,7 +202,8 @@ class InquiryController {
     }
 
     private String renderForm(Model model, int noticeVersion, InquiryForm form) {
-        var path = UriComponentsBuilder.fromPath("/callback");
+        var path = UriComponentsBuilder.fromPath("/callback")
+                .queryParamIfPresent("serviceId", Optional.ofNullable(model.getAttribute("serviceId")));
         if (form != null) {
             path.queryParamIfPresent("tourTemplateId", Optional.ofNullable(form.tourTemplateId()))
                     .queryParamIfPresent("startDate", Optional.ofNullable(form.startDate()))
@@ -185,7 +227,7 @@ class InquiryController {
                 response.setStatus(HttpStatus.CONFLICT.value());
                 yield "inquiry-refresh";
             }
-            case "inquiry.error.refresh", "inquiry.error.shortlist" -> {
+            case "inquiry.error.refresh", "inquiry.error.shortlist", "inquiry.error.serviceSelection" -> {
                 response.setStatus(HttpStatus.BAD_REQUEST.value());
                 yield "inquiry-refresh";
             }

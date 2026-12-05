@@ -26,6 +26,7 @@ record InquiryForm(
         String phone,
         @NotNull(message = "{inquiry.error.consent}") @AssertTrue(message = "{inquiry.error.consent}") Boolean consent,
         @Positive(message = "{inquiry.error.tour}") Long tourTemplateId,
+        @Positive(message = "{inquiry.error.service}") Long serviceId,
         List<String> optionKeys,
         String itineraryReview
 ) {
@@ -38,7 +39,7 @@ record InquiryForm(
                 LocalDate startDate, LocalDate endDate, YearMonth preferredMonth, ContactMethod contactMethod,
                 String email, String telegram, String whatsapp, String phone, Boolean consent, Long tourTemplateId) {
         this(submissionKey, destination, travelerName, partySize, startDate, endDate, preferredMonth, contactMethod,
-                email, telegram, whatsapp, phone, consent, tourTemplateId, List.of(), null);
+                email, telegram, whatsapp, phone, consent, tourTemplateId, null, List.of(), null);
     }
 
     static InquiryForm empty(String submissionKey, Long tourTemplateId, LocalDate startDate, LocalDate endDate,
@@ -47,11 +48,21 @@ record InquiryForm(
             return empty(submissionKey, tourTemplateId, startDate, endDate, preferredMonth);
         }
         return new InquiryForm(submissionKey, null, null, selection.partySize(), startDate, endDate, preferredMonth,
-                null, null, null, null, null, false, tourTemplateId, selection.optionKeys(), null);
+                null, null, null, null, null, false, tourTemplateId, null, selection.optionKeys(), null);
     }
     static InquiryForm empty(String submissionKey, Long tourTemplateId, LocalDate startDate, LocalDate endDate, YearMonth preferredMonth) {
+        return emptyDirect(submissionKey, tourTemplateId, null, startDate, endDate, preferredMonth);
+    }
+
+    static InquiryForm emptyDirect(String submissionKey, Long tourTemplateId, Long serviceId, LocalDate startDate,
+                                   LocalDate endDate, YearMonth preferredMonth) {
         return new InquiryForm(submissionKey, null, null, null, startDate, endDate, preferredMonth,
-                null, null, null, null, null, false, tourTemplateId);
+                null, null, null, null, null, false, tourTemplateId, serviceId, List.of(), null);
+    }
+
+    @AssertTrue(message = "{inquiry.error.serviceSelection}")
+    public boolean isServiceSelectionValid() {
+        return serviceId == null || tourTemplateId == null;
     }
 
     Set<String> selectedOptionKeys() {
