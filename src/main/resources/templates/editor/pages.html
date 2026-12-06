@@ -1,0 +1,19 @@
+<!doctype html>
+<html th:replace="~{editor/layout :: page(#{editor.pages}, ~{::section})}"
+      xmlns:th="http://www.thymeleaf.org">
+<section class="space-y-6">
+    <th:block th:replace="~{editor/layout :: domainError}"></th:block>
+    <div class="space-y-3" th:each="key : ${pageKeys}">
+        <h2 class="text-2xl font-semibold" th:text="#{${'pages.nav.' + key}}"></h2>
+        <a class="underline" th:href="@{/staff/editor/pages/contacts}" th:if="${key == 'contacts'}"
+           th:text="#{editor.pages.sharedContacts}"></a>
+        <ul class="flex flex-wrap gap-4">
+            <li th:each="language : ${languages}">
+                <a class="underline"
+                   th:href="@{/staff/editor/pages/{key}/translations/{language}(key=${key},language=${language.name()})}"
+                   th:text="#{editor.translation.language(#{${'language.' + #strings.toLowerCase(language.name())}})}"></a>
+            </li>
+        </ul>
+    </div>
+</section>
+</html>

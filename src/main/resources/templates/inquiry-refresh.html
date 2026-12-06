@@ -1,7 +1,8 @@
 <!doctype html>
 <html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(#{inquiry.title})}"></head>
-<body class="bg-stone-50 text-stone-900">
+<body class="bg-stone-50 text-stone-900" th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
+<header th:replace="~{layout :: publicHeader}"></header>
 <main class="mx-auto max-w-3xl space-y-8 px-6 py-12">
     <h1 class="text-4xl font-semibold" th:text="#{inquiry.title}"></h1>
     <p role="alert" th:text="#{${inquiryError}}"></p>
@@ -11,5 +12,6 @@
        th:with="refreshService=${inquiryError == 'inquiry.error.refresh' and serviceId != null and serviceId > 0}"
        th:text="#{inquiry.refresh}"></a>
 </main>
+<footer th:replace="~{layout :: publicFooter}"></footer>
 </body>
 </html>

@@ -62,6 +62,7 @@ class StaffSecurity {
                                 "/callback/confirmation/*").permitAll()
                         .requestMatchers(HttpMethod.GET, "/services", "/services/{id}").permitAll()
                         .requestMatchers(HttpMethod.GET, "/blog", "/blog/{id}").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/about", "/contacts").permitAll()
                         .requestMatchers(HttpMethod.GET, "/tours", "/tours/{id}", "/tours/{id}/price").permitAll()
                         .requestMatchers(HttpMethod.GET, "/questionnaire", "/questionnaire/steps/{n}",
                                 "/questionnaire/results").permitAll()

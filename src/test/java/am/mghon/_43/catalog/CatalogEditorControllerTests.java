@@ -6,6 +6,8 @@ import am.mghon._43.inquiry.InquiryDetailsRepository;
 import am.mghon._43.inquiry.InquiryRepository;
 import am.mghon._43.inquiry.InquiryWorkflowRepository;
 import am.mghon._43.inquiry.LeadNotificationRepository;
+import am.mghon._43.pages.SitePageEditorService;
+import am.mghon._43.pages.SitePageService;
 import am.mghon._43.questionnaire.QuestionnaireJourneyRepository;
 import am.mghon._43.questionnaire.QuestionnaireQuestionRepository;
 import am.mghon._43.questionnaire.QuestionnaireScoringWeightRepository;
@@ -71,6 +73,10 @@ class CatalogEditorControllerTests {
     private BlogService blog;
     @MockitoBean
     private BlogEditorService blogEditor;
+    @MockitoBean
+    private SitePageService sitePages;
+    @MockitoBean
+    private SitePageEditorService sitePageEditor;
     @MockitoBean
     private ServiceShowcaseService showcase;
     @MockitoBean

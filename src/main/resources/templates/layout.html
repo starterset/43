@@ -10,13 +10,23 @@
     <script defer th:src="@{/assets/htmx.min.js}"></script>
 </head>
 <body>
+<header th:fragment="publicHeader" th:if="${!publishedPageKeys.isEmpty()}">
+    <nav th:replace="~{layout :: pageLinks(#{pages.nav.header})}"></nav>
+</header>
+<footer th:fragment="publicFooter" th:if="${!publishedPageKeys.isEmpty()}">
+    <nav th:replace="~{layout :: pageLinks(#{pages.nav.footer})}"></nav>
+</footer>
+<nav class="mx-auto flex max-w-3xl flex-wrap gap-4 px-6 py-4" th:aria-label="${label}"
+     th:fragment="pageLinks(label)">
+    <a class="underline" th:href="@{/about(lang=${#locale.language})}"
+       th:if="${publishedPageKeys.contains('about')}" th:text="#{pages.nav.about}"></a>
+    <a class="underline" th:href="@{/contacts(lang=${#locale.language})}"
+       th:if="${publishedPageKeys.contains('contacts')}" th:text="#{pages.nav.contacts}"></a>
+</nav>
 <nav class="flex flex-wrap gap-4 text-sm" th:aria-label="#{language.label}" th:fragment="languages(path)">
-    <a class="underline" lang="hy" th:aria-current="${#locale.language == 'hy' ? 'true' : null}"
-       th:href="@{${path}(lang='hy')}" th:text="#{language.hy}"></a>
-    <a class="underline" lang="en" th:aria-current="${#locale.language == 'en' ? 'true' : null}"
-       th:href="@{${path}(lang='en')}" th:text="#{language.en}"></a>
-    <a class="underline" lang="ru" th:aria-current="${#locale.language == 'ru' ? 'true' : null}"
-       th:href="@{${path}(lang='ru')}" th:text="#{language.ru}"></a>
+    <a class="underline" th:aria-current="${#locale.language == tag ? 'true' : null}" th:each="tag : ${publishedLanguageTags ?: {'hy', 'en', 'ru'}}"
+       th:href="@{${path}(lang=${tag})}"
+       th:lang="${tag}" th:text="#{${'language.' + tag}}"></a>
 </nav>
 </body>
 </html>

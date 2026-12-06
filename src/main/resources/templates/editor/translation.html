@@ -3,7 +3,7 @@
       xmlns:th="http://www.thymeleaf.org">
 <section class="space-y-4">
     <a class="underline" hx-boost="true" th:href="@{${templatePath ?: '/staff/editor/tours/' + templateId}}"
-       th:text="#{${templateLabel ?: 'editor.tour.identifier'}(${templateId})}"></a>
+       th:text="${pageLabel == null} ? #{${templateLabel ?: 'editor.tour.identifier'}(${templateId})} : #{${pageLabel}}"></a>
     <p th:text="#{${'editor.status.' + (translationStatus ?: 'NEW')}}"></p>
     <th:block th:replace="~{editor/layout :: domainError}"></th:block>
     <div th:if="${transition != null}" th:object="${transition}">

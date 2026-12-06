@@ -1,7 +1,9 @@
 <!doctype html>
 <html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(#{questionnaire.results.title})}"></head>
-<body class="bg-stone-50 text-stone-900" hx-history="false">
+<body class="bg-stone-50 text-stone-900" hx-history="false"
+      th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
+<header th:replace="~{layout :: publicHeader}"></header>
 <main class="mx-auto max-w-3xl space-y-4 px-6 py-12" hx-history="false"
       hx-select="#questionnaire-content" hx-swap="outerHTML show:top" hx-target="#questionnaire-content"
       id="questionnaire-content">
@@ -74,5 +76,6 @@
            th:text="#{questionnaire.send}"></a>
     </div>
 </main>
+<footer th:replace="~{layout :: publicFooter}"></footer>
 </body>
 </html>

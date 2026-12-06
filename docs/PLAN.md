@@ -140,13 +140,22 @@ Add localized articles, editorial forms, publication state, public index, and ar
 
 ## 9. About and Contacts · depends on 2, 4, and 6
 
-**Open before this slice**
+- [ ] Verify independent publication by page and language, including direct HTTP 404 for
+  missing, draft, and withdrawn translations and matching header and footer visibility.
 
-- [ ] Test independent publication by page and language for Armenian, English, and Russian. Request a missing translation directly and verify HTTP 404 even when another language is published.
+Deliver the slice in three increments. See [Slice 9 notes](slice-9-notes.md) for the publishing rules and acceptance
+cases.
 
-Deliver editable localized pages for the curation team and agency contact details. Connect Contacts to the direct request form.
+1. Seed the About and Contacts page identities and implement persistence and publishing rules.
+   Verify the Flyway upgrade and data constraints with PostgreSQL Testcontainers.
+2. Add localized public pages, publication-aware navigation, and the direct callback link.
+   Verify visibility, rendering, and callback language with MVC tests.
+3. Add the staff editor, shared page locking, and stale-form handling. Verify role access,
+   CSRF protection, and concurrent edits.
 
-**Done when.** Editors can publish each page independently. Visitors can find the curation approach and reach an agent in each launch language.
+**Done when.** Editors can publish each page independently in Armenian, English, and Russian.
+Visitors can read published copy in their active language and open the direct callback form
+from Contacts.
 
 ## Launch verification
 

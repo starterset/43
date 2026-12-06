@@ -13,6 +13,8 @@
        th:text="#{editor.services}"></a>
     <a class="underline" th:href="@{/staff/editor/blog}" th:if="${catalogEditor}"
        th:text="#{editor.blog}"></a>
+    <a class="underline" th:href="@{/staff/editor/pages}" th:if="${catalogEditor}"
+       th:text="#{editor.pages}"></a>
     <form method="post" th:action="@{/staff/logout}">
         <button class="rounded bg-stone-900 px-4 py-2 text-white" th:text="#{staff.logout}" type="submit"></button>
     </form>

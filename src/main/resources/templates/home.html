@@ -1,7 +1,8 @@
 <!doctype html>
 <html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(#{home.title})}"></head>
-<body class="bg-stone-50 text-stone-900">
+<body class="bg-stone-50 text-stone-900" th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
+<header th:replace="~{layout :: publicHeader}"></header>
 <main class="mx-auto max-w-3xl space-y-8 px-6 py-12">
     <nav th:replace="~{layout :: languages('/')}"></nav>
     <h1 class="text-4xl font-semibold" th:text="#{home.title}"></h1>
@@ -13,5 +14,6 @@
     <p><a class="underline" th:href="@{/callback}" th:text="#{inquiry.title}"></a></p>
     <a class="underline" th:href="@{/staff}" th:text="#{staff.title}"></a>
 </main>
+<footer th:replace="~{layout :: publicFooter}"></footer>
 </body>
 </html>

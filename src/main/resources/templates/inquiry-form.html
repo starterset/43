@@ -1,7 +1,9 @@
 <!doctype html>
 <html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(#{inquiry.title})}"></head>
-<body class="bg-stone-50 text-stone-900" hx-history="false">
+<body class="bg-stone-50 text-stone-900" hx-history="false"
+      th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
+<header th:replace="~{layout :: publicHeader}"></header>
 <main class="mx-auto max-w-3xl space-y-8 px-6 py-12">
     <nav th:replace="~{layout :: languages(${languagePath})}"></nav>
     <h1 class="text-4xl font-semibold" th:text="#{inquiry.title}"></h1>
@@ -126,5 +128,6 @@
     </form>
 </main>
 <script defer th:src="@{/assets/inquiry-dates.js}"></script>
+<footer th:replace="~{layout :: publicFooter}"></footer>
 </body>
 </html>

@@ -1,7 +1,8 @@
 <!doctype html>
 <html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(${tour.title})}"></head>
-<body class="bg-stone-50 text-stone-900">
+<body class="bg-stone-50 text-stone-900" th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
+<header th:replace="~{layout :: publicHeader}"></header>
 <main class="mx-auto max-w-3xl space-y-8 px-6 py-12" th:with="detailPath=${'/tours/' + tour.id}">
     <nav th:replace="~{layout :: languages(${detailPath})}"></nav>
     <a class="underline" th:href="@{/tours}" th:text="#{catalog.title}"></a>
@@ -65,5 +66,6 @@
         </div>
     </section>
 </main>
+<footer th:replace="~{layout :: publicFooter}"></footer>
 </body>
 </html>

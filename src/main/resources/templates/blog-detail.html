@@ -1,7 +1,8 @@
 <!doctype html>
 <html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(${article.title})}"></head>
-<body class="bg-stone-50 text-stone-900">
+<body class="bg-stone-50 text-stone-900" th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
+<header th:replace="~{layout :: publicHeader}"></header>
 <main class="mx-auto max-w-3xl space-y-8 px-6 py-12" th:with="languagePath=${'/blog/' + article.id}">
     <nav th:replace="~{layout :: languages(${languagePath})}"></nav>
     <a class="underline" th:href="@{/blog(lang=${#locale.language})}" th:text="#{blog.title}"></a>
@@ -11,5 +12,6 @@
         <p class="whitespace-pre-line" th:each="paragraph : ${paragraphs}" th:text="${paragraph}"></p>
     </article>
 </main>
+<footer th:replace="~{layout :: publicFooter}"></footer>
 </body>
 </html>

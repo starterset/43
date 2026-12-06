@@ -1,0 +1,16 @@
+<!doctype html>
+<html th:replace="~{editor/layout :: page(#{editor.pages.sharedContacts}, ~{::section})}"
+      xmlns:th="http://www.thymeleaf.org">
+<section class="space-y-4">
+    <th:block th:replace="~{editor/layout :: domainError}"></th:block>
+    <form class="space-y-4" method="post" th:action="@{${path}}" th:object="${form}">
+        <input th:field="*{revision}" type="hidden">
+        <ul th:replace="~{editor/layout :: errors('*')}"></ul>
+        <div th:each="field : ${contactFields}">
+            <label th:for="${field}" th:text="#{${'editor.field.' + field}}"></label>
+            <input class="w-full rounded border px-3 py-2" th:field="*{__${field}__}">
+        </div>
+        <button class="rounded bg-stone-900 px-4 py-2 text-white" th:text="#{editor.save}"></button>
+    </form>
+</section>
+</html>

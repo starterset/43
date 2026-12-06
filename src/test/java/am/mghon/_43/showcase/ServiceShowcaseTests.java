@@ -109,7 +109,7 @@ class ServiceShowcaseTests {
     }
 
     @Test
-    void shouldFetchPublishedCardsInOneQueryWithAnEmptyPersistenceContext() throws Exception {
+    void shouldFetchPublishedCardsAndNavigationInTwoQueriesWithAnEmptyPersistenceContext() throws Exception {
         var visa = templates.save(new ServiceTemplate("visa", 2));
         var guided = templates.save(new ServiceTemplate("guided", 1));
         publish(visa, EN, "Visa assistance");
@@ -123,7 +123,7 @@ class ServiceShowcaseTests {
                 .andExpect(model().attribute("services", List.of(
                         new ServiceShowcaseService.ServiceCard(guided.id(), "Guided tours", "Guided tours summary"),
                         new ServiceShowcaseService.ServiceCard(visa.id(), "Visa assistance", "Visa assistance summary"))));
-        assertThat(statistics.getPrepareStatementCount() - before).isOne();
+        assertThat(statistics.getPrepareStatementCount() - before).isEqualTo(2);
     }
 
     @Test
