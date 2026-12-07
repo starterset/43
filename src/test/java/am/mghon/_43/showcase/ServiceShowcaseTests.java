@@ -18,7 +18,10 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import java.net.URI;
 import java.util.List;
+import java.util.Locale;
+import java.util.ResourceBundle;
 import java.util.regex.Pattern;
 
 import static am.mghon._43.catalog.TourLanguage.*;
@@ -75,7 +78,10 @@ class ServiceShowcaseTests {
         for (String lang : new String[]{"hy", "en", "ru"}) {
             mvc.perform(get("/services").param("lang", lang))
                     .andExpect(status().isOk())
-                    .andExpect(model().attribute("services", List.of()));
+                    .andExpect(model().attribute("services", List.of()))
+                    .andExpect(content().string(containsString(ResourceBundle
+                            .getBundle("messages", lang.equals("hy") ? Locale.ROOT : Locale.forLanguageTag(lang))
+                            .getString("services.empty"))));
         }
         mvc.perform(get("/")).andExpect(content().string(containsString("href=\"/services\"")));
     }
@@ -178,14 +184,21 @@ class ServiceShowcaseTests {
                 .andExpect(content().string(containsString("Request Visa assistance")))
                 .andExpect(content().string(containsString("/callback?serviceId=" + id + "&amp;lang=en")));
 
-        var page = mvc.perform(get("/callback").param("serviceId", id).param("lang", "ru"))
+        var detail = mvc.perform(get("/services/{id}", id).param("lang", "ru"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        var callbackLink = Pattern.compile("href=\"(/callback\\?serviceId=" + id + "&amp;lang=ru)\"")
+                .matcher(detail);
+        assertThat(callbackLink.find()).isTrue();
+
+        var page = mvc.perform(get(URI.create(callbackLink.group(1).replace("&amp;", "&"))))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Помощь с визой")))
                 .andExpect(content().string(containsString("/callback?serviceId=" + id + "&amp;lang=en")))
                 .andExpect(content().string(containsString("name=\"serviceId\" value=\"" + id + "\"")))
                 .andExpect(content().string(containsString("name=\"lang\" value=\"ru\"")))
                 .andReturn().getResponse().getContentAsString();
-        var switcher = Pattern.compile("<nav id=\"language-switch\"[^>]*>(.*?)</nav>", Pattern.DOTALL)
+        var switcher = Pattern.compile("<nav [^>]*id=\"language-switch\"[^>]*>(.*?)</nav>", Pattern.DOTALL)
                 .matcher(page);
         assertThat(switcher.find()).isTrue();
         String languageLinks = switcher.group(1);
@@ -236,7 +249,9 @@ class ServiceShowcaseTests {
     }
 
     private void assertUnavailable(long id, String lang) throws Exception {
-        mvc.perform(get("/services/{id}", id).param("lang", lang)).andExpect(status().isNotFound());
+        mvc.perform(get("/services/{id}", id).param("lang", lang))
+                .andExpect(status().isNotFound())
+                .andExpect(cookie().value("language", lang));
         mvc.perform(get("/callback").param("serviceId", Long.toString(id)).param("lang", lang))
                 .andExpect(status().isNotFound());
     }

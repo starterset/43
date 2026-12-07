@@ -5,14 +5,14 @@
 <th:block th:replace="~{layout :: header('/tours', 'main-content')}"></th:block>
 <main class="shell-main space-y-8" id="main-content" tabindex="-1">
     <a class="underline" th:href="@{/}" th:text="#{inquiry.home}"></a>
-    <h1 class="text-4xl font-semibold" th:text="#{catalog.title}"></h1>
+    <h1 class="text-title font-serif font-semibold" th:text="#{catalog.title}"></h1>
     <p th:if="${tours.isEmpty()}" th:text="#{catalog.empty}"></p>
-    <ul class="space-y-4" th:unless="${tours.isEmpty()}">
-        <li th:each="tour : ${tours}">
-            <h2 class="text-xl font-semibold">
-                <a class="underline" th:href="@{/tours/{id}(id=${tour.id})}" th:text="${tour.title}"></a>
+    <ul class="divide-y divide-basalt/25 border-y border-basalt/25" role="list" th:unless="${tours.isEmpty()}">
+        <li class="grid gap-2 py-6 md:grid-cols-3 md:gap-8" th:each="tour : ${tours}">
+            <h2 class="text-subheading font-serif font-semibold">
+                <a th:href="@{/tours/{id}(id=${tour.id})}" th:text="${tour.title}"></a>
             </h2>
-            <p th:text="${tour.summary}"></p>
+            <p class="md:col-span-2" th:text="${tour.summary}"></p>
         </li>
     </ul>
 </main>

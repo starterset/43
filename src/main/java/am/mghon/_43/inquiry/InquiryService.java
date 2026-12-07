@@ -79,8 +79,8 @@ class InquiryService {
         return details.findById(id).map(inquiry -> inquiry.detail(json));
     }
 
-    boolean confirmed(UUID submissionUuid) {
-        return details.existsBySubmissionUuid(submissionUuid);
+    Optional<ContactMethod> confirmedContactMethod(UUID submissionUuid) {
+        return details.findBySubmissionUuid(submissionUuid).map(Inquiry::contactMethod);
     }
 
     record Confirmation(long inquiryId, UUID submissionUuid) {

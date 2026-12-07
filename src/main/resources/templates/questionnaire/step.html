@@ -4,49 +4,36 @@
 <body hx-history="false"
       th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
 <th:block th:replace="~{layout :: header(${path}, 'questionnaire-content')}"></th:block>
-<main class="shell-main space-y-4" hx-history="false" hx-select-oob="#language-switch"
+<main class="shell-main max-w-reading space-y-4" hx-history="false" hx-on::after-settle="if (event.target === this) this.querySelector('h1').focus({preventScroll: true})"
+      hx-select-oob="#language-switch"
       tabindex="-1"
       hx-select="#questionnaire-content" hx-swap="outerHTML show:top" hx-target="#questionnaire-content"
       id="questionnaire-content">
-    <h1 class="text-4xl font-semibold" th:text="#{questionnaire.title}"></h1>
+    <h1 class="font-serif text-title font-semibold" tabindex="-1" th:text="#{questionnaire.title}"></h1>
     <p th:text="#{questionnaire.unavailable}" th:unless="${question != null}"></p>
     <th:block th:if="${question != null}">
-        <p th:text="#{questionnaire.progress(${number},${total})}"></p>
-        <ul class="space-y-4" id="questionnaire-errors" role="alert" th:if="${!errors.isEmpty()}">
-            <li th:each="error : ${errors}" th:text="#{${error}}"></li>
+        <div>
+            <label class="text-small font-semibold" for="questionnaire-progress"
+                   th:text="#{questionnaire.progress(${number},${total})}"></label>
+            <progress class="block h-2 w-full accent-sevan" id="questionnaire-progress"
+                      th:max="${total}" th:value="${number}"></progress>
+        </div>
+        <ul class="field-error space-y-2" id="questionnaire-errors" role="alert" th:if="${!errors.isEmpty()}">
+            <li th:each="error : ${errors}">
+                <a th:href="${dates ? '#questionnaire-departure' : '#questionnaire-choice-0'}"
+                   th:text="#{${error}}"></a>
+            </li>
         </ul>
         <form class="space-y-4" hx-boost="true" hx-push-url="true" method="post" th:action="@{${path}}">
-            <input name="questionKey" th:value="${question.key()}" type="hidden">
-            <fieldset class="space-y-4" th:aria-describedby="${errors.isEmpty() ? null : 'questionnaire-errors'}">
-                <legend class="font-semibold" th:text="${question.prompt(language)}"></legend>
-                <p th:text="#{questionnaire.optional}" th:unless="${question.required()}"></p>
-                <th:block th:if="${dates}">
-                    <p th:text="#{catalog.price.help}"></p>
-                    <label class="block">
-                        <span th:text="#{questionnaire.departure}"></span>
-                        <input class="block w-full rounded border px-3 py-2" name="departureDate" th:value="${form.departureDate()}"
-                               type="date">
-                    </label>
-                    <label class="block">
-                        <span th:text="#{questionnaire.month}"></span>
-                        <input class="block w-full rounded border px-3 py-2" name="preferredMonth" th:value="${form.preferredMonth()}"
-                               type="month">
-                    </label>
-                </th:block>
-                <th:block th:unless="${dates}">
-                    <label class="flex gap-4 rounded border px-3 py-2" th:each="option : ${question.options()}">
-                        <input name="choices" th:checked="${form.choices().contains(option.key())}" th:type="${multiple ? 'checkbox' : 'radio'}"
-                               th:value="${option.key()}">
-                        <span th:text="${option.label(language)}"></span>
-                    </label>
-                </th:block>
-            </fieldset>
+            <th:block th:replace="~{questionnaire/fields :: questionFields}"></th:block>
             <div class="flex flex-wrap gap-4">
-                <a class="underline" hx-boost="true"
+                <a class="inline-flex min-h-11 items-center" hx-boost="true"
                    th:href="@{/questionnaire/steps/{n}(n=${previous})}" th:if="${previous != null}" th:text="#{questionnaire.back}"></a>
-                <button class="rounded bg-stone-900 px-4 py-2 text-white" th:text="${last ? #messages.msg('questionnaire.seeResults') : #messages.msg('questionnaire.continue')}"
+                <button class="button-primary"
+                        th:text="${last ? #messages.msg('questionnaire.seeResults') : #messages.msg('questionnaire.continue')}"
                         type="submit"></button>
-                <button class="underline" name="skip" th:text="#{questionnaire.skip}" th:unless="${question.required()}"
+                <button class="button-secondary" name="skip" th:text="#{questionnaire.skip}"
+                        th:unless="${question.required()}"
                         type="submit" value="true"></button>
             </div>
         </form>

@@ -5,15 +5,17 @@
 <th:block th:replace="~{layout :: header('/about', 'main-content')}"></th:block>
 <main class="shell-main space-y-8" id="main-content" tabindex="-1">
     <a class="underline" th:href="@{/(lang=${#locale.language})}" th:text="#{inquiry.home}"></a>
-    <h1 class="text-4xl font-semibold" th:text="${copy.title}"></h1>
-    <section class="space-y-4">
-        <h2 class="text-xl font-semibold" th:text="#{pages.about.curators}"></h2>
-        <p class="whitespace-pre-line" th:each="paragraph : ${curatorParagraphs}" th:text="${paragraph}"></p>
-    </section>
-    <section class="space-y-4">
-        <h2 class="text-xl font-semibold" th:text="#{pages.about.selection}"></h2>
-        <p class="whitespace-pre-line" th:each="paragraph : ${selectionParagraphs}" th:text="${paragraph}"></p>
-    </section>
+    <article class="max-w-reading space-y-8">
+        <h1 class="text-title font-serif font-semibold" th:text="${copy.title}"></h1>
+        <section class="space-y-4">
+            <h2 class="text-subheading font-serif font-semibold" th:text="#{pages.about.curators}"></h2>
+            <p class="whitespace-pre-line" th:each="paragraph : ${curatorParagraphs}" th:text="${paragraph}"></p>
+        </section>
+        <section class="space-y-4">
+            <h2 class="text-subheading font-serif font-semibold" th:text="#{pages.about.selection}"></h2>
+            <p class="whitespace-pre-line" th:each="paragraph : ${selectionParagraphs}" th:text="${paragraph}"></p>
+        </section>
+    </article>
 </main>
 <footer th:replace="~{layout :: publicFooter}"></footer>
 </body>

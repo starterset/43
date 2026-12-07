@@ -4,21 +4,23 @@
     <a class="underline" hx-boost="true" th:href="@{/staff/editor/tours/{id}(id=${templateId})}"
        th:text="#{editor.tour.identifier(${templateId})}"></a>
     <p th:if="${#lists.isEmpty(rates)}" th:text="#{editor.rates.empty}"></p>
-    <table class="w-full" th:unless="${#lists.isEmpty(rates)}">
-        <thead>
-        <tr>
-            <th scope="col" th:text="#{editor.field.startDate}"></th>
-            <th scope="col" th:text="#{editor.field.endDate}"></th>
-            <th scope="col" th:text="#{editor.field.amountAmd}"></th>
-            <th scope="col" th:text="#{editor.actions}"></th>
-        </tr>
-        </thead>
-        <tbody>
-        <tr th:each="rate : ${rates}">
-            <td th:text="${rate.values.startDate}"></td>
-            <td th:text="${rate.values.endDate}"></td>
-            <td th:text="${rate.values.amountAmd}"></td>
-            <td class="flex flex-wrap gap-4">
+    <ul class="space-y-3" th:unless="${#lists.isEmpty(rates)}">
+        <li class="space-y-3 rounded-control border border-basalt/20 bg-white p-4" th:each="rate : ${rates}">
+            <dl class="grid gap-2 sm:grid-cols-3">
+                <div>
+                    <dt class="font-semibold" th:text="#{editor.field.startDate}"></dt>
+                    <dd th:text="${rate.values.startDate}"></dd>
+                </div>
+                <div>
+                    <dt class="font-semibold" th:text="#{editor.field.endDate}"></dt>
+                    <dd th:text="${rate.values.endDate}"></dd>
+                </div>
+                <div>
+                    <dt class="font-semibold" th:text="#{editor.field.amountAmd}"></dt>
+                    <dd th:text="${rate.values.amountAmd}"></dd>
+                </div>
+            </dl>
+            <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-4">
                 <a class="underline" hx-boost="true"
                    th:href="@{/staff/editor/tours/{id}/rates/{rateId}(id=${templateId},rateId=${rate.id})}"
                    th:text="#{editor.edit}"></a>
@@ -27,10 +29,9 @@
                     <input name="revision" th:value="${rate.revision}" type="hidden">
                     <button class="underline" th:text="#{editor.remove}"></button>
                 </form>
-            </td>
-        </tr>
-        </tbody>
-    </table>
+            </div>
+        </li>
+    </ul>
     <div th:if="${removal != null}" th:object="${removal}">
         <ul th:replace="~{editor/layout :: errors('*')}"></ul>
     </div>

@@ -123,9 +123,28 @@ class StaffIntegrationTests {
         service.provision(login, "initial password".toCharArray(), roles);
         MockHttpSession session = signedInSession(login);
 
-        mvc.perform(get("/staff").session(session)).andExpect(status().isOk());
+        String landing = mvc.perform(get("/staff").session(session)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        for (String link : Set.of("/tours", "/services", "/blog", "/pages", "/tags", "/questionnaire")) {
+            assertThat(landing.contains("href=\"/staff/editor" + link + "\"")).as(link).isEqualTo(editor);
+        }
+        assertThat(landing.contains("href=\"/staff/agent/inquiries\"")).isEqualTo(agent);
+        mvc.perform(post("/staff/logout").session(session)).andExpect(status().isForbidden());
         mvc.perform(get("/staff/editor/test").session(session)).andExpect(status().is(editor ? 200 : 403));
         mvc.perform(get("/staff/agent/test").session(session)).andExpect(status().is(agent ? 200 : 403));
+    }
+
+    @Test
+    void shouldRenderFailedLoginOnlyAfterAnAuthenticationFailure() throws Exception {
+        String loginPage = mvc.perform(get("/staff/login").param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(loginPage).contains("name=\"_csrf\"").doesNotContain("Sign-in failed.");
+        mvc.perform(post("/staff/login").param("username", "unknown").param("password", "wrong"))
+                .andExpect(status().isForbidden());
+        signIn("unknown", "wrong").andExpect(redirectedUrl("/staff/login?error"));
+        String failedPage = mvc.perform(get("/staff/login").param("error", "").param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(failedPage).contains("role=\"alert\"", "Sign-in failed. Check your username and password.");
     }
 
     @Test

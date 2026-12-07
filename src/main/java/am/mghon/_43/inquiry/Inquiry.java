@@ -75,6 +75,10 @@ public class Inquiry {
         this.snapshotJson = json.writeValueAsString(snapshot);
     }
 
+    ContactMethod contactMethod() {
+        return contactMethod;
+    }
+
     InquiryService.Detail detail(JsonMapper json) {
         var snapshot = InquirySnapshot.decode(schemaVersion, snapshotJson, json);
         return new InquiryService.Detail(id, travelerName, contactMethod, contactValue, consentedAt,

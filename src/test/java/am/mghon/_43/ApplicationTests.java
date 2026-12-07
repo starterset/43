@@ -14,10 +14,13 @@ import am.mghon._43.questionnaire.QuestionnaireQuestionRepository;
 import am.mghon._43.questionnaire.QuestionnaireScoringWeightRepository;
 import am.mghon._43.showcase.ServiceEditorService;
 import am.mghon._43.showcase.ServiceShowcaseService;
+import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -26,9 +29,14 @@ import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.util.Optional;
+
 import static org.hamcrest.Matchers.*;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(properties = {
@@ -91,7 +99,7 @@ class ApplicationTests {
                 .andExpect(content().string(containsString("<script defer src=\"/assets/htmx.min.js\"></script>")))
                 .andExpect(content().string(matchesPattern(
                         "(?s).*<body[^>]*>\\s*<a\\b[^>]*href=\"#main-content\"[^>]*>[^<]+</a>"
-                                + "\\s*<header\\b[^>]*>.*?</header>\\s*<main id=\"main-content\"[^>]*>"
+                                + "\\s*<header\\b[^>]*>.*?</header>\\s*<main\\b[^>]*id=\"main-content\"[^>]*>"
                                 + ".*?</main>\\s*<footer\\b[^>]*>.*?</footer>.*")));
     }
 
@@ -130,11 +138,12 @@ class ApplicationTests {
     }
 
     @Test
-    void shouldKeepPublicForbiddenErrorsGeneric() throws Exception {
+    void shouldShowLocalizedForbiddenCopyToAnonymousVisitors() throws Exception {
         mvc.perform(get("/error").requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 403)
                         .cookie(new Cookie("language", "ru")).accept("text/html"))
                 .andExpect(status().isForbidden())
-                .andExpect(content().string(containsString("<title>Страница недоступна</title>")))
+                .andExpect(content().string(containsString("<title>Доступ ограничен</title>")))
+                .andExpect(content().string(containsString("У вас нет доступа к этой странице.")))
                 .andExpect(content().string(not(containsString("/staff/logout"))));
     }
 
@@ -152,10 +161,26 @@ class ApplicationTests {
                         .cookie(new Cookie("language", "ru")).accept("text/html"))
                 .andExpect(status().isForbidden())
                 .andExpect(content().string(containsString("<title>Доступ ограничен</title>")))
-                .andExpect(content().string(containsString("У вашей учётной записи нет доступа к этой странице.")))
+                .andExpect(content().string(containsString("У вас нет доступа к этой странице.")))
                 .andExpect(content().string(containsString("href=\"/staff?lang=ru\"")))
                 .andExpect(content().string(containsString("action=\"/staff/logout\"")))
                 .andExpect(content().string(containsString("name=\"_csrf\"")));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "hy, Էջը չի գտնվել, Կարող եք վերադառնալ գլխավոր էջ",
+            "en, Page not found, You can return to the home page",
+            "ru, Страница не найдена, Вы можете вернуться на главную страницу"
+    })
+    void shouldShowLocalizedNotFoundRecovery(String language, String title, String guidance) throws Exception {
+        mvc.perform(get("/error").requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 404)
+                        .cookie(new Cookie("language", language)).accept("text/html"))
+                .andExpect(status().isNotFound())
+                .andExpect(content().string(containsString("<title>" + title + "</title>")))
+                .andExpect(content().string(containsString(guidance)))
+                .andExpect(content().string(containsString("href=\"/tours?lang=" + language + "\"")))
+                .andExpect(content().string(containsString("href=\"/callback?lang=" + language + "\"")));
     }
 
     @Test
@@ -167,8 +192,28 @@ class ApplicationTests {
                 .andExpect(content().string(containsString("<title>Էջն անհասանելի է</title>")))
                 .andExpect(content().string(containsString("href=\"/?lang=hy\">Վերադառնալ գլխավոր էջ</a>")))
                 .andExpect(content().string(not(containsString("Կարող եք վերադառնալ գլխավոր էջ"))))
-                .andExpect(content().string(not(containsString("Ձեր հաշիվը չունի"))))
+                .andExpect(content().string(not(containsString("Այս էջը դիտելու թույլտվություն չունեք"))))
                 .andExpect(content().string(not(containsString("internal detail"))));
+    }
+
+    @Test
+    void shouldRenderNotFoundCopyWhenTheAgentControllerCannotFindTheInquiry() throws Exception {
+        when(staffAccounts.findByLogin("agent")).thenReturn(Optional.of(StaffAccountFixtures.agent()));
+        mvc.perform(post("/staff/agent/inquiries/1/claim").with(user("agent").roles("AGENT"))
+                        .with(csrf()).cookie(new Cookie("language", "en")))
+                .andExpect(status().isNotFound())
+                .andExpect(model().attribute("status", 404))
+                .andExpect(content().string(containsString("<title>Page not found</title>")));
+    }
+
+    @Test
+    void shouldRenderGenericCopyWhenTheAgentControllerRejectsAnInvalidForm() throws Exception {
+        when(staffAccounts.findByLogin("agent")).thenReturn(Optional.of(StaffAccountFixtures.agent()));
+        mvc.perform(post("/staff/agent/inquiries/1/transition").with(user("agent").roles("AGENT"))
+                        .with(csrf()).cookie(new Cookie("language", "en")))
+                .andExpect(status().isBadRequest())
+                .andExpect(model().attribute("status", 400))
+                .andExpect(content().string(containsString("<title>This page is unavailable</title>")));
     }
 
     @Test

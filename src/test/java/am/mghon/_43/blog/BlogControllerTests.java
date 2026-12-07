@@ -22,6 +22,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
+import java.util.ResourceBundle;
 import java.util.regex.Pattern;
 
 import static am.mghon._43.catalog.TourLanguage.*;
@@ -367,11 +369,16 @@ class BlogControllerTests {
     }
 
     private void assertUnavailable(long id, String lang) throws Exception {
-        mvc.perform(get("/blog/{id}", id).param("lang", lang)).andExpect(status().isNotFound());
+        mvc.perform(get("/blog/{id}", id).param("lang", lang))
+                .andExpect(status().isNotFound())
+                .andExpect(cookie().value("language", lang));
     }
 
     private void assertEmptyIndex(String lang) throws Exception {
         mvc.perform(get("/blog").param("lang", lang)).andExpect(status().isOk())
-                .andExpect(model().attribute("articles", List.of()));
+                .andExpect(model().attribute("articles", List.of()))
+                .andExpect(content().string(containsString(ResourceBundle
+                        .getBundle("messages", lang.equals("hy") ? Locale.ROOT : Locale.forLanguageTag(lang))
+                        .getString("blog.empty"))));
     }
 }

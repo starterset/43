@@ -115,14 +115,138 @@ class QuestionnaireControllerTests {
     }
 
     @Test
+    void shouldStartFromHomeAndResumeThroughCompletion() throws Exception {
+        var session = loadHomeQuestion();
+        assertThat(service.journeyCounts()).isEqualTo(new JourneyCounts(0, 0, 0));
+
+        mvc.perform(post(step(1)).session(session).param("questionKey", "traveler-interests")
+                        .param("choices", "cultural-heritage", "natural-landscapes"))
+                .andExpect(status().isForbidden());
+        mvc.perform(answer(session, 1, "interests").param("choices", "cultural-heritage", "natural-landscapes"))
+                .andExpect(redirectedUrl(step(2)));
+        assertThat(state(session).answers.get("traveler-interests").choices())
+                .containsExactly("cultural-heritage", "natural-landscapes");
+
+        mvc.perform(get("/").session(session).cookie(ENGLISH))
+                .andExpect(content().string(containsString("href=\"/questionnaire\"")))
+                .andExpect(content().string(containsString("Resume questionnaire")))
+                .andExpect(content().string(not(containsString("action=\"" + step(1) + "\""))));
+        mvc.perform(get(ENTRY).session(session)).andExpect(redirectedUrl(step(2)));
+
+        for (int number = 2; number <= 6; number++) {
+            submitDefault(session, number);
+        }
+        mvc.perform(get(ENTRY).session(session)).andExpect(redirectedUrl(RESULTS));
+        mvc.perform(get(RESULTS).session(session)).andExpect(status().isOk());
+        assertThat(service.journeyCounts()).isEqualTo(new JourneyCounts(1, 1, 1));
+    }
+
+    @Test
+    void shouldValidateAnEmptyHomeSubmissionWithoutRecordingAStart() throws Exception {
+        var session = loadHomeQuestion();
+        mvc.perform(answer(session, 1, "interests"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Please answer this question to continue.")))
+                .andExpect(content().string(containsString("aria-describedby=\"questionnaire-errors\"")));
+        assertThat(service.journeyCounts()).isEqualTo(new JourneyCounts(0, 0, 0));
+    }
+
+    @Test
+    void shouldRejectAnOutdatedHomeQuestionAfterReordering() throws Exception {
+        var session = loadHomeQuestion();
+        var pace = service.questions().stream().filter(question -> question.key().equals("traveler-pace"))
+                .findFirst().orElseThrow();
+        updateQuestion(pace, 0, true);
+
+        mvc.perform(answer(session, 1, "interests").param("choices", "cultural-heritage"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("This question has changed. Please answer it again.")))
+                .andExpect(content().string(containsString("value=\"traveler-pace\"")));
+        mvc.perform(get("/").session(session).cookie(ENGLISH))
+                .andExpect(content().string(containsString("value=\"traveler-pace\"")))
+                .andExpect(content().string(containsString("type=\"radio\"")));
+        assertThat(service.journeyCounts()).isEqualTo(new JourneyCounts(0, 0, 0));
+    }
+
+    @Test
+    void shouldKeepHomeAlternativesAvailableWhenTheQuestionsAreRemoved() throws Exception {
+        var session = loadHomeQuestion();
+        service.questions().forEach(question -> updateQuestion(question, question.displayOrder(), false));
+
+        mvc.perform(get("/").session(session).cookie(ENGLISH))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("The questionnaire is currently unavailable.")))
+                .andExpect(content().string(not(containsString("action=\"" + step(1) + "\""))))
+                .andExpect(content().string(containsString("href=\"/tours\"")))
+                .andExpect(content().string(containsString("href=\"/callback\"")));
+        mvc.perform(answer(session, 1, "interests").param("choices", "cultural-heritage"))
+                .andExpect(redirectedUrl(ENTRY));
+        assertThat(service.journeyCounts()).isEqualTo(new JourneyCounts(0, 0, 0));
+    }
+
+    @Test
+    void shouldServeHomeWithinTheFirstPartyTransferBudget() throws Exception {
+        int heroBytes = responseBytes("/assets/home-landscape.webp");
+        int assetBytes = heroBytes + responseBytes("/assets/tailwind.css") + responseBytes("/assets/htmx.min.js");
+        assertThat(heroBytes).isBetween(1, 200_000);
+
+        for (String lang : List.of("hy", "en", "ru")) {
+            var home = mvc.perform(get("/").param("lang", lang))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(containsString("src=\"/assets/home-landscape.webp\"")))
+                    .andReturn().getResponse();
+            int totalBytes = assetBytes + home.getContentAsByteArray().length;
+            assertThat(totalBytes).as("Uncompressed initial home response bodies (%s)", lang).isLessThanOrEqualTo(500_000);
+            System.out.printf("Home payload (%s): %d bytes, including %d-byte hero%n", lang, totalBytes, heroBytes);
+        }
+    }
+
+    private int responseBytes(String path) throws Exception {
+        return mvc.perform(get(path)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray().length;
+    }
+
+    private MockHttpSession loadHomeQuestion() throws Exception {
+        var result = mvc.perform(get("/").cookie(ENGLISH))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().string(containsString("action=\"" + step(1) + "\"")))
+                .andExpect(content().string(containsString("name=\"_csrf\"")))
+                .andExpect(content().string(containsString("value=\"traveler-interests\"")))
+                .andExpect(content().string(containsString("type=\"checkbox\"")))
+                .andExpect(content().string(containsString("Find my tour")))
+                .andReturn();
+        return (MockHttpSession) result.getRequest().getSession(false);
+    }
+
+    private void updateQuestion(QuestionnaireQuestion question, int order, boolean active) {
+        question.update(question.category(), question.answerType(), order, active, question.required(),
+                question.prompt(TourLanguage.HY), question.prompt(TourLanguage.EN), question.prompt(TourLanguage.RU));
+    }
+
+    @Test
+    void shouldRenderAFocusableHeadingForQuestionnaireSwapsInEveryLanguage() throws Exception {
+        var session = completeQuestionnaire();
+        for (String lang : List.of("hy", "en", "ru")) {
+            for (String path : List.of(step(2), RESULTS)) {
+                var response = mvc.perform(get(path).session(session).param("lang", lang)
+                                .header("HX-Request", "true"))
+                        .andExpect(status().isOk())
+                        .andReturn().getResponse();
+                assertThat(response.getContentAsString())
+                        .contains("<html lang=\"" + lang + "\"")
+                        .contains("this.querySelector('h1').focus(")
+                        .containsPattern("<h1\\b[^>]*\\btabindex=\"-1\"[^>]*>");
+            }
+        }
+    }
+
+    @Test
     void shouldRenderAndSubmitEachStepWithoutJavaScriptAndDisplayPrivatePackagePricing() throws Exception {
         var tour = publish("Heritage day trip", "cultural-heritage", TourLanguage.EN);
         rates.save(new SeasonalRate(tour, LocalDate.of(2028, 5, 1), LocalDate.of(2028, 5, 31), 42000));
         publish("Second heritage trip", "cultural-heritage", TourLanguage.EN);
 
-        mvc.perform(get("/").cookie(ENGLISH))
-                .andExpect(content().string(containsString("href=\"/questionnaire\"")))
-                .andExpect(content().string(containsString("Find my tour")));
         var session = enter();
         assertThat(state(session).opaqueId).isNull();
         mvc.perform(get(RESULTS).session(session)).andExpect(redirectedUrl(step(1)));
@@ -134,6 +258,7 @@ class QuestionnaireControllerTests {
             mvc.perform(get(step(number)).session(session).cookie(ENGLISH))
                     .andExpect(status().isOk())
                     .andExpect(content().string(containsString("Question " + number + " of 6")))
+                    .andExpect(content().string(containsString("id=\"questionnaire-progress\"")))
                     .andExpect(content().string(containsString(questions[number - 1])))
                     .andExpect(content().string(containsString("action=\"" + step(number) + "\"")))
                     .andExpect(content().string(containsString("name=\"_csrf\"")));
@@ -148,7 +273,7 @@ class QuestionnaireControllerTests {
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(content().string(containsString("Heritage day trip")))
                 .andExpect(content().string(containsString("Cultural heritage")))
-                .andExpect(content().string(containsString("42,000 AMD")))
+                .andExpect(content().string(containsString("Estimated total for the whole party: 42,000 AMD")))
                 .andExpect(content().string(containsString("Request a quote")))
                 .andExpect(content().string(not(containsString(id.toString()))));
         var completed = journeys.findByOpaqueId(id).orElseThrow();
@@ -160,6 +285,21 @@ class QuestionnaireControllerTests {
         assertThat(journeys.findByOpaqueId(id).orElseThrow().completedAt()).isEqualTo(completed.completedAt());
         assertThat(service.journeyCounts()).isEqualTo(new JourneyCounts(1, 1, 0));
         mvc.perform(get(RESULTS)).andExpect(redirectedUrl(ENTRY));
+    }
+
+    @Test
+    void shouldRenderOnlyTheFirstThreeRankedMatchesInPrivateResults() throws Exception {
+        publish("First heritage match", "cultural-heritage", TourLanguage.EN);
+        publish("Second heritage match", "cultural-heritage", TourLanguage.EN);
+        publish("Third heritage match", "cultural-heritage", TourLanguage.EN);
+        publish("Fourth heritage match", "cultural-heritage", TourLanguage.EN);
+        var session = completeQuestionnaire();
+
+        mvc.perform(get(RESULTS).session(session).cookie(ENGLISH))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(result -> assertThat(result.getResponse().getContentAsString())
+                        .containsSubsequence("First heritage match", "Second heritage match", "Third heritage match")
+                        .doesNotContain("Fourth heritage match", state(session).opaqueId.toString()));
     }
 
     private static String packageCallbackLink(String html) {
@@ -187,6 +327,9 @@ class QuestionnaireControllerTests {
         mvc.perform(get(RESULTS).session(session).cookie(ENGLISH))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("hx-post=\"/questionnaire/results\"")))
+                .andExpect(content().string(containsString("hx-history=\"false\"")))
+                .andExpect(content().string(containsString("aria-live=\"polite\"")))
+                .andExpect(content().string(containsString("Update estimate")))
                 .andExpect(content().string(containsString("action=\"/questionnaire/results\"")))
                 .andExpect(content().string(containsString("name=\"_csrf\"")));
 
@@ -195,8 +338,8 @@ class QuestionnaireControllerTests {
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(content().string(containsString("Day 1: Village walk")))
                 .andExpect(content().string(containsString("Add Lake excursion")))
-                .andExpect(content().string(containsString("92,002 AMD")))
-                .andExpect(content().string(containsString("23,001 AMD")))
+                .andExpect(content().string(containsString("Estimated total for the whole party: 92,002 AMD")))
+                .andExpect(content().string(containsString("Estimated price per person: 23,001 AMD")))
                 .andExpect(content().string(not(containsString(state(session).opaqueId.toString()))));
 
         var restored = mvc.perform(selectItinerary(session, tour.id()).param("optionKeys", "", "lake"))
@@ -393,7 +536,9 @@ class QuestionnaireControllerTests {
         var session = enter();
         mvc.perform(answer(session, 1, "interests").header("HX-Request", "true"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("Please answer this question to continue.")));
+                .andExpect(content().string(containsString("Please answer this question to continue.")))
+                .andExpect(content().string(containsString("href=\"#questionnaire-choice-0\"")))
+                .andExpect(content().string(containsString("aria-describedby=\"questionnaire-errors\"")));
         mvc.perform(answer(session, 1, "interests").with(request -> {
                     request.setCookies(new Cookie("language", "ru"));
                     return request;
@@ -411,7 +556,8 @@ class QuestionnaireControllerTests {
             submitDefault(session, number);
         }
         mvc.perform(answer(session, 6, "dates").param("departureDate", "2028-02-30"))
-                .andExpect(content().string(containsString("Enter a valid departure date or preferred month.")));
+                .andExpect(content().string(containsString("Enter a valid departure date or preferred month.")))
+                .andExpect(content().string(containsString("href=\"#questionnaire-departure\"")));
         mvc.perform(answer(session, 6, "dates").param("departureDate", "2028-02-29")
                         .param("preferredMonth", "2028-02"))
                 .andExpect(content().string(containsString("Enter a valid departure date or preferred month.")));
@@ -429,7 +575,7 @@ class QuestionnaireControllerTests {
         translations.delete(translations.findByTemplateIdAndLanguage(tour.id(), TourLanguage.EN).orElseThrow());
         mvc.perform(get(RESULTS).session(session).cookie(ENGLISH))
                 .andExpect(content().string(containsString("Revise answers")))
-                .andExpect(content().string(containsString("Request a callback")))
+                .andExpect(content().string(containsString("Send preferences to an agent")))
                 .andExpect(content().string(containsString("href=\"/callback?questionnaire=true&amp;revision=")))
                 .andExpect(content().string(not(containsString("Heritage day trip"))));
     }
@@ -443,13 +589,13 @@ class QuestionnaireControllerTests {
         mvc.perform(answer(session, 6, "dates").param("skip", "true").param("departureDate", "2028-05-01"))
                 .andExpect(redirectedUrl(RESULTS));
         mvc.perform(get(RESULTS).session(session).cookie(ENGLISH))
-                .andExpect(content().string(containsString("Request a callback")));
+                .andExpect(content().string(containsString("Send preferences to an agent")));
         assertThat(state(session).shortlist.date()).isNull();
         var id = state(session).opaqueId;
         var first = journeys.findByOpaqueId(id).orElseThrow();
         assertThat(first.zeroMatch()).isTrue();
         mvc.perform(get(RESULTS).session(session).cookie(ENGLISH))
-                .andExpect(content().string(containsString("Request a callback")));
+                .andExpect(content().string(containsString("Send preferences to an agent")));
         assertThat(service.journeyCounts()).isEqualTo(new JourneyCounts(1, 1, 1));
 
         publish("Nature day trip", "natural-landscapes", TourLanguage.EN);
@@ -497,8 +643,8 @@ class QuestionnaireControllerTests {
         for (int number = 1; number <= 6; number++) {
             submitDefault(session, number);
         }
-        for (var label : Map.of("hy", "Զանգի հայտ ուղարկել", "en", "Request a callback",
-                "ru", "Заказать обратный звонок").entrySet()) {
+        for (var label : Map.of("hy", "Նախընտրություններն ուղարկել գործակալին", "en", "Send preferences to an agent",
+                "ru", "Отправить предпочтения агенту").entrySet()) {
             mvc.perform(get(RESULTS).session(session).param("lang", label.getKey()))
                     .andExpect(content().string(containsString("href=\"/callback?questionnaire=true&amp;revision=")))
                     .andExpect(content().string(containsString(label.getValue())));

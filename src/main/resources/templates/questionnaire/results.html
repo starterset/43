@@ -5,22 +5,27 @@
       th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
 <th:block th:replace="~{layout :: header(${path}, 'questionnaire-content')}"></th:block>
 <main class="shell-main space-y-4" hx-history="false" hx-select-oob="#language-switch"
+      hx-on::after-settle="if (event.target === this) this.querySelector('h1').focus({preventScroll: true})"
       tabindex="-1"
       hx-select="#questionnaire-content" hx-swap="outerHTML show:top" hx-target="#questionnaire-content"
       id="questionnaire-content">
-    <h1 class="text-4xl font-semibold" th:text="#{questionnaire.results.title}"></h1>
+    <h1 class="font-serif text-title font-semibold" tabindex="-1" th:text="#{questionnaire.results.title}"></h1>
     <p th:if="${tours.isEmpty()}" th:text="#{questionnaire.results.empty}"></p>
     <p role="alert" th:if="${selectionError == true and errorTemplate == null}"
        th:text="#{questionnaire.results.selectionError}"></p>
-    <ul class="space-y-4" th:unless="${tours.isEmpty()}">
-        <li class="space-y-4 rounded border bg-white px-4 py-2" th:each="tour : ${tours}">
-            <h2 class="font-semibold">
+    <ol class="max-w-reading list-decimal space-y-6 ps-6" th:unless="${tours.isEmpty()}">
+        <li class="space-y-4 rounded-panel border border-basalt/20 bg-white p-4 marker:font-semibold"
+            th:each="tour : ${tours}">
+            <h2 class="font-serif text-heading font-semibold">
                 <a class="underline" th:href="@{/tours/{id}(id=${tour.id()})}"
                    th:text="${tour.title()}"></a>
             </h2>
-            <ul class="px-3" th:aria-label="#{questionnaire.results.reasons}">
-                <li th:each="reason : ${tour.reasons()}" th:text="${reason}"></li>
-            </ul>
+            <div th:unless="${tour.reasons().isEmpty()}">
+                <h3 class="font-semibold" th:text="#{questionnaire.results.reasons}"></h3>
+                <ul class="list-disc ps-6">
+                    <li th:each="reason : ${tour.reasons()}" th:text="${reason}"></li>
+                </ul>
+            </div>
             <th:block th:with="preview=${tour.preview()}, previewId=|itinerary-preview-${tour.id()}|">
                 <form class="space-y-3" hx-swap="outerHTML" hx-trigger="change, submit"
                       method="post" th:action="@{/questionnaire/results}"
@@ -29,37 +34,42 @@
                     <input name="templateId" th:value="${tour.id()}" type="hidden">
                     <label class="block">
                         <span th:text="#{inquiry.partySize}"></span>
-                        <input class="rounded border px-2 py-1" min="1" name="partySize" required th:value="${preview.selection().partySize()}"
+                        <input class="field max-w-32" min="1" name="partySize" required
+                               th:value="${preview.selection().partySize()}"
                                type="number">
                     </label>
                     <label class="block" th:each="group : ${preview.swapGroups()}">
                         <span th:text="#{inquiry.itinerary.activity(${group.value[0].activityLabel()})}"></span>
-                        <select class="rounded border px-2 py-1" name="optionKeys">
+                        <select class="field" name="optionKeys">
                             <option th:text="#{inquiry.itinerary.keep}" value=""></option>
                             <option th:each="option : ${group.value}" th:selected="${preview.selection().optionKeys().contains(option.key())}"
                                     th:text="|${option.label()} (#{inquiry.detail.delta(${option.deltaAmd()})})|"
                                     th:value="${option.key()}"></option>
                         </select>
                     </label>
-                    <fieldset th:unless="${preview.extras().isEmpty()}">
-                        <legend th:text="#{questionnaire.results.extras}"></legend>
-                        <label class="block" th:each="option : ${preview.extras()}">
-                            <input name="optionKeys" th:checked="${preview.selection().optionKeys().contains(option.key())}" th:value="${option.key()}"
+                    <fieldset class="space-y-2" th:unless="${preview.extras().isEmpty()}">
+                        <legend class="font-semibold" th:text="#{questionnaire.results.extras}"></legend>
+                        <label class="flex min-h-11 items-center gap-3" th:each="option : ${preview.extras()}">
+                            <input class="accent-sevan" name="optionKeys"
+                                   th:checked="${preview.selection().optionKeys().contains(option.key())}"
+                                   th:value="${option.key()}"
                                    type="checkbox">
                             <span th:text="|${option.label()} (#{inquiry.detail.delta(${option.deltaAmd()})})|"></span>
                         </label>
                     </fieldset>
-                    <button class="rounded border px-3 py-1" th:text="#{questionnaire.results.update}"
+                    <button class="button-secondary" th:text="#{questionnaire.results.update}"
                             type="submit"></button>
                 </form>
                 <div aria-live="polite">
-                    <section class="space-y-2" th:id="${previewId}">
+                    <section class="panel space-y-2" hx-on::after-settle="this.querySelector('h3').focus()"
+                             th:id="${previewId}">
                         <p role="alert" th:if="${selectionError == true and errorTemplate == tour.id()}"
                            th:text="#{questionnaire.results.selectionError}"></p>
-                        <h3 class="font-semibold" th:text="#{catalog.itinerary}"></h3>
+                        <h3 class="font-semibold" tabindex="-1" th:text="#{catalog.itinerary}"></h3>
                         <p class="whitespace-pre-line" th:text="${preview.itinerary()}"></p>
                         <th:block th:if="${preview.total() != null}">
-                            <p th:text="#{questionnaire.results.price(${preview.total()})}"></p>
+                            <p class="font-semibold"
+                               th:text="#{questionnaire.results.partyTotal(${preview.total()})}"></p>
                             <p th:text="#{questionnaire.results.perPerson(${preview.perPerson()})}"></p>
                         </th:block>
                         <a class="underline"
@@ -69,11 +79,11 @@
                 </div>
             </th:block>
         </li>
-    </ul>
+    </ol>
     <div class="flex flex-wrap gap-4">
         <a class="underline" hx-boost="true" th:href="@{/questionnaire/steps/1}" th:text="#{questionnaire.revise}"></a>
         <a class="underline" th:href="@{/callback(questionnaire=true,revision=${revision})}" th:if="${tours.isEmpty()}"
-           th:text="#{questionnaire.send}"></a>
+           th:text="#{questionnaire.results.sendPreferences}"></a>
     </div>
 </main>
 <footer th:replace="~{layout :: publicFooter}"></footer>

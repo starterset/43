@@ -31,6 +31,17 @@ class MessageBundleTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"messages.properties", "messages_en.properties", "messages_ru.properties"})
+    void shouldDefineFoundationNavigationAndErrorCopyInEveryLocale(String bundle) throws IOException {
+        assertThat(loadBundle(bundle).stringPropertyNames()).contains(
+                "nav.skipToContent", "home.title", "staff.title",
+                "pages.nav.header", "pages.nav.footer", "pages.nav.about", "pages.nav.contacts",
+                "language.label", "language.hy", "language.en", "language.ru",
+                "error.title", "error.home", "error.403.title", "error.403.guidance",
+                "error.404.title", "error.404.guidance");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"messages.properties", "messages_en.properties", "messages_ru.properties"})
     void shouldHaveTextForEveryMessageKey(String bundle) throws IOException {
         var properties = loadBundle(bundle);
         for (String key : properties.stringPropertyNames()) {

@@ -68,10 +68,9 @@ class InquiryController {
     }
 
     @GetMapping("/callback/confirmation/{submissionUuid}")
-    String confirmation(@PathVariable UUID submissionUuid) {
-        if (!service.confirmed(submissionUuid)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        }
+    String confirmation(@PathVariable UUID submissionUuid, Model model) {
+        model.addAttribute("contactMethod", service.confirmedContactMethod(submissionUuid)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND)));
         return "inquiry-confirmation";
     }
 
@@ -119,7 +118,7 @@ class InquiryController {
             }
         }
         if (tourTemplateId != null) {
-            model.addAttribute("selectedTour", catalog.publishedTour(tourTemplateId, locale)
+            model.addAttribute("selectedTour", catalog.detail(tourTemplateId, locale)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND)));
         }
         try {
@@ -179,9 +178,16 @@ class InquiryController {
     private String redisplayForm(Model model, SubmissionKeys.Key key, InquiryForm form, Locale locale,
                                  HttpServletRequest request) {
         if (key.assisted()) {
-            renderAssisted(model, assisted.context(request.getSession(false), key, key.templateId()));
+            var context = assisted.context(request.getSession(false), key, key.templateId());
+            renderAssisted(model, context);
+            if (context.tour() != null && "inquiry.error.turnstile".equals(model.getAttribute("inquiryError"))) {
+                var preview = assisted.customize(context, form.selectedOptionKeys(), form.partySize());
+                model.addAttribute("reviewedItinerary", preview.itinerary());
+                model.addAttribute("adjustedEstimate", preview.estimate());
+                model.addAttribute("itineraryReview", form.itineraryReview());
+            }
         } else if (form != null && form.tourTemplateId() != null && form.serviceId() == null) {
-            catalog.publishedTour(form.tourTemplateId(), locale).ifPresent(tour -> model.addAttribute("selectedTour", tour));
+            catalog.detail(form.tourTemplateId(), locale).ifPresent(tour -> model.addAttribute("selectedTour", tour));
         }
         if (model.getAttribute("serviceId") instanceof Long id && id > 0
                 && (form == null || form.tourTemplateId() == null)) {

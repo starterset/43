@@ -4,12 +4,14 @@
 <body th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
 <th:block th:replace="~{layout :: header(${'/services/' + service.id}, 'main-content')}"></th:block>
 <main class="shell-main space-y-8" id="main-content" tabindex="-1">
-    <a class="underline" th:href="@{/services}" th:text="#{services.title}"></a>
-    <h1 class="text-4xl font-semibold" th:text="${service.title}"></h1>
-    <p class="whitespace-pre-line" th:text="${service.description}"></p>
-    <a class="inline-block rounded bg-stone-900 px-4 py-2 text-white"
-       th:href="@{/callback(serviceId=${service.id},lang=${#locale.language})}"
-       th:text="${service.callToAction}"></a>
+    <a class="underline" th:href="@{/services(lang=${#locale.language})}" th:text="#{services.title}"></a>
+    <article class="max-w-reading space-y-6">
+        <h1 class="text-title font-serif font-semibold" th:text="${service.title}"></h1>
+        <p class="whitespace-pre-line" th:text="${service.description}"></p>
+        <a class="button-primary"
+           th:href="@{/callback(serviceId=${service.id},lang=${#locale.language})}"
+           th:text="${service.callToAction}"></a>
+    </article>
 </main>
 <footer th:replace="~{layout :: publicFooter}"></footer>
 </body>

@@ -4,8 +4,8 @@
 <body th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
 <th:block th:replace="~{layout :: header(${null}, 'main-content')}"></th:block>
 <main class="shell-main space-y-8" id="main-content" tabindex="-1">
-    <h1 class="text-4xl font-semibold" th:text="#{inquiry.confirmation.title}"></h1>
-    <p th:text="#{inquiry.confirmation.body}"></p>
+    <h1 class="text-title font-semibold" th:text="#{inquiry.confirmation.title}"></h1>
+    <p th:text="#{${'inquiry.confirmation.' + contactMethod.name()}}"></p>
     <a class="underline" th:href="@{/}" th:text="#{inquiry.home}"></a>
 </main>
 <footer th:replace="~{layout :: publicFooter}"></footer>

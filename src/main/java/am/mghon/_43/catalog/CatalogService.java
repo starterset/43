@@ -25,7 +25,7 @@ public class CatalogService {
                 .toList();
     }
 
-    Optional<TourDetail> detail(long id, Locale locale) {
+    public Optional<TourDetail> detail(long id, Locale locale) {
         return publishedTranslation(id, locale).map(tour -> {
             var template = tour.template();
             return new TourDetail(id, tour.title(), tour.summary(), tour.whomItSuits(), template.pace(),

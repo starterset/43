@@ -4,19 +4,27 @@
 <body>
 <th:block th:replace="~{layout :: header('/staff', 'main-content')}"></th:block>
 <main class="shell-main space-y-8" id="main-content" tabindex="-1">
-    <h1 class="text-4xl font-semibold" th:text="#{staff.title}"></h1>
-    <a class="underline" th:href="@{/staff/agent/inquiries}" th:if="${inquiryAgent}"
-       th:text="#{inquiry.queue.title}"></a>
-    <a class="underline" th:href="@{/staff/editor/tours}" th:if="${catalogEditor}"
-       th:text="#{editor.tours}"></a>
-    <a class="underline" th:href="@{/staff/editor/services}" th:if="${catalogEditor}"
-       th:text="#{editor.services}"></a>
-    <a class="underline" th:href="@{/staff/editor/blog}" th:if="${catalogEditor}"
-       th:text="#{editor.blog}"></a>
-    <a class="underline" th:href="@{/staff/editor/pages}" th:if="${catalogEditor}"
-       th:text="#{editor.pages}"></a>
+    <h1 class="text-heading font-semibold" th:text="#{staff.title}"></h1>
+    <nav class="grid max-w-reading gap-4 sm:grid-cols-2" th:aria-label="#{staff.title}">
+        <a class="rounded-control border border-basalt/20 bg-white p-3" th:href="@{/staff/agent/inquiries}"
+           th:if="${inquiryAgent}" th:text="#{inquiry.queue.title}"></a>
+        <th:block th:if="${catalogEditor}">
+            <a class="rounded-control border border-basalt/20 bg-white p-3"
+               th:href="@{/staff/editor/tours}" th:text="#{editor.tours}"></a>
+            <a class="rounded-control border border-basalt/20 bg-white p-3"
+               th:href="@{/staff/editor/services}" th:text="#{editor.services}"></a>
+            <a class="rounded-control border border-basalt/20 bg-white p-3"
+               th:href="@{/staff/editor/blog}" th:text="#{editor.blog}"></a>
+            <a class="rounded-control border border-basalt/20 bg-white p-3"
+               th:href="@{/staff/editor/pages}" th:text="#{editor.pages}"></a>
+            <a class="rounded-control border border-basalt/20 bg-white p-3"
+               th:href="@{/staff/editor/tags}" th:text="#{editor.tags}"></a>
+            <a class="rounded-control border border-basalt/20 bg-white p-3"
+               th:href="@{/staff/editor/questionnaire}" th:text="#{editor.questionnaire.title}"></a>
+        </th:block>
+    </nav>
     <form method="post" th:action="@{/staff/logout}">
-        <button class="rounded bg-stone-900 px-4 py-2 text-white" th:text="#{staff.logout}" type="submit"></button>
+        <button class="button-secondary" th:text="#{staff.logout}" type="submit"></button>
     </form>
 </main>
 </body>

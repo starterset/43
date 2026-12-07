@@ -5,8 +5,8 @@
 <th:block th:replace="~{layout :: header(${'/blog/' + article.id}, 'main-content')}"></th:block>
 <main class="shell-main space-y-8" id="main-content" tabindex="-1">
     <a class="underline" th:href="@{/blog(lang=${#locale.language})}" th:text="#{blog.title}"></a>
-    <article class="space-y-4">
-        <h1 class="text-4xl font-semibold" th:text="${article.title}"></h1>
+    <article class="max-w-reading space-y-4">
+        <h1 class="text-title font-serif font-semibold" th:text="${article.title}"></h1>
         <time th:datetime="${article.date}" th:text="${article.date}"></time>
         <p class="whitespace-pre-line" th:each="paragraph : ${paragraphs}" th:text="${paragraph}"></p>
     </article>

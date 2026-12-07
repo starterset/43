@@ -163,4 +163,34 @@
     border-radius: var(--radius-panel);
     background-color: var(--color-tuff);
   }
+
+  .editor-main form.space-y-4 {
+    max-inline-size: var(--container-reading);
+  }
+
+  .editor-main fieldset {
+    min-inline-size: 0;
+  }
+
+  .editor-main label,
+  .editor-main :is(input:not([type=hidden], [type=checkbox], [type=radio]), select, textarea) {
+    display: block;
+  }
+
+  .editor-main :is(input:not([type=hidden], [type=checkbox], [type=radio]), select, textarea) {
+    inline-size: 100%;
+    min-block-size: 2.75rem;
+    border-color: var(--color-basalt);
+    background-color: var(--color-white);
+  }
+
+  .editor-main button {
+    min-block-size: 2.75rem;
+  }
+
+  @media (width < 40rem) {
+    .editor-main form button {
+      inline-size: 100%;
+    }
+  }
 }

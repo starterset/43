@@ -279,6 +279,7 @@ class InquiryIntegrationTests {
                 .andExpect(content().string(containsString("href=\"/callback?tourTemplateId=" + tour
                         + "&amp;" + field + "=" + value + "&amp;lang=ru\"")))
                 .andExpect(content().string(containsString("Spring hike")))
+                .andExpect(content().string(containsString("Day 1: Forest trail")))
                 .andReturn().getModelAndView();
         String key = ((InquiryForm) page.getModel().get("inquiryForm")).submissionKey();
         updatePrice(rate.id(), 180000L);
@@ -810,7 +811,14 @@ class InquiryIntegrationTests {
         long selected = publishService("retention", TourLanguage.EN, "Retained service");
         String key = keys.issue();
         when(turnstile.verify("challenge")).thenReturn(false);
-        mvc.perform(serviceRequest(key, selected, "en")).andExpect(status().isForbidden());
+        String failedChallenge = mvc.perform(serviceRequest(key, selected, "en"))
+                .andExpect(status().isForbidden()).andExpect(view().name("inquiry-form"))
+                .andExpect(content().string(containsString("aria-describedby=\"challenge-error\"")))
+                .andExpect(content().string(containsString("Complete the verification and try again.")))
+                .andExpect(content().string(containsString("Retained service")))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(formValue(failedChallenge, "submissionKey")).isEqualTo(key);
+        assertThat(formValue(failedChallenge, "preferredMonth")).isEqualTo("2027-05");
         assertThat(count("inquiry")).isZero();
         assertThat(count("lead_notification")).isZero();
 
@@ -987,20 +995,20 @@ class InquiryIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Day 1: Village walk")))
                 .andExpect(content().string(containsString("Add Lake excursion")))
-                .andExpect(content().string(containsString("Estimated package price: 92,002 AMD")))
+                .andExpect(content().string(containsString("Estimated total for the whole party: 92,002 AMD")))
                 .andExpect(content().string(containsString("Estimated price per person: 23,001 AMD")));
         mvc.perform(selectResultOptions(session, tour, "", "lake"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString("Day 1: Village walk"))))
                 .andExpect(content().string(containsString("Add Lake excursion")))
-                .andExpect(content().string(containsString("Estimated package price: 107,002 AMD")))
+                .andExpect(content().string(containsString("Estimated total for the whole party: 107,002 AMD")))
                 .andExpect(content().string(containsString("Estimated price per person: 26,751 AMD")));
         mvc.perform(selectResultOptions(session, tour, "village", "lake"))
                 .andExpect(content().string(containsString("Day 1: Village walk")));
         mvc.perform(selectResultOptions(session, tour, "museum", "lake", "picnic"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Add Picnic lunch")))
-                .andExpect(content().string(containsString("Estimated package price: 110,002 AMD")))
+                .andExpect(content().string(containsString("Estimated total for the whole party: 110,002 AMD")))
                 .andExpect(content().string(containsString("Estimated price per person: 27,501 AMD")));
 
         var displayed = QuestionnaireSession.displayedResult(session);
@@ -1019,6 +1027,7 @@ class InquiryIntegrationTests {
                         .param("optionKeys", selected.optionKeys().toArray(String[]::new)))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("110,002 AMD")))
+                .andExpect(content().string(containsString("Review the itinerary and estimate before sending your request.")))
                 .andExpect(content().string(containsString("27,501 AMD")))
                 .andReturn().getModelAndView();
         String reviewToken = (String) finalReview.getModel().get("itineraryReview");
@@ -1588,11 +1597,17 @@ class InquiryIntegrationTests {
         String location = mvc.perform(submitted).andExpect(status().isSeeOther())
                 .andReturn().getResponse().getRedirectedUrl();
         mvc.perform(get(location).param("lang", "en")).andExpect(status().isOk())
-                .andExpect(content().string(containsString("Callback request received")));
-        mvc.perform(post("/callback").with(csrf()).param("submissionKey", key).param("destination", "Georgia")
+                .andExpect(content().string(containsString("Callback request received")))
+                .andExpect(content().string(containsString("An agent will follow up by email.")))
+                .andExpect(content().string(not(containsString("a@example.com"))));
+        mvc.perform(submitted).andExpect(status().isSeeOther()).andExpect(redirectedUrl(location));
+        mvc.perform(post("/callback").with(csrf()).cookie(new Cookie("language", "en"))
+                        .param("submissionKey", key).param("destination", "Georgia")
                         .param("travelerName", "Traveler").param("partySize", "2").param("preferredMonth", "2027-05")
                         .param("contactMethod", "EMAIL").param("email", "a@example.com").param("consent", "true"))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict()).andExpect(view().name("inquiry-refresh"))
+                .andExpect(content().string(containsString("Your original request is still on file.")));
+        verify(turnstile, times(1)).verify("challenge");
         long id = jdbc.sql("SELECT id FROM inquiry").query(Long.class).single();
         String detail = "/staff/agent/inquiries/" + id;
         String agent = provision("callback-agent", "agent");
@@ -1615,15 +1630,22 @@ class InquiryIntegrationTests {
         String key = keys.issue();
         var language = mvc.perform(get("/callback").param("lang", "en"))
                 .andExpect(content().string(not(containsString("checked=\"checked\""))))
+                .andExpect(content().string(containsString("placeholder=\"YYYY-MM\"")))
+                .andExpect(content().string(containsString("<fieldset class=\"min-w-0 space-y-4\" id=\"exact-travel-dates\"")))
+                .andExpect(content().string(containsString("<fieldset class=\"min-w-0\" id=\"preferred-travel-month\"")))
                 .andReturn().getResponse().getCookie("language");
         mvc.perform(post("/callback").with(csrf()).cookie(language)
                         .param("submissionKey", key).param("destination", "Armenia").param("partySize", "many"))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().string(containsString("Enter a positive whole number of travelers.")))
+                .andExpect(content().string(containsString("aria-describedby=\"partySize-error\"")))
+                .andExpect(content().string(containsString("id=\"partySize-error\"")))
+                .andExpect(content().string(containsString("name=\"destination\" value=\"Armenia\"")))
                 .andExpect(content().string(containsString(key)));
         when(clock.instant()).thenReturn(NOW.plus(Duration.ofHours(24)));
         mvc.perform(post("/callback").with(csrf()).cookie(language).param("submissionKey", key))
                 .andExpect(status().isBadRequest())
+                .andExpect(view().name("inquiry-refresh"))
                 .andExpect(content().string(containsString("This form is no longer valid.")));
         assertThat(count("inquiry")).isZero();
         verifyNoInteractions(turnstile);
@@ -1774,6 +1796,9 @@ class InquiryIntegrationTests {
         String other = provision("mvc-claim-loser", "agent", "editor");
         String editor = provision("mvc-claim-editor", "editor");
         String queue = "/staff/agent/inquiries";
+        mvc.perform(get(queue).with(user(agent)).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("There are no open inquiries.")));
         long id = submitInquiry();
         String path = queue + "/" + id;
         String transition = path + "/transition";
@@ -1807,6 +1832,8 @@ class InquiryIntegrationTests {
                         .cookie(language).header("HX-Request", "true"))
                 .andExpect(status().isConflict())
                 .andExpect(content().string(containsString("id=\"inquiry-detail\"")))
+                .andExpect(content().string(containsString("role=\"alert\"")))
+                .andExpect(content().string(containsString("Review the current details.")))
                 .andExpect(content().string(containsString("Claimed")))
                 .andExpect(content().string(not(containsString("Claim inquiry"))))
                 .andExpect(content().string(not(containsString("<!doctype html>"))));
@@ -1857,13 +1884,13 @@ class InquiryIntegrationTests {
         Instant expiresAt = closedAt.plus(Duration.ofDays(90));
         fixClockAt(expiresAt.minus(1, ChronoUnit.MICROS));
         assertThat(retention.deleteExpired()).isZero();
-        assertThat(service.confirmed(submission.submissionUuid())).isTrue();
+        assertThat(service.confirmedContactMethod(submission.submissionUuid())).isPresent();
         assertDependentsPresent(submission.inquiryId(), true);
 
         fixClockAt(expiresAt);
         assertThat(retention.deleteExpired()).isEqualTo(1);
         assertThat(workflow.findById(submission.inquiryId())).isEmpty();
-        assertThat(service.confirmed(submission.submissionUuid())).isFalse();
+        assertThat(service.confirmedContactMethod(submission.submissionUuid())).isEmpty();
         assertDependentsPresent(submission.inquiryId(), false);
         assertThat(retention.deleteExpired()).isZero();
     }

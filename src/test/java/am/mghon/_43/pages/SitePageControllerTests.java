@@ -3,6 +3,7 @@ package am.mghon._43.pages;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.catalog.TranslationStatus;
 import jakarta.persistence.EntityManager;
+import jakarta.servlet.RequestDispatcher;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,6 +26,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
+import java.util.ResourceBundle;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -72,13 +74,14 @@ class SitePageControllerTests {
     private static void assertNavigation(String html, TourLanguage language, boolean about, boolean contacts) {
         assertThat(html).as("Public landmarks for %s", language)
                 .containsSubsequence("href=\"#main-content\"", "<header", "</header>",
-                        "<main id=\"main-content\"", "</main>", "<footer", "</footer>");
+                        "<main", "id=\"main-content\"", "</main>", "<footer", "</footer>");
         for (String element : List.of("header", "footer")) {
             var region = Pattern.compile("<" + element + "\\b[^>]*>(.*?)</" + element + ">", Pattern.DOTALL)
                     .matcher(html);
             assertThat(region.find()).as("%s landmark for %s", element, language).isTrue();
             String content = region.group(1);
             assertThat(content).contains("<nav ");
+            assertNavLink(content, element, "staff", language, element.equals("footer"));
             assertNavLink(content, element, ABOUT, language, about);
             assertNavLink(content, element, CONTACTS, language, contacts);
         }
@@ -120,7 +123,7 @@ class SitePageControllerTests {
                 "aria-label=\"Language\"",
                 ">English</a>",
                 "</header>",
-                "<main id=\"main-content\"",
+                "<main", "id=\"main-content\"",
                 "</main>",
                 "<footer",
                 "href=\"/staff?lang=en\">Staff workspace</a>",
@@ -250,8 +253,10 @@ class SitePageControllerTests {
         publish(CONTACTS, language);
         String html = page("/contacts", language);
         var expected = copy(CONTACTS, language);
-        assertThat(html).contains(expected.title(), expected.intro(), expected.address(), expected.hours(),
-                CHANNELS.email(), CHANNELS.phone(), CHANNELS.telegram(), CHANNELS.whatsapp());
+        assertThat(html).contains(expected.title(), expected.intro(), expected.address(), expected.hours())
+                .containsSubsequence("<section", "aria-labelledby=\"contact-channels-heading\"",
+                        CHANNELS.email(), CHANNELS.phone(), CHANNELS.telegram(), CHANNELS.whatsapp(),
+                        "href=\"/callback?lang=" + tag(language) + "\"", "</section>");
         var link = CALLBACK_LINK.matcher(html);
         assertThat(link.find()).isTrue();
         assertThat(link.group(1)).isEqualTo("/callback?lang=" + tag(language));
@@ -311,7 +316,19 @@ class SitePageControllerTests {
             assertThat(html).contains(copy(key, language).title());
             assertNavigation(html, language, about, contacts);
         } else {
-            mvc.perform(get("/" + key).param("lang", tag(language))).andExpect(status().isNotFound());
+            String lang = tag(language);
+            var response = mvc.perform(get("/" + key).param("lang", lang))
+                    .andExpect(status().isNotFound())
+                    .andExpect(cookie().value("language", lang))
+                    .andReturn().getResponse();
+            // MockMvc does not perform the servlet container's error dispatch.
+            var error = mvc.perform(get("/error").requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 404)
+                            .cookie(response.getCookie("language")).accept("text/html"))
+                    .andExpect(status().isNotFound()).andReturn().getResponse();
+            String title = ResourceBundle.getBundle("messages", lang.equals("hy") ? Locale.ROOT : Locale.forLanguageTag(lang))
+                    .getString("error.404.title");
+            assertThat(error.getContentAsString(StandardCharsets.UTF_8))
+                    .contains("<html lang=\"" + lang + "\">", "<title>" + title + "</title>");
         }
     }
 

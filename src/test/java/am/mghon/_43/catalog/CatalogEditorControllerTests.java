@@ -191,9 +191,10 @@ class CatalogEditorControllerTests {
         String path = OPTIONS + "/12";
         doThrow(new CatalogEditException(CatalogEditException.Code.STALE_EDIT))
                 .when(options).update(3, 12, EXTRA, update);
-        mvc.perform(optionSubmit(path, "-7002").param("revision", revision(path)))
+        mvc.perform(optionSubmit(path, "-7002").param("revision", revision(path)).header("HX-Request", "true"))
                 .andExpect(status().isConflict())
                 .andExpect(content().string(containsString("This record changed. Reload the page before trying again.")))
+                .andExpect(content().string(containsString("href=\"" + path + "\">Reload editor</a>")))
                 .andExpect(content().string(containsString("value=\"-7002\"")));
     }
 

@@ -10,5 +10,4 @@ public interface InquiryDetailsRepository extends Repository<Inquiry, Long> {
 
     Optional<Inquiry> findBySubmissionUuid(UUID submissionUuid);
 
-    boolean existsBySubmissionUuid(UUID submissionUuid);
 }

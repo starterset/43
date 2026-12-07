@@ -1,0 +1,31 @@
+<th:block th:fragment="questionFields" xmlns:th="http://www.thymeleaf.org">
+    <input name="questionKey" th:value="${question.key()}" type="hidden">
+    <fieldset class="space-y-4" th:aria-describedby="${errors.isEmpty() ? null : 'questionnaire-errors'}">
+        <legend class="text-subheading font-semibold" th:text="${question.prompt(language)}"></legend>
+        <p th:text="#{questionnaire.optional}" th:unless="${question.required()}"></p>
+        <th:block th:if="${dates}">
+            <p th:text="#{catalog.price.help}"></p>
+            <label class="block">
+                <span th:text="#{questionnaire.departure}"></span>
+                <input class="field" id="questionnaire-departure" name="departureDate"
+                       th:aria-invalid="${errors.isEmpty() ? null : true}"
+                       th:value="${form.departureDate()}" type="date">
+            </label>
+            <label class="block">
+                <span th:text="#{questionnaire.month}"></span>
+                <input class="field" id="questionnaire-month" name="preferredMonth" th:aria-invalid="${errors.isEmpty() ? null : true}"
+                       th:value="${form.preferredMonth()}" type="month">
+            </label>
+        </th:block>
+        <th:block th:unless="${dates}">
+            <label class="flex min-h-11 items-center gap-4 rounded-control border border-basalt bg-white px-3 py-2"
+                   th:each="option, status : ${question.options()}">
+                <input class="accent-sevan" name="choices" th:checked="${form.choices().contains(option.key())}"
+                       th:id="|questionnaire-choice-${status.index}|"
+                       th:type="${multiple ? 'checkbox' : 'radio'}"
+                       th:value="${option.key()}">
+                <span th:text="${option.label(language)}"></span>
+            </label>
+        </th:block>
+    </fieldset>
+</th:block>

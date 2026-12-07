@@ -3,13 +3,14 @@
 <head th:replace="~{layout :: head(#{services.title})}"></head>
 <body th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
 <th:block th:replace="~{layout :: header('/services', 'main-content')}"></th:block>
-<main class="shell-main space-y-8" id="main-content" tabindex="-1">
-    <a class="underline" th:href="@{/}" th:text="#{inquiry.home}"></a>
-    <h1 class="text-4xl font-semibold" th:text="#{services.title}"></h1>
+<main class="shell-main space-y-6" id="main-content" tabindex="-1">
+    <a th:href="@{/(lang=${#locale.language})}" th:text="#{inquiry.home}"></a>
+    <h1 class="text-title font-serif font-semibold" th:text="#{services.title}"></h1>
     <p th:if="${services.isEmpty()}" th:text="#{services.empty}"></p>
-    <ul class="space-y-4" th:unless="${services.isEmpty()}">
-        <li th:each="service : ${services}">
-            <h2 class="text-xl font-semibold">
+    <ul class="max-w-reading divide-y divide-basalt/25 border-y border-basalt/25" role="list"
+        th:unless="${services.isEmpty()}">
+        <li class="space-y-2 py-4" th:each="service : ${services}">
+            <h2 class="text-subheading font-serif font-semibold">
                 <a class="underline" th:href="@{/services/{id}(id=${service.id},lang=${#locale.language})}"
                    th:text="${service.title}"></a>
             </h2>

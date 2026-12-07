@@ -3,14 +3,31 @@
 <head th:replace="~{layout :: head(#{home.title})}"></head>
 <body th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
 <th:block th:replace="~{layout :: header('/', 'main-content')}"></th:block>
-<main class="shell-main space-y-8" id="main-content" tabindex="-1">
-    <h1 class="text-4xl font-semibold" th:text="#{home.title}"></h1>
-    <p><a class="rounded bg-stone-900 px-4 py-2 text-white" th:href="@{/questionnaire}"
-          th:text="#{questionnaire.title}"></a></p>
-    <p><a class="underline" th:href="@{/tours}" th:text="#{catalog.title}"></a></p>
-    <p><a class="underline" th:href="@{/services}" th:text="#{services.title}"></a></p>
-    <p><a class="underline" th:href="@{/blog}" th:text="#{blog.title}"></a></p>
-    <p><a class="underline" th:href="@{/callback}" th:text="#{inquiry.title}"></a></p>
+<main class="shell-main" id="main-content" tabindex="-1">
+    <section class="relative overflow-hidden rounded-panel md:p-8">
+        <img alt="" class="aspect-[4/3] w-full object-cover md:absolute md:inset-0 md:h-full"
+             fetchpriority="high" height="540" th:src="@{/assets/home-landscape.webp}" width="960">
+        <div class="relative max-w-reading space-y-6 rounded-panel bg-mist p-4 md:p-8">
+            <h1 class="text-title font-serif font-semibold" th:text="#{home.title}"></h1>
+            <form class="space-y-4" method="post" th:action="@{/questionnaire/steps/1}"
+                  th:if="${question != null}">
+                <th:block th:replace="~{questionnaire/fields :: questionFields}"></th:block>
+                <button class="button-cta" th:text="#{questionnaire.title}" type="submit"></button>
+            </form>
+            <a class="button-primary" th:href="@{/questionnaire}" th:if="${resumeQuestionnaire}"
+               th:text="#{home.questionnaire.resume}"></a>
+            <p th:if="${question == null and resumeQuestionnaire == null}" th:text="#{questionnaire.unavailable}"></p>
+            <div class="flex flex-wrap gap-4">
+                <a class="button-secondary" th:href="@{/tours}" th:text="#{catalog.title}"></a>
+                <a class="button-secondary" th:href="@{/callback}" th:text="#{inquiry.title}"></a>
+            </div>
+        </div>
+    </section>
+    <p class="mt-2 text-small" th:text="#{home.photoCredit}"></p>
+    <div class="mt-6 flex flex-wrap gap-4">
+        <a th:href="@{/services}" th:text="#{services.title}"></a>
+        <a th:href="@{/blog}" th:text="#{blog.title}"></a>
+    </div>
 </main>
 <footer th:replace="~{layout :: publicFooter}"></footer>
 </body>

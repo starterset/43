@@ -4,7 +4,7 @@
 <head th:replace="~{layout :: head(${title})}"></head>
 <body>
 <th:block th:replace="~{layout :: header(${path}, 'main-content')}"></th:block>
-<main class="shell-main space-y-8" hx-history="false" id="main-content" tabindex="-1">
+<main class="shell-main editor-main space-y-6" hx-history="false" id="main-content" tabindex="-1">
     <nav class="flex flex-wrap gap-4" hx-boost="true" th:aria-label="#{staff.title}">
         <a class="underline" hx-boost="false" th:href="@{/staff}" th:text="#{staff.title}"></a>
         <a class="underline" th:href="@{/staff/editor/tours}" th:text="#{editor.tours}"></a>
@@ -14,16 +14,18 @@
         <a class="underline" th:href="@{/staff/editor/tags}" th:text="#{editor.tags}"></a>
         <a class="underline" th:href="@{/staff/editor/questionnaire}" th:text="#{editor.questionnaire.title}"></a>
     </nav>
-    <h1 class="text-4xl font-semibold" th:text="${title}"></h1>
+    <h1 class="text-heading font-semibold" th:text="${title}"></h1>
     <th:block th:replace="${body}"></th:block>
 </main>
 </body>
 </html>
 
 <th:block th:fragment="domainError">
-    <div id="editor-domain-error" role="alert" th:if="${domainError}">
+    <div class="panel space-y-2" id="editor-domain-error" role="alert" th:if="${domainError}">
         <p th:text="#{${domainError}}"></p>
-        <a class="underline" th:href="@{${path}}" th:if="${reloadRequired}" th:text="#{editor.reload}"></a>
+        <a class="button-secondary" hx-boost="false" th:href="@{${path}}"
+           th:if="${reloadRequired == true or domainError == 'editor.error.STALE_EDIT'}"
+           th:text="#{editor.reload}"></a>
         <ul th:if="${errorFields != null and !#lists.isEmpty(errorFields)}">
             <li th:each="field : ${errorFields}" th:text="#{${'editor.field.' + field}}"></li>
         </ul>

@@ -6,10 +6,14 @@
 <main class="shell-main space-y-8" id="main-content" tabindex="-1">
     <a class="underline" th:href="@{/tours}" th:text="#{catalog.title}"></a>
     <header class="space-y-4">
-        <h1 class="text-4xl font-semibold" th:text="${tour.title}"></h1>
+        <h1 class="text-title font-serif font-semibold" th:text="${tour.title}"></h1>
         <p th:text="${tour.summary}"></p>
     </header>
-    <dl class="space-y-4">
+    <dl class="max-w-reading space-y-6">
+        <div>
+            <dt class="font-semibold" th:text="#{catalog.signature}"></dt>
+            <dd th:text="${tour.signatureExperience}"></dd>
+        </div>
         <div>
             <dt class="font-semibold" th:text="#{catalog.suits}"></dt>
             <dd th:text="${tour.whomItSuits}"></dd>
@@ -17,10 +21,6 @@
         <div>
             <dt class="font-semibold" th:text="#{catalog.pace}"></dt>
             <dd th:text="#{${'catalog.pace.' + tour.pace}}"></dd>
-        </div>
-        <div>
-            <dt class="font-semibold" th:text="#{catalog.signature}"></dt>
-            <dd th:text="${tour.signatureExperience}"></dd>
         </div>
         <div>
             <dt class="font-semibold" th:text="#{catalog.itinerary}"></dt>
@@ -43,24 +43,25 @@
             </dd>
         </div>
     </dl>
-    <section class="space-y-4">
-        <h2 class="text-xl font-semibold" th:text="#{catalog.price.title}"></h2>
+    <section class="max-w-reading space-y-6 border-t border-basalt/25 pt-6">
+        <h2 class="text-heading font-serif font-semibold" th:text="#{catalog.price.title}"></h2>
         <form class="space-y-4" hx-target="#tour-price" method="get"
-              th:action="@{${detailPath}}" th:attr="hx-get=@{/tours/{id}/price(id=${tour.id})}">
+              th:action="@{/tours/{id}(id=${tour.id})}" th:attr="hx-get=@{/tours/{id}/price(id=${tour.id})}">
             <p id="price-help" th:text="#{catalog.price.help}"></p>
-            <div class="flex flex-wrap gap-4">
-                <label>
-                    <span th:text="#{inquiry.startDate}"></span>
-                    <input aria-describedby="price-help" name="date" th:value="${panel.date}" type="date">
+            <div class="grid gap-4 sm:grid-cols-2">
+                <label class="min-w-0 space-y-2">
+                    <span class="block font-semibold" th:text="#{inquiry.startDate}"></span>
+                    <input aria-describedby="price-help" class="field" name="date" th:value="${panel.date}" type="date">
                 </label>
-                <label>
-                    <span th:text="#{inquiry.preferredMonth}"></span>
-                    <input aria-describedby="price-help" name="month" th:value="${panel.month}" type="month">
+                <label class="min-w-0 space-y-2">
+                    <span class="block font-semibold" th:text="#{inquiry.preferredMonth}"></span>
+                    <input aria-describedby="price-help" class="field" name="month" th:value="${panel.month}"
+                           type="month">
                 </label>
-                <button class="underline" th:text="#{catalog.price.check}" type="submit"></button>
             </div>
+            <button class="button-primary" th:text="#{catalog.price.check}" type="submit"></button>
         </form>
-        <div aria-live="polite" id="tour-price">
+        <div aria-atomic="true" aria-live="polite" id="tour-price">
             <div th:replace="~{tour-price :: panel}"></div>
         </div>
     </section>

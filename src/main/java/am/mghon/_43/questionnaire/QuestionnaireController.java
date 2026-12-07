@@ -48,6 +48,19 @@ class QuestionnaireController {
         return (QuestionnaireSession) session.getAttribute(QuestionnaireSession.ATTRIBUTE);
     }
 
+    private static QuestionnaireSession initializeSession(HttpSession session) {
+        var state = state(session);
+        if (state == null) {
+            state = new QuestionnaireSession();
+            session.setAttribute(QuestionnaireSession.ATTRIBUTE, state);
+        }
+        return state;
+    }
+
+    private static QuestionnaireForm blankForm(QuestionnaireQuestion question) {
+        return new QuestionnaireForm(question.key(), List.of(), "", "");
+    }
+
     private static String advance(List<QuestionnaireQuestion> questions, int step) {
         return "redirect:" + (step > questions.size() ? RESULTS : ENTRY + "/steps/" + step);
     }
@@ -55,6 +68,23 @@ class QuestionnaireController {
     @ModelAttribute
     void preventCaching(HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
+    }
+
+    @GetMapping("/")
+    String home(HttpSession session, Locale locale, Model model) {
+        synchronized (WebUtils.getSessionMutex(session)) {
+            var questions = service.questions();
+            if (!questions.isEmpty()) {
+                var state = initializeSession(session);
+                if (state.answers.isEmpty()) {
+                    var question = questions.getFirst();
+                    addQuestionFields(question, locale, blankForm(question), List.of(), model);
+                } else {
+                    model.addAttribute("resumeQuestionnaire", true);
+                }
+            }
+            return "home";
+        }
     }
 
     @GetMapping(ENTRY)
@@ -65,12 +95,7 @@ class QuestionnaireController {
                 model.addAttribute("path", ENTRY);
                 return "questionnaire/step";
             }
-            var state = state(session);
-            if (state == null) {
-                state = new QuestionnaireSession();
-                session.setAttribute(QuestionnaireSession.ATTRIBUTE, state);
-            }
-            return advance(questions, service.firstPending(questions, state, false));
+            return advance(questions, service.firstPending(questions, initializeSession(session), false));
         }
     }
 
@@ -85,7 +110,7 @@ class QuestionnaireController {
             }
             var question = questions.get(number - 1);
             var form = state.answers.getOrDefault(question.key(),
-                    new QuestionnaireForm(question.key(), List.of(), "", ""));
+                    blankForm(question));
             return renderStep(questions, state, number, locale, form, List.of(), model);
         }
     }
@@ -300,20 +325,24 @@ class QuestionnaireController {
 
     private String renderStep(List<QuestionnaireQuestion> questions, QuestionnaireSession state, int number,
                               Locale locale, QuestionnaireForm form, List<String> errors, Model model) {
-        var question = questions.get(number - 1);
-        model.addAttribute("question", question);
-        model.addAttribute("language", TourLanguage.fromLocale(locale));
+        addQuestionFields(questions.get(number - 1), locale, form, errors, model);
         model.addAttribute("number", number);
         model.addAttribute("total", questions.size());
         model.addAttribute("last", number == questions.size());
-        model.addAttribute("dates", question.answerType() == QuestionnaireAnswerType.DATE_OR_MONTH);
-        model.addAttribute("multiple", question.answerType() == QuestionnaireAnswerType.MULTIPLE_CHOICE);
-        model.addAttribute("form", form);
-        model.addAttribute("errors", errors);
         model.addAttribute("path", ENTRY + "/steps/" + number);
         model.addAttribute("previous", number > 1 && state.answers.containsKey(questions.get(number - 2).key())
                 ? number - 1 : null);
         return "questionnaire/step";
+    }
+
+    private void addQuestionFields(QuestionnaireQuestion question, Locale locale, QuestionnaireForm form,
+                                   List<String> errors, Model model) {
+        model.addAttribute("question", question);
+        model.addAttribute("language", TourLanguage.fromLocale(locale));
+        model.addAttribute("dates", question.answerType() == QuestionnaireAnswerType.DATE_OR_MONTH);
+        model.addAttribute("multiple", question.answerType() == QuestionnaireAnswerType.MULTIPLE_CHOICE);
+        model.addAttribute("form", form);
+        model.addAttribute("errors", errors);
     }
 
     record TourCard(long id, String title, List<String> reasons, QuestionnaireItinerary.Preview preview) {

@@ -93,6 +93,16 @@ class CatalogControllerTests {
     }
 
     @Test
+    void shouldRenderTheLocalizedEmptyCatalog() throws Exception {
+        translations.deleteAll();
+
+        mvc.perform(get("/tours").param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("No tours are available in this language.")))
+                .andExpect(content().string(not(containsString(tourLink(fixtures.fullMonth().id())))));
+    }
+
+    @Test
     void shouldReturnNotFoundForUnavailableTranslationsAndUnknownTours() throws Exception {
         assertUnavailable(fixtures.gap().id(), "en"); // Draft
         assertUnavailable(fixtures.gap().id(), "ru"); // Withdrawn
@@ -111,6 +121,9 @@ class CatalogControllerTests {
         assertNotFoundView(fixtures.gap().id(), "ru", "Страница не найдена",
                 "Вы можете вернуться на главную страницу, посмотреть туры или заказать обратный звонок, чтобы обсудить поездку.",
                 "Каталог туров", "Заказать обратный звонок");
+        assertNotFoundView(fixtures.fullMonth().id(), "hy", "Էջը չի գտնվել",
+                "Կարող եք վերադառնալ գլխավոր էջ, դիտել շրջագայությունները կամ հետադարձ զանգ խնդրել՝ ձեր ուղևորությունը քննարկելու համար։",
+                "Դիտել շրջագայությունները", "Զանգի հայտ ուղարկել");
     }
 
     private void assertNotFoundView(long id, String language, String title, String guidance,
@@ -143,14 +156,15 @@ class CatalogControllerTests {
         long id = fixtures.fullMonth().id();
         mvc.perform(get("/tours/{id}", id).param("lang", "en"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("Travelers who enjoy hiking")))
-                .andExpect(content().string(containsString("Moderate")))
-                .andExpect(content().string(containsString("A picnic at the summit")))
-                .andExpect(content().string(containsString("Follow the trail to the summit.")))
+                .andExpect(content().string(stringContainsInOrder(
+                        "A picnic at the summit", "Travelers who enjoy hiking", "Moderate",
+                        "Follow the trail to the summit.", "Estimated package price")))
                 .andExpect(content().string(containsString("Hiking")))
                 .andExpect(content().string(containsString("May")))
                 .andExpect(content().string(containsString("June")))
                 .andExpect(content().string(containsString("hx-get=\"/tours/" + id + "/price\"")))
+                .andExpect(content().string(containsString("action=\"/tours/" + id + "\"")))
+                .andExpect(content().string(containsString("aria-live=\"polite\"")))
                 .andExpect(content().string(containsString(inquiryLink(id, ""))))
                 .andExpect(content().string(not(containsString("150,000 AMD"))))
                 .andExpect(content().string(not(containsString("Request a quote"))));
@@ -159,42 +173,59 @@ class CatalogControllerTests {
     @Test
     void shouldRenderDatePriceAndInquiryLink() throws Exception {
         long id = fixtures.fullMonth().id();
-        preview(id, "en", "date", "2027-05-01")
-                .andExpect(content().string(containsString("150,000 AMD")))
+        matchingPreview(id, "en", "date", "2027-05-01")
+                .andExpect(content().string(containsString("150,000 AMD for the whole package, based on the selected departure date.")))
                 .andExpect(content().string(containsString(inquiryLink(id, "&amp;startDate=2027-05-01"))));
     }
 
     @Test
     void shouldRenderFullMonthPriceAndInquiryLink() throws Exception {
         long id = fixtures.fullMonth().id();
-        preview(id, "en", "month", "2027-05")
-                .andExpect(content().string(containsString("150,000 AMD")))
+        matchingPreview(id, "en", "month", "2027-05")
+                .andExpect(content().string(containsString("150,000 AMD for the whole package, based on the selected month.")))
                 .andExpect(content().string(containsString(inquiryLink(id, "&amp;preferredMonth=2027-05"))));
     }
 
     @Test
     void shouldRequestQuoteForSplitMonthAndKeepInquiryLink() throws Exception {
         long id = fixtures.splitMonth().id();
-        preview(id, "ru", "month", "2027-05")
+        matchingPreview(id, "ru", "month", "2027-05")
                 .andExpect(content().string(containsString("Запросить расчёт стоимости")))
+                .andExpect(content().string(not(containsString("AMD"))))
                 .andExpect(content().string(containsString(inquiryLink(id, "&amp;preferredMonth=2027-05"))));
     }
 
     @Test
     void shouldRequestQuoteWithoutRatesAndKeepInquiryLink() throws Exception {
         long id = fixtures.noRates().id();
-        preview(id, "en", "date", "2027-05-01")
+        matchingPreview(id, "en", "date", "2027-05-01")
                 .andExpect(content().string(containsString("Request a quote")))
+                .andExpect(content().string(not(containsString("AMD"))))
                 .andExpect(content().string(containsString(inquiryLink(id, "&amp;startDate=2027-05-01"))));
     }
 
     @Test
-    void shouldRenderSelectedPriceInDetailWhenSubmittedWithoutHtmx() throws Exception {
-        long id = fixtures.fullMonth().id();
-        mvc.perform(get("/tours/{id}", id).param("lang", "en").param("month", "2027-05"))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("150,000 AMD")))
+    void shouldRequestQuoteForPartialMonthAndKeepInquiryLink() throws Exception {
+        long id = fixtures.partialMonth().id();
+        matchingPreview(id, "en", "month", "2027-05")
+                .andExpect(content().string(containsString("Request a quote")))
+                .andExpect(content().string(not(containsString("AMD"))))
                 .andExpect(content().string(containsString(inquiryLink(id, "&amp;preferredMonth=2027-05"))));
+    }
+
+    @Test
+    void shouldShowGuidanceForInvalidDateAndMonthWithoutPricing() throws Exception {
+        assertInvalidSelection("date", "2027-02-29");
+        assertInvalidSelection("month", "2027-13");
+    }
+
+    private void assertInvalidSelection(String parameter, String value) throws Exception {
+        long id = fixtures.fullMonth().id();
+        matchingPreview(id, "en", parameter, value)
+                .andExpect(content().string(containsString("Enter one valid departure date or preferred month.")))
+                .andExpect(content().string(not(containsString("AMD"))))
+                .andExpect(content().string(not(containsString("Request a quote"))))
+                .andExpect(content().string(containsString(inquiryLink(id, ""))));
     }
 
     @Test
@@ -272,11 +303,16 @@ class CatalogControllerTests {
                 .andExpect(status().isNotFound());
     }
 
-    private ResultActions preview(long id, String language, String parameter, String value) throws Exception {
-        return mvc.perform(get("/tours/{id}/price", id).cookie(new Cookie("language", language))
+    private ResultActions matchingPreview(long id, String language, String parameter, String value) throws Exception {
+        var preview = mvc.perform(get("/tours/{id}/price", id).cookie(new Cookie("language", language))
                         .header("HX-Request", "true").param(parameter, value))
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString("<html"))));
+        String fragment = preview.andReturn().getResponse().getContentAsString().strip();
+        mvc.perform(get("/tours/{id}", id).cookie(new Cookie("language", language)).param(parameter, value))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(fragment)));
+        return preview;
     }
 
     private String inquiryLink(long id, String selection) {
