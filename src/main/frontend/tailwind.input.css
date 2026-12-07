@@ -1,0 +1,166 @@
+@import "tailwindcss" source(none);
+@source "../resources/templates";
+
+@theme static {
+  --color-basalt: #202B30;
+  --color-mist: #F4F7F6;
+  --color-sevan: #075B78;
+  --color-tuff: #F1DAD4;
+  /* Reserved for the Find my tour action. */
+  --color-pomegranate: #A12641;
+
+  --spacing-1: 0.25rem;
+  --spacing-2: 0.5rem;
+  --spacing-3: 0.75rem;
+  --spacing-4: 1rem;
+  --spacing-6: 1.5rem;
+  --spacing-8: 2rem;
+  --spacing-12: 3rem;
+  --spacing-16: 4rem;
+  --radius-control: 0.5rem;
+  --radius-panel: 1rem;
+  --container-page: 72rem;
+  --container-reading: 65ch;
+
+  --text-small: 0.875rem;
+  --text-body: 1rem;
+  --text-body--line-height: 1.55;
+  --text-subheading: 1.25rem;
+  --text-heading: 1.75rem;
+  --text-title: 2.25rem;
+  --text-display: 3rem;
+
+  --font-sans: "Noto Sans", "Noto Sans Armenian", system-ui, "Segoe UI",
+    "DejaVu Sans", sans-serif;
+  --font-serif: "Noto Serif", "Noto Serif Armenian", "Sylfaen", Georgia,
+    "DejaVu Serif", serif;
+}
+
+@layer base {
+  body {
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    color: var(--color-basalt);
+    background-color: var(--color-mist);
+  }
+
+  a[href] {
+    color: var(--color-sevan);
+    text-decoration: underline;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-sevan);
+    outline-offset: 3px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation: none !important;
+      transition: none !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  .shell-main {
+    inline-size: 100%;
+    max-inline-size: var(--container-page);
+    margin-inline: auto;
+    padding: var(--spacing-12) var(--spacing-4);
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+
+  .shell-main p {
+    max-inline-size: var(--container-reading);
+  }
+
+  .shell-main :is(button, input, select, textarea) {
+    max-inline-size: 100%;
+  }
+
+  .button-primary,
+  .button-secondary,
+  .button-cta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-block-size: 2.75rem;
+    max-inline-size: 100%;
+    padding: var(--spacing-2) var(--spacing-4);
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    font-weight: 600;
+    text-align: center;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  .button-primary {
+    background-color: var(--color-sevan);
+    color: var(--color-white);
+  }
+
+  .button-secondary {
+    border-color: var(--color-sevan);
+    background-color: var(--color-tuff);
+    color: var(--color-sevan);
+  }
+
+  .button-cta {
+    background-color: var(--color-pomegranate);
+    color: var(--color-white);
+  }
+
+  .field {
+    display: block;
+    inline-size: 100%;
+    min-block-size: 2.75rem;
+    padding: var(--spacing-2) var(--spacing-3);
+    border: 1px solid var(--color-basalt);
+    border-radius: var(--radius-control);
+    background-color: var(--color-white);
+    color: var(--color-basalt);
+  }
+
+  .field[aria-invalid="true"] {
+    border-color: var(--color-red-800);
+  }
+
+  .field-error {
+    color: var(--color-red-800);
+    font-size: var(--text-small);
+  }
+
+  .focus-ring:focus-visible {
+    outline: 2px solid var(--color-sevan);
+    outline-offset: 3px;
+    box-shadow: 0 0 0 3px var(--color-white);
+  }
+
+  .skip-link {
+    position: absolute;
+    z-index: 10;
+    inset-block-start: var(--spacing-2);
+    inset-inline-start: var(--spacing-4);
+    padding: var(--spacing-2) var(--spacing-4);
+    border-radius: var(--radius-control);
+    background-color: var(--color-mist);
+  }
+
+  .skip-link:not(:focus) {
+    clip-path: inset(50%);
+    inline-size: 1px;
+    block-size: 1px;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .panel {
+    padding: var(--spacing-4);
+    border-radius: var(--radius-panel);
+    background-color: var(--color-tuff);
+  }
+}

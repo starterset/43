@@ -7,26 +7,34 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Properties;
-import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class MessageBundleTests {
-    private static Set<String> keys(String bundle) throws IOException {
+    private static Properties loadBundle(String bundle) throws IOException {
         var stream = MessageBundleTests.class.getResourceAsStream("/" + bundle);
         assertThat(stream).as("Message bundle %s", bundle).isNotNull();
         var properties = new Properties();
         try (var reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
             properties.load(reader);
         }
-        return properties.stringPropertyNames();
+        return properties;
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"messages.properties", "messages_ru.properties"})
     void shouldContainExactlyTheEnglishMessageKeys(String bundle) throws IOException {
-        assertThat(keys(bundle))
+        assertThat(loadBundle(bundle).stringPropertyNames())
                 .as("Message keys in %s", bundle)
-                .containsExactlyInAnyOrderElementsOf(keys("messages_en.properties"));
+                .containsExactlyInAnyOrderElementsOf(loadBundle("messages_en.properties").stringPropertyNames());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"messages.properties", "messages_en.properties", "messages_ru.properties"})
+    void shouldHaveTextForEveryMessageKey(String bundle) throws IOException {
+        var properties = loadBundle(bundle);
+        for (String key : properties.stringPropertyNames()) {
+            assertThat(properties.getProperty(key)).as("%s in %s", key, bundle).isNotBlank();
+        }
     }
 }

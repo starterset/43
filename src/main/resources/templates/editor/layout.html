@@ -2,9 +2,9 @@
 <html th:fragment="page(title, body)" th:lang="${#locale.language}"
       xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(${title})}"></head>
-<body class="bg-stone-50 text-stone-900">
-<main class="mx-auto max-w-3xl space-y-8 px-6 py-12" hx-history="false">
-    <nav th:replace="~{layout :: languages(${path})}"></nav>
+<body>
+<th:block th:replace="~{layout :: header(${path}, 'main-content')}"></th:block>
+<main class="shell-main space-y-8" hx-history="false" id="main-content" tabindex="-1">
     <nav class="flex flex-wrap gap-4" hx-boost="true" th:aria-label="#{staff.title}">
         <a class="underline" hx-boost="false" th:href="@{/staff}" th:text="#{staff.title}"></a>
         <a class="underline" th:href="@{/staff/editor/tours}" th:text="#{editor.tours}"></a>

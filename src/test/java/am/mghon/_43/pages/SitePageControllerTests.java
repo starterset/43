@@ -7,6 +7,7 @@ import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -69,10 +70,15 @@ class SitePageControllerTests {
     }
 
     private static void assertNavigation(String html, TourLanguage language, boolean about, boolean contacts) {
+        assertThat(html).as("Public landmarks for %s", language)
+                .containsSubsequence("href=\"#main-content\"", "<header", "</header>",
+                        "<main id=\"main-content\"", "</main>", "<footer", "</footer>");
         for (String element : List.of("header", "footer")) {
             var region = Pattern.compile("<" + element + "\\b[^>]*>(.*?)</" + element + ">", Pattern.DOTALL)
                     .matcher(html);
-            String content = region.find() ? region.group(1) : "";
+            assertThat(region.find()).as("%s landmark for %s", element, language).isTrue();
+            String content = region.group(1);
+            assertThat(content).contains("<nav ");
             assertNavLink(content, element, ABOUT, language, about);
             assertNavLink(content, element, CONTACTS, language, contacts);
         }
@@ -101,6 +107,43 @@ class SitePageControllerTests {
     @BeforeEach
     void setContacts() {
         updateContacts(CHANNELS);
+    }
+
+    @Test
+    void shouldRenderThePublicShellWhenNeitherEditorialPageIsPublished() throws Exception {
+        String html = page("/", EN);
+        assertNavigation(html, EN, false, false);
+        assertThat(html).containsSubsequence(
+                "href=\"#main-content\">Skip to main content</a>",
+                "<header",
+                "href=\"/?lang=en\">Personalized tours in Armenia and abroad</a>",
+                "aria-label=\"Language\"",
+                ">English</a>",
+                "</header>",
+                "<main id=\"main-content\"",
+                "</main>",
+                "<footer",
+                "href=\"/staff?lang=en\">Staff workspace</a>",
+                "</footer>");
+        assertThat(Pattern.compile("<body[^>]*>\\s*<a\\b[^>]*href=\"#main-content\"")
+                .matcher(html).find()).isTrue();
+        assertThat(Pattern.compile("<a(?=[^>]*aria-current=\"true\")(?=[^>]*href=\"/\\?lang=en\")[^>]*>English</a>")
+                .matcher(html).find()).isTrue();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false, false", "true, false", "false, true", "true, true"})
+    void shouldShowEachPublishedPageIndependentlyInEveryLanguage(boolean about, boolean contacts) throws Exception {
+        for (TourLanguage language : TourLanguage.values()) {
+            if (about) {
+                publish(ABOUT, language);
+            }
+            if (contacts) {
+                publish(CONTACTS, language);
+            }
+            assertNavigation(page("/", language), language, about, contacts);
+        }
+        assertDefaultNavigation(about, contacts);
     }
 
     @Test

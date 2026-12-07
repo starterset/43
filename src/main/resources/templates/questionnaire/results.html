@@ -1,13 +1,13 @@
 <!doctype html>
 <html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(#{questionnaire.results.title})}"></head>
-<body class="bg-stone-50 text-stone-900" hx-history="false"
+<body hx-history="false"
       th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
-<header th:replace="~{layout :: publicHeader}"></header>
-<main class="mx-auto max-w-3xl space-y-4 px-6 py-12" hx-history="false"
+<th:block th:replace="~{layout :: header(${path}, 'questionnaire-content')}"></th:block>
+<main class="shell-main space-y-4" hx-history="false" hx-select-oob="#language-switch"
+      tabindex="-1"
       hx-select="#questionnaire-content" hx-swap="outerHTML show:top" hx-target="#questionnaire-content"
       id="questionnaire-content">
-    <nav th:replace="~{layout :: languages(${path})}"></nav>
     <h1 class="text-4xl font-semibold" th:text="#{questionnaire.results.title}"></h1>
     <p th:if="${tours.isEmpty()}" th:text="#{questionnaire.results.empty}"></p>
     <p role="alert" th:if="${selectionError == true and errorTemplate == null}"

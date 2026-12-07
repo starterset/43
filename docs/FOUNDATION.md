@@ -25,19 +25,30 @@ Staff sign in at `/staff/login`.
 
 ## Local frontend assets
 
-The compiled Tailwind stylesheet and HTMX are packaged in the JAR. To
-regenerate them from the repository root, use the pinned upstream packages.
+The compiled Tailwind stylesheet and HTMX are packaged in the JAR. Run this
+command from the repository root to regenerate them with the pinned packages.
+Tailwind scans templates relative to the checked-in input. The command builds
+twice and compares the CSS byte for byte before copying it into the assets.
 
 ```sh
-asset_dir="$(mktemp -d)"
-npm install --prefix "$asset_dir" --no-audit --no-fund \
-    tailwindcss@4.3.5 @tailwindcss/cli@4.3.5 htmx.org@2.0.11
-assets=src/main/resources/static/assets
-cp "$asset_dir/node_modules/htmx.org/dist/htmx.min.js" "$assets/"
-cp "$asset_dir/node_modules/htmx.org/LICENSE" "$assets/htmx.LICENSE"
-cp "$asset_dir/node_modules/tailwindcss/LICENSE" "$assets/tailwind.LICENSE"
-printf '@import "tailwindcss" source(none);\n@source "%s/src/main/resources/templates";\n' "$PWD" \
-    > "$asset_dir/tailwind.input.css"
-"$asset_dir/node_modules/.bin/tailwindcss" --input "$asset_dir/tailwind.input.css" \
-    --output "$assets/tailwind.css" --minify
+(
+    set -eu
+    asset_dir="$(mktemp -d)"
+    trap 'rm -rf "$asset_dir"' EXIT
+    npm install --prefix "$asset_dir" --no-audit --no-fund \
+        tailwindcss@4.3.5 @tailwindcss/cli@4.3.5 htmx.org@2.0.11
+
+    assets=src/main/resources/static/assets
+    tailwind_cli="$asset_dir/node_modules/.bin/tailwindcss"
+    tailwind_input=src/main/frontend/tailwind.input.css
+    export NODE_PATH="$asset_dir/node_modules"
+    "$tailwind_cli" --input "$tailwind_input" --output "$asset_dir/tailwind-first.css" --minify
+    "$tailwind_cli" --input "$tailwind_input" --output "$asset_dir/tailwind-second.css" --minify
+    cmp "$asset_dir/tailwind-first.css" "$asset_dir/tailwind-second.css"
+
+    cp "$asset_dir/tailwind-first.css" "$assets/tailwind.css"
+    cp "$asset_dir/node_modules/htmx.org/dist/htmx.min.js" "$assets/"
+    cp "$asset_dir/node_modules/htmx.org/LICENSE" "$assets/htmx.LICENSE"
+    cp "$asset_dir/node_modules/tailwindcss/LICENSE" "$assets/tailwind.LICENSE"
+)
 ```

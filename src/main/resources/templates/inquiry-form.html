@@ -1,11 +1,10 @@
 <!doctype html>
 <html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(#{inquiry.title})}"></head>
-<body class="bg-stone-50 text-stone-900" hx-history="false"
+<body hx-history="false"
       th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
-<header th:replace="~{layout :: publicHeader}"></header>
-<main class="mx-auto max-w-3xl space-y-8 px-6 py-12">
-    <nav th:replace="~{layout :: languages(${languagePath})}"></nav>
+<th:block th:replace="~{layout :: header(${languagePath}, 'main-content')}"></th:block>
+<main class="shell-main space-y-8" id="main-content" tabindex="-1">
     <h1 class="text-4xl font-semibold" th:text="#{inquiry.title}"></h1>
     <p role="alert" th:if="${inquiryError}" th:text="#{${inquiryError}}"></p>
     <a th:href="@{/services(lang=${#locale.language})}"

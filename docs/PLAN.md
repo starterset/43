@@ -159,4 +159,7 @@ from Contacts.
 
 ## Launch verification
 
+After slice 9, use the [frontend launch plan](frontend/README.md) for the design review, page sequence, and UI
+acceptance checks.
+
 Review all 12 tours with agency specialists. Exercise one direct request and one personalized request through agent follow-up. Verify metric counts, retention cleanup, notification retries, and backup restoration in the selected Armenia-hosted environment.

@@ -1,10 +1,9 @@
 <!doctype html>
 <html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(${tour.title})}"></head>
-<body class="bg-stone-50 text-stone-900" th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
-<header th:replace="~{layout :: publicHeader}"></header>
-<main class="mx-auto max-w-3xl space-y-8 px-6 py-12" th:with="detailPath=${'/tours/' + tour.id}">
-    <nav th:replace="~{layout :: languages(${detailPath})}"></nav>
+<body th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
+<th:block th:replace="~{layout :: header(${'/tours/' + tour.id}, 'main-content')}"></th:block>
+<main class="shell-main space-y-8" id="main-content" tabindex="-1">
     <a class="underline" th:href="@{/tours}" th:text="#{catalog.title}"></a>
     <header class="space-y-4">
         <h1 class="text-4xl font-semibold" th:text="${tour.title}"></h1>

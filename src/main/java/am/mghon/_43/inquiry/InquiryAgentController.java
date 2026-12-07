@@ -50,7 +50,8 @@ class InquiryAgentController {
                             @RequestHeader(name = "HX-Request", defaultValue = "false") boolean htmx,
                             HttpServletResponse response) {
         if (errors.hasErrors()) {
-            return new ModelAndView("error", HttpStatus.BAD_REQUEST);
+            return new ModelAndView("error", HttpStatus.BAD_REQUEST)
+                    .addObject("status", HttpStatus.BAD_REQUEST.value());
         }
         return actionResult(id, principal, service.transition(id, principal.getName(), form.from(), form.to()),
                 htmx, model, response);
@@ -77,9 +78,12 @@ class InquiryAgentController {
     }
 
     @ExceptionHandler(InquiryHandlingService.Rejected.class)
-    ModelAndView rejected(InquiryHandlingService.Rejected rejection) {
-        return new ModelAndView("error", rejection.result == InquiryHandlingService.Result.MISSING
-                ? HttpStatus.NOT_FOUND : HttpStatus.FORBIDDEN);
+    ModelAndView rejected(InquiryHandlingService.Rejected rejection, Principal principal) {
+        HttpStatus status = rejection.result == InquiryHandlingService.Result.MISSING
+                ? HttpStatus.NOT_FOUND : HttpStatus.FORBIDDEN;
+        return new ModelAndView("error", status)
+                .addObject("status", status.value())
+                .addObject("signedIn", principal != null);
     }
 
     record TransitionForm(@NotNull InquiryStatus from, @NotNull InquiryStatus to) {

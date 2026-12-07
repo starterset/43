@@ -2,6 +2,7 @@ package am.mghon._43.catalog;
 
 import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
+import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,8 +21,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-import static org.hamcrest.Matchers.containsString;
-import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -98,6 +98,40 @@ class CatalogControllerTests {
         assertUnavailable(fixtures.gap().id(), "ru"); // Withdrawn
         assertUnavailable(fixtures.fullMonth().id(), "hy"); // Missing translation
         assertUnavailable(Long.MAX_VALUE, "en");
+    }
+
+    @Test
+    void shouldRenderNotFoundGuidanceForUnknownToursAndUnpublishedTranslations() throws Exception {
+        assertNotFoundView(Long.MAX_VALUE, "en", "Page not found",
+                "You can return to the home page, browse tours, or request a callback for help planning your trip.",
+                "Browse tours", "Request a callback");
+        assertNotFoundView(fixtures.gap().id(), "en", "Page not found",
+                "You can return to the home page, browse tours, or request a callback for help planning your trip.",
+                "Browse tours", "Request a callback");
+        assertNotFoundView(fixtures.gap().id(), "ru", "Страница не найдена",
+                "Вы можете вернуться на главную страницу, посмотреть туры или заказать обратный звонок, чтобы обсудить поездку.",
+                "Каталог туров", "Заказать обратный звонок");
+    }
+
+    private void assertNotFoundView(long id, String language, String title, String guidance,
+                                    String toursLabel, String callbackLabel) throws Exception {
+        var request = mvc.perform(get("/tours/{id}", id).cookie(new Cookie("language", language)))
+                .andExpect(status().isNotFound()).andReturn();
+
+        // MockMvc leaves the servlet container's error dispatch to the test.
+        mvc.perform(get("/error").cookie(new Cookie("language", language)).accept("text/html")
+                        .requestAttr(RequestDispatcher.ERROR_STATUS_CODE, request.getResponse().getStatus())
+                        .requestAttr(RequestDispatcher.ERROR_REQUEST_URI, request.getRequest().getRequestURI()))
+                .andExpect(status().isNotFound())
+                .andExpect(content().string(containsString("<title>" + title + "</title>")))
+                .andExpect(content().string(matchesPattern(
+                        "(?s)(?:(?!<h1\\b).)*<h1\\b[^>]*>" + title + "</h1>(?:(?!<h1\\b).)*")))
+                .andExpect(content().string(containsString("<p>" + guidance + "</p>")))
+                .andExpect(content().string(containsString("href=\"#main-content\"")))
+                .andExpect(content().string(containsString("href=\"/?lang=" + language + "\">")))
+                .andExpect(content().string(containsString("href=\"/tours?lang=" + language + "\">" + toursLabel + "</a>")))
+                .andExpect(content().string(containsString("href=\"/callback?lang=" + language + "\">"
+                        + callbackLabel + "</a>")));
     }
 
     private static String tourLink(long id) {

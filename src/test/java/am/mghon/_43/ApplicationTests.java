@@ -21,10 +21,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -84,8 +87,12 @@ class ApplicationTests {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("lang=\"hy\"")))
                 .andExpect(content().string(containsString("Անհատական ուղևորություններ")))
-                .andExpect(content().string(containsString("/assets/tailwind.css")))
-                .andExpect(content().string(containsString("/assets/htmx.min.js")));
+                .andExpect(content().string(containsString("<link rel=\"stylesheet\" href=\"/assets/tailwind.css\">")))
+                .andExpect(content().string(containsString("<script defer src=\"/assets/htmx.min.js\"></script>")))
+                .andExpect(content().string(matchesPattern(
+                        "(?s).*<body[^>]*>\\s*<a\\b[^>]*href=\"#main-content\"[^>]*>[^<]+</a>"
+                                + "\\s*<header\\b[^>]*>.*?</header>\\s*<main id=\"main-content\"[^>]*>"
+                                + ".*?</main>\\s*<footer\\b[^>]*>.*?</footer>.*")));
     }
 
     @Test
@@ -115,17 +122,53 @@ class ApplicationTests {
     @Test
     void shouldServeLocalAssetsToAnonymousVisitors() throws Exception {
         mvc.perform(get("/assets/tailwind.css")).andExpect(status().isOk())
-                .andExpect(content().string(containsString(".max-w-3xl")));
+                .andExpect(content().contentTypeCompatibleWith("text/css"))
+                .andExpect(content().string(containsString(".shell-main")));
         mvc.perform(get("/assets/htmx.min.js")).andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.valueOf("text/javascript")))
                 .andExpect(content().string(containsString("2.0.11")));
     }
 
     @Test
-    void shouldRenderLocalizedAccessDeniedPage() throws Exception {
+    void shouldKeepPublicForbiddenErrorsGeneric() throws Exception {
         mvc.perform(get("/error").requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 403)
                         .cookie(new Cookie("language", "ru")).accept("text/html"))
                 .andExpect(status().isForbidden())
-                .andExpect(content().string(containsString("Страница недоступна")));
+                .andExpect(content().string(containsString("<title>Страница недоступна</title>")))
+                .andExpect(content().string(not(containsString("/staff/logout"))));
+    }
+
+    @Test
+    void shouldOfferLocalizedStaffRecoveryAfterAccessIsDenied() throws Exception {
+        var deniedRequest = mvc.perform(get("/staff/editor/tours").with(user("agent").roles("AGENT")))
+                .andExpect(status().isForbidden())
+                .andReturn().getRequest();
+
+        // The servlet container retains request attributes when it dispatches the error.
+        mvc.perform(get("/error").with(user("agent").roles("AGENT"))
+                        .requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 403)
+                        .requestAttr(RequestDispatcher.ERROR_REQUEST_URI, deniedRequest.getRequestURI())
+                        .requestAttr(CsrfToken.class.getName(), deniedRequest.getAttribute(CsrfToken.class.getName()))
+                        .cookie(new Cookie("language", "ru")).accept("text/html"))
+                .andExpect(status().isForbidden())
+                .andExpect(content().string(containsString("<title>Доступ ограничен</title>")))
+                .andExpect(content().string(containsString("У вашей учётной записи нет доступа к этой странице.")))
+                .andExpect(content().string(containsString("href=\"/staff?lang=ru\"")))
+                .andExpect(content().string(containsString("action=\"/staff/logout\"")))
+                .andExpect(content().string(containsString("name=\"_csrf\"")));
+    }
+
+    @Test
+    void shouldKeepServerErrorsGeneric() throws Exception {
+        mvc.perform(get("/error").requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 500)
+                        .requestAttr(RequestDispatcher.ERROR_EXCEPTION, new IllegalStateException("internal detail"))
+                        .accept("text/html"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(content().string(containsString("<title>Էջն անհասանելի է</title>")))
+                .andExpect(content().string(containsString("href=\"/?lang=hy\">Վերադառնալ գլխավոր էջ</a>")))
+                .andExpect(content().string(not(containsString("Կարող եք վերադառնալ գլխավոր էջ"))))
+                .andExpect(content().string(not(containsString("Ձեր հաշիվը չունի"))))
+                .andExpect(content().string(not(containsString("internal detail"))));
     }
 
     @Test

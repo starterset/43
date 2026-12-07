@@ -1,9 +1,9 @@
 <!doctype html>
 <html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(#{staff.login})}"></head>
-<body class="bg-stone-50 text-stone-900">
-<main class="mx-auto max-w-3xl space-y-8 px-6 py-12">
-    <nav th:replace="~{layout :: languages('/staff/login')}"></nav>
+<body>
+<th:block th:replace="~{layout :: header('/staff/login', 'main-content')}"></th:block>
+<main class="shell-main space-y-8" id="main-content" tabindex="-1">
     <h1 class="text-4xl font-semibold" th:text="#{staff.login}"></h1>
     <p role="alert" th:if="${param.error}" th:text="#{staff.login.error}"></p>
     <form class="max-w-sm space-y-4" method="post" th:action="@{/staff/login}">

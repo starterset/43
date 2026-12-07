@@ -1,10 +1,30 @@
 <!doctype html>
-<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
-<head th:replace="~{layout :: head(#{error.title})}"></head>
-<body class="bg-stone-50 text-stone-900">
-<main class="mx-auto max-w-3xl space-y-8 px-6 py-12">
-    <h1 class="text-4xl font-semibold" th:text="#{error.title}"></h1>
-    <a class="underline" th:href="@{/}" th:text="#{error.home}"></a>
+<html th:lang="${#locale.language}" th:with="notFound=${status == 404},staffDenied=${status == 403 and signedIn == true},
+               errorKey=${notFound ? 'error.404' : (staffDenied ? 'error.403' : 'error')},
+               title=#{${errorKey + '.title'}}"
+      xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head(${title})}"></head>
+<body th:with="publishedPageKeys=${{}}">
+<th:block th:replace="~{layout :: header(null, 'main-content')}"></th:block>
+<main class="shell-main space-y-8" id="main-content" tabindex="-1">
+    <h1 class="text-4xl font-semibold" th:text="${title}"></h1>
+    <p th:if="${notFound or staffDenied}" th:text="#{${errorKey + '.guidance'}}"></p>
+    <ul class="space-y-4" th:unless="${staffDenied}">
+        <li><a th:href="@{/(lang=${#locale.language})}" th:text="#{error.home}"></a></li>
+        <li th:if="${notFound}">
+            <a th:href="@{/tours(lang=${#locale.language})}" th:text="#{catalog.title}"></a>
+        </li>
+        <li th:if="${notFound}">
+            <a th:href="@{/callback(lang=${#locale.language})}" th:text="#{inquiry.title}"></a>
+        </li>
+    </ul>
+    <th:block th:if="${staffDenied}">
+        <p><a th:href="@{/staff(lang=${#locale.language})}" th:text="#{staff.title}"></a></p>
+        <form method="post" th:action="@{/staff/logout}">
+            <button class="button-secondary" th:text="#{staff.logout}" type="submit"></button>
+        </form>
+    </th:block>
 </main>
+<footer th:replace="~{layout :: publicFooter}"></footer>
 </body>
 </html>

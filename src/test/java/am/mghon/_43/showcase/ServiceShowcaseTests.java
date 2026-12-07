@@ -185,6 +185,18 @@ class ServiceShowcaseTests {
                 .andExpect(content().string(containsString("name=\"serviceId\" value=\"" + id + "\"")))
                 .andExpect(content().string(containsString("name=\"lang\" value=\"ru\"")))
                 .andReturn().getResponse().getContentAsString();
+        var switcher = Pattern.compile("<nav id=\"language-switch\"[^>]*>(.*?)</nav>", Pattern.DOTALL)
+                .matcher(page);
+        assertThat(switcher.find()).isTrue();
+        String languageLinks = switcher.group(1);
+        assertThat(Pattern.compile("<a(?=[^>]*aria-current=\"true\")(?=[^>]*hreflang=\"ru\")"
+                        + "(?=[^>]*href=\"/callback\\?serviceId=" + id + "&amp;lang=ru\")[^>]*>")
+                .matcher(languageLinks).find()).isTrue();
+        assertThat(Pattern.compile("aria-current=\"").matcher(languageLinks).results().count()).isOne();
+        for (String language : List.of("hy", "en")) {
+            assertThat(languageLinks).contains("href=\"/callback?serviceId=" + id + "&amp;lang=" + language + "\"");
+        }
+
         var key = Pattern.compile("name=\"submissionKey\" value=\"([^\"]+)\"").matcher(page);
         assertThat(key.find()).isTrue();
 
