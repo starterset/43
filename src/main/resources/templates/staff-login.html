@@ -3,12 +3,12 @@
 <head th:replace="~{layout :: head(#{staff.login})}"></head>
 <body>
 <th:block th:replace="~{layout :: header('/staff/login', 'main-content')}"></th:block>
-<main class="shell-main max-w-sm space-y-4" id="main-content" tabindex="-1">
-    <h1 class="text-heading font-semibold" th:text="#{staff.login}"></h1>
-    <p class="rounded-control border border-red-800 bg-white p-3 text-red-800" role="alert" th:if="${param.error}"
-       th:text="#{staff.login.error}"></p>
-    <form class="space-y-4 rounded-panel border border-basalt/20 bg-white p-4" method="post"
+<main class="shell-main max-w-sm" id="main-content" tabindex="-1">
+    <form class="panel space-y-4" method="post"
           th:action="@{/staff/login}">
+        <h1 class="text-heading font-semibold" th:text="#{staff.login}"></h1>
+        <p class="rounded-control border border-red-800 bg-white p-3 text-red-800" role="alert"
+           th:if="${param.error != null}" th:text="#{staff.login.error}"></p>
         <label class="block">
             <span th:text="#{staff.username}"></span>
             <input autocomplete="username"

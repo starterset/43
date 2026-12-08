@@ -4,7 +4,14 @@
 <body th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
 <th:block th:replace="~{layout :: header(${'/tours/' + tour.id}, 'main-content')}"></th:block>
 <main class="shell-main space-y-8" id="main-content" tabindex="-1">
-    <a class="underline" th:href="@{/tours}" th:text="#{catalog.title}"></a>
+    <nav th:aria-label="#{catalog.breadcrumbs}">
+        <ol class="flex flex-wrap gap-x-2 gap-y-1 text-small" role="list">
+            <li><a class="underline" th:href="@{/}" th:text="#{home.title}"></a></li>
+            <li><span aria-hidden="true">/ </span><a class="underline" th:href="@{/tours}"
+                                                     th:text="#{catalog.title}"></a></li>
+            <li aria-current="page"><span aria-hidden="true">/ </span><span th:text="${tour.title}"></span></li>
+        </ol>
+    </nav>
     <header class="space-y-4">
         <h1 class="text-title font-serif font-semibold" th:text="${tour.title}"></h1>
         <p th:text="${tour.summary}"></p>
@@ -25,22 +32,6 @@
         <div>
             <dt class="font-semibold" th:text="#{catalog.itinerary}"></dt>
             <dd class="whitespace-pre-line" th:text="${tour.itinerary}"></dd>
-        </div>
-        <div th:unless="${tour.tags.isEmpty()}">
-            <dt class="font-semibold" th:text="#{catalog.tags}"></dt>
-            <dd>
-                <ul class="flex flex-wrap gap-4">
-                    <li th:each="tag : ${tour.tags}" th:text="${tag}"></li>
-                </ul>
-            </dd>
-        </div>
-        <div th:unless="${tour.suitableMonths.isEmpty()}">
-            <dt class="font-semibold" th:text="#{catalog.seasons}"></dt>
-            <dd>
-                <ul class="flex flex-wrap gap-4">
-                    <li th:each="month : ${tour.suitableMonths}" th:text="#{${'catalog.month.' + month}}"></li>
-                </ul>
-            </dd>
         </div>
     </dl>
     <section class="max-w-reading space-y-6 border-t border-basalt/25 pt-6">
@@ -65,6 +56,24 @@
             <div th:replace="~{tour-price :: panel}"></div>
         </div>
     </section>
+    <dl class="max-w-reading space-y-6" th:unless="${tour.tags.isEmpty() and tour.suitableMonths.isEmpty()}">
+        <div th:unless="${tour.tags.isEmpty()}">
+            <dt class="font-semibold" th:text="#{catalog.tags}"></dt>
+            <dd>
+                <ul class="flex flex-wrap gap-4">
+                    <li th:each="tag : ${tour.tags}" th:text="${tag}"></li>
+                </ul>
+            </dd>
+        </div>
+        <div th:unless="${tour.suitableMonths.isEmpty()}">
+            <dt class="font-semibold" th:text="#{catalog.seasons}"></dt>
+            <dd>
+                <ul class="flex flex-wrap gap-4">
+                    <li th:each="month : ${tour.suitableMonths}" th:text="#{${'catalog.month.' + month}}"></li>
+                </ul>
+            </dd>
+        </div>
+    </dl>
 </main>
 <footer th:replace="~{layout :: publicFooter}"></footer>
 </body>

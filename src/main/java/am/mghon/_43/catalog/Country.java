@@ -1,0 +1,74 @@
+package am.mghon._43.catalog;
+
+import jakarta.persistence.*;
+
+import java.util.HashSet;
+import java.util.Set;
+
+@Entity
+@Table(name = "country", uniqueConstraints = @UniqueConstraint(columnNames = {"region_id", "country_key"}))
+public class Country {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false, length = 100, updatable = false)
+    private String countryKey;
+
+    @Embedded
+    private DestinationNames names;
+
+    @Column(nullable = false)
+    private int displayOrder;
+
+    @Embedded
+    private DestinationCover cover;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "region_id", nullable = false)
+    private Region region;
+
+    @ManyToMany(mappedBy = "countries")
+    private Set<TourTemplate> templates = new HashSet<>();
+
+    protected Country() {
+    }
+
+    public Country(Region region, String countryKey, DestinationNames names, int displayOrder, DestinationCover cover) {
+        this.region = region;
+        this.countryKey = countryKey;
+        this.names = names;
+        this.displayOrder = displayOrder;
+        this.cover = cover;
+    }
+
+    void update(DestinationNames names, int displayOrder, DestinationCover cover) {
+        this.names = names;
+        this.displayOrder = displayOrder;
+        this.cover = cover;
+    }
+
+    public Long id() {
+        return id;
+    }
+
+    public String countryKey() {
+        return countryKey;
+    }
+
+    public DestinationNames names() {
+        return names;
+    }
+
+    public int displayOrder() {
+        return displayOrder;
+    }
+
+    public DestinationCover cover() {
+        return cover;
+    }
+
+    public Region region() {
+        return region;
+    }
+}

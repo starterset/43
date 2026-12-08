@@ -81,7 +81,16 @@ class SitePageControllerTests {
             assertThat(region.find()).as("%s landmark for %s", element, language).isTrue();
             String content = region.group(1);
             assertThat(content).contains("<nav ");
-            assertNavLink(content, element, "staff", language, element.equals("footer"));
+            assertNavLink(content, element, "staff/login", language, true);
+            for (String key : List.of("tours", "services", "blog")) {
+                assertNavLink(content, element, key, language, true);
+            }
+            assertNavLink(content, element, "", language, true);
+            if (element.equals("footer")) {
+                assertNavLink(content, element, "questionnaire", language, true);
+                assertNavLink(content, element, "callback", language, true);
+                assertThat(content).doesNotContain("href=\"/privacy", "href=\"/cookies", "href=\"/faq", "href=\"/team");
+            }
             assertNavLink(content, element, ABOUT, language, about);
             assertNavLink(content, element, CONTACTS, language, contacts);
         }
@@ -119,18 +128,22 @@ class SitePageControllerTests {
         assertThat(html).containsSubsequence(
                 "href=\"#main-content\">Skip to main content</a>",
                 "<header",
-                "href=\"/?lang=en\">Personalized tours in Armenia and abroad</a>",
+                "href=\"/?lang=en\">", "src=\"/assets/logo.jpg\"",
+                "alt=\"Personalized tours in Armenia and abroad\"",
                 "aria-label=\"Language\"",
-                ">English</a>",
+                "src=\"/assets/flag-en.png\"", "alt=\"English\"",
                 "</header>",
                 "<main", "id=\"main-content\"",
                 "</main>",
                 "<footer",
-                "href=\"/staff?lang=en\">Staff workspace</a>",
+                "href=\"/staff/login?lang=en\">", "Staff login",
+                "<p class=\"font-semibold\">Coming soon</p>",
+                "<li>Privacy</li>", "<li>Cookie Policy</li>", "<li>FAQ</li>", "<li>The Team</li>",
                 "</footer>");
         assertThat(Pattern.compile("<body[^>]*>\\s*<a\\b[^>]*href=\"#main-content\"")
                 .matcher(html).find()).isTrue();
-        assertThat(Pattern.compile("<a(?=[^>]*aria-current=\"true\")(?=[^>]*href=\"/\\?lang=en\")[^>]*>English</a>")
+        assertThat(Pattern.compile("<a(?=[^>]*aria-current=\"true\")(?=[^>]*href=\"/\\?lang=en\")[^>]*>"
+                        + "\\s*<img[^>]*alt=\"English\"[^>]*>\\s*</a>")
                 .matcher(html).find()).isTrue();
     }
 
@@ -255,7 +268,10 @@ class SitePageControllerTests {
         var expected = copy(CONTACTS, language);
         assertThat(html).contains(expected.title(), expected.intro(), expected.address(), expected.hours())
                 .containsSubsequence("<section", "aria-labelledby=\"contact-channels-heading\"",
-                        CHANNELS.email(), CHANNELS.phone(), CHANNELS.telegram(), CHANNELS.whatsapp(),
+                        "href=\"mailto:agency@example.org\">", CHANNELS.email(),
+                        "href=\"tel:+37410123456\">", CHANNELS.phone(),
+                        "href=\"https://t.me/agency_tours\">", CHANNELS.telegram(),
+                        "href=\"https://wa.me/37499123456\">", CHANNELS.whatsapp(),
                         "href=\"/callback?lang=" + tag(language) + "\"", "</section>");
         var link = CALLBACK_LINK.matcher(html);
         assertThat(link.find()).isTrue();
@@ -279,6 +295,19 @@ class SitePageControllerTests {
     }
 
     @Test
+    void shouldEncodeEmailAndNormalizeFormattedContactLinks() throws Exception {
+        updateContacts(new SitePage.Contacts(" agency+help?subject=hello@example.org ",
+                " +374 (10) 123-456 ", " agency_tours ", " +374 (99) 123-456 "));
+        publish(CONTACTS, EN);
+
+        assertThat(page("/contacts", EN)).contains(
+                "href=\"mailto:agency%2Bhelp%3Fsubject%3Dhello@example.org\"",
+                "href=\"tel:+37410123456\"",
+                "href=\"https://t.me/agency_tours\"",
+                "href=\"https://wa.me/37499123456\"");
+    }
+
+    @Test
     void shouldOmitBlankOptionalContactDetailsAndEscapeVisibleCopy() throws Exception {
         updateContacts(new SitePage.Contacts(CHANNELS.email(), null, " \t\n", null));
         var copy = new SitePageTranslation.Copy("Contacts", null, null, "<b>Intro</b>", " \n\t", null);
@@ -287,7 +316,8 @@ class SitePageControllerTests {
 
         assertThat(page("/contacts", EN)).contains("&lt;b&gt;Intro&lt;/b&gt;", CHANNELS.email())
                 .doesNotContain("<b>Intro</b>", ">Address<", ">Opening hours<", ">Telegram username<",
-                        ">WhatsApp number<", ">International phone number<");
+                        ">WhatsApp number<", ">International phone number<",
+                        "href=\"tel:", "href=\"https://t.me/", "href=\"https://wa.me/");
     }
 
     @Test

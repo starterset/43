@@ -42,6 +42,10 @@ public class StaffAccount {
         return id;
     }
 
+    public String login() {
+        return login;
+    }
+
     String passwordHash() {
         return passwordHash;
     }

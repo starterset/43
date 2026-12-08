@@ -20,6 +20,14 @@ public class TourTemplate {
             inverseJoinColumns = @JoinColumn(name = "tag_id"))
     private Set<Tag> tags = new HashSet<>();
 
+    @ManyToMany
+    @JoinTable(name = "tour_template_country", joinColumns = @JoinColumn(name = "tour_template_id"),
+            inverseJoinColumns = @JoinColumn(name = "country_id"))
+    private Set<Country> countries = new HashSet<>();
+
+    @OneToMany(mappedBy = "template")
+    private Set<TourTranslation> translations = new HashSet<>();
+
     @ElementCollection
     @CollectionTable(name = "tour_template_season", joinColumns = @JoinColumn(name = "tour_template_id"))
     @Column(name = "month_number", nullable = false)
@@ -42,6 +50,15 @@ public class TourTemplate {
     void assignTags(Set<Tag> tags) {
         this.tags.clear();
         this.tags.addAll(tags);
+    }
+
+    public void assignCountries(Set<Country> countries) {
+        this.countries.clear();
+        this.countries.addAll(countries);
+    }
+
+    public Set<Country> countries() {
+        return Set.copyOf(countries);
     }
 
     public Long id() {

@@ -3,6 +3,7 @@ package am.mghon._43.blog;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
+import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,6 +21,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
@@ -29,6 +31,7 @@ import java.util.regex.Pattern;
 import static am.mghon._43.catalog.TourLanguage.*;
 import static am.mghon._43.catalog.TranslationStatus.PUBLISHED;
 import static am.mghon._43.catalog.TranslationStatus.WITHDRAWN;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
@@ -100,7 +103,7 @@ class BlogControllerTests {
                         card(laterId, "Later ID"), card(earlier, "Earlier ID"))))
                 .andExpect(content().string(containsString("href=\"/blog/" + newest.id() + "?lang=en\"")))
                 .andExpect(content().string(containsString("Newest summary")))
-                .andExpect(content().string(containsString("<time datetime=\"2030-01-02\">2030-01-02</time>")));
+                .andExpect(content().string(containsString("<time class=\"text-small\" datetime=\"2030-01-02\">2030-01-02</time>")));
         mvc.perform(get("/blog").param("lang", "ru")).andExpect(status().isOk())
                 .andExpect(model().attribute("articles", List.of(card(laterId, "Статья"))));
     }
@@ -173,7 +176,8 @@ class BlogControllerTests {
                 .andExpect(content().string(containsString(">&lt;script&gt;Second&lt;/script&gt;</p>")))
                 .andExpect(content().string(containsString(">Third</p>")))
                 .andExpect(content().string(not(containsString("<script>Second</script>"))))
-                .andExpect(content().string(not(containsString("href=\"/callback"))));
+                .andExpect(content().string(not(matchesPattern("(?s).*<main\\b[^>]*>"
+                        + "(?:(?!</main>).)*href=\"/callback.*"))));
     }
 
     @BeforeEach
@@ -369,9 +373,17 @@ class BlogControllerTests {
     }
 
     private void assertUnavailable(long id, String lang) throws Exception {
-        mvc.perform(get("/blog/{id}", id).param("lang", lang))
+        var response = mvc.perform(get("/blog/{id}", id).param("lang", lang))
                 .andExpect(status().isNotFound())
-                .andExpect(cookie().value("language", lang));
+                .andExpect(cookie().value("language", lang))
+                .andReturn().getResponse();
+        var error = mvc.perform(get("/error").requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 404)
+                        .cookie(response.getCookie("language")).accept("text/html"))
+                .andExpect(status().isNotFound()).andReturn().getResponse();
+        String title = ResourceBundle.getBundle("messages", lang.equals("hy") ? Locale.ROOT : Locale.forLanguageTag(lang))
+                .getString("error.404.title");
+        assertThat(error.getContentAsString(StandardCharsets.UTF_8))
+                .contains("<html lang=\"" + lang + "\">", "<title>" + title + "</title>");
     }
 
     private void assertEmptyIndex(String lang) throws Exception {

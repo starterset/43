@@ -27,13 +27,13 @@
                 <form method="post"
                       th:action="@{/staff/editor/tours/{id}/rates/{rateId}/remove(id=${templateId},rateId=${rate.id})}">
                     <input name="revision" th:value="${rate.revision}" type="hidden">
-                    <button class="underline" th:text="#{editor.remove}"></button>
+                    <button class="button-secondary" th:text="#{editor.remove}"></button>
                 </form>
             </div>
         </li>
     </ul>
     <div th:if="${removal != null}" th:object="${removal}">
-        <ul th:replace="~{editor/layout :: errors('*')}"></ul>
+        <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
     </div>
     <form class="space-y-4" hx-boost="true" hx-push-url="true" hx-select="main"
           hx-swap="outerHTML" hx-target="closest main" method="post" th:action="@{${path}}" th:object="${form}">
@@ -42,28 +42,39 @@
             <legend class="font-semibold"
                     th:text="${rateId == null} ? #{editor.rate.new} : #{editor.rate.edit}"></legend>
             <th:block th:replace="~{editor/layout :: domainError}"></th:block>
-            <ul th:replace="~{editor/layout :: errors('*')}"></ul>
+            <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
             <div>
                 <label for="startDate" th:text="#{editor.field.startDate}"></label>
-                <input class="rounded border px-3 py-2" required th:aria-describedby="${domainError == 'editor.error.RATE_OVERLAP' ? 'editor-domain-error' : null}" th:aria-invalid="${domainError == 'editor.error.RATE_OVERLAP' ? 'true' : null}"
+                <input class="field" required
                        th:field="*{startDate}"
+                       th:attr="aria-invalid=${#fields.hasErrors('startDate') or (errorFields != null and errorFields.contains('startDate')) ? true : null},
+                                aria-describedby=${#fields.hasErrors('startDate') ? 'editor-error-startDate' : ((errorFields != null and errorFields.contains('startDate')) ? 'editor-domain-error' : null)}"
                        type="date">
+                <th:block th:replace="~{editor/layout :: fieldError('startDate')}"></th:block>
             </div>
             <div>
                 <label for="endDate" th:text="#{editor.field.endDate}"></label>
-                <input class="rounded border px-3 py-2" required th:aria-describedby="${domainError == 'editor.error.RATE_OVERLAP' ? 'editor-domain-error' : null}" th:aria-invalid="${domainError == 'editor.error.RATE_OVERLAP' ? 'true' : null}"
+                <input class="field" required
                        th:field="*{endDate}"
+                       th:attr="aria-invalid=${#fields.hasErrors('endDate') or (errorFields != null and errorFields.contains('endDate')) ? true : null},
+                                aria-describedby=${#fields.hasErrors('endDate') ? 'editor-error-endDate' : ((errorFields != null and errorFields.contains('endDate')) ? 'editor-domain-error' : null)}"
                        type="date">
+                <th:block th:replace="~{editor/layout :: fieldError('endDate')}"></th:block>
             </div>
             <div>
                 <label for="amountAmd" th:text="#{editor.field.amountAmd}"></label>
-                <input class="rounded border px-3 py-2" min="0" required th:field="*{amountAmd}" type="number">
+                <input class="field" min="0" required th:attr="aria-invalid=${#fields.hasErrors('amountAmd') or (errorFields != null and errorFields.contains('amountAmd')) ? true : null},
+                                aria-describedby=${#fields.hasErrors('amountAmd') ? 'editor-error-amountAmd' : ((errorFields != null and errorFields.contains('amountAmd')) ? 'editor-domain-error' : null)}" th:field="*{amountAmd}"
+                       type="number">
+                <th:block th:replace="~{editor/layout :: fieldError('amountAmd')}"></th:block>
             </div>
         </fieldset>
-        <button class="rounded bg-stone-900 px-4 py-2 text-white"
-                th:text="${rateId == null} ? #{editor.add} : #{editor.save}"></button>
-        <a class="underline" hx-boost="true" th:href="@{/staff/editor/tours/{id}/rates(id=${templateId})}"
-           th:if="${rateId != null}" th:text="#{editor.cancel}"></a>
+        <div class="editor-actions">
+            <button class="button-primary"
+                    th:text="${rateId == null} ? #{editor.add} : #{editor.save}"></button>
+            <a class="button-secondary" hx-boost="true" th:href="@{/staff/editor/tours/{id}/rates(id=${templateId})}"
+               th:if="${rateId != null}" th:text="#{editor.cancel}"></a>
+        </div>
     </form>
 </section>
 </html>

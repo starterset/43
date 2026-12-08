@@ -1,20 +1,57 @@
 <!doctype html>
-<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
-<head th:replace="~{layout :: head(#{catalog.title})}"></head>
+<html th:lang="${#locale.language}" th:with="title=${countryName ?: (regionName ?: (tours != null ? #messages.msg('catalog.all') : #messages.msg('catalog.title')))}"
+      xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head(${title})}"></head>
 <body th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
-<th:block th:replace="~{layout :: header('/tours', 'main-content')}"></th:block>
+<th:block th:replace="~{layout :: header(${path}, 'main-content')}"></th:block>
 <main class="shell-main space-y-8" id="main-content" tabindex="-1">
-    <a class="underline" th:href="@{/}" th:text="#{inquiry.home}"></a>
-    <h1 class="text-title font-serif font-semibold" th:text="#{catalog.title}"></h1>
-    <p th:if="${tours.isEmpty()}" th:text="#{catalog.empty}"></p>
-    <ul class="divide-y divide-basalt/25 border-y border-basalt/25" role="list" th:unless="${tours.isEmpty()}">
-        <li class="grid gap-2 py-6 md:grid-cols-3 md:gap-8" th:each="tour : ${tours}">
-            <h2 class="text-subheading font-serif font-semibold">
-                <a th:href="@{/tours/{id}(id=${tour.id})}" th:text="${tour.title}"></a>
-            </h2>
-            <p class="md:col-span-2" th:text="${tour.summary}"></p>
-        </li>
-    </ul>
+    <nav th:aria-label="#{catalog.breadcrumbs}">
+        <ol class="flex flex-wrap gap-x-2 gap-y-1 text-small" role="list">
+            <li><a class="underline" th:href="@{/}" th:text="#{home.title}"></a></li>
+            <li th:if="${path != '/tours'}">
+                <span aria-hidden="true">/ </span><a class="underline" th:href="@{/tours}"
+                                                     th:text="#{catalog.title}"></a>
+            </li>
+            <li th:if="${countryName != null}">
+                <span aria-hidden="true">/ </span><a class="underline" th:href="@{/tours/regions/{id}(id=${regionId})}"
+                                                     th:text="${regionName}"></a>
+            </li>
+            <li aria-current="page"><span aria-hidden="true">/ </span><span th:text="${title}"></span></li>
+        </ol>
+    </nav>
+    <div class="flex flex-wrap items-center justify-between gap-4">
+        <h1 class="text-title font-serif font-semibold" th:text="${title}"></h1>
+        <a class="button-secondary" th:href="@{/tours/all}"
+           th:if="${tiles != null or countryName != null}" th:text="#{catalog.all}"></a>
+    </div>
+    <th:block th:if="${tiles != null}">
+        <p th:if="${tiles.isEmpty()}"
+           th:text="${regionId == null} ? #{catalog.empty.regions} : #{catalog.empty.countries}"></p>
+        <ul class="grid gap-4 md:grid-cols-3" role="list" th:unless="${tiles.isEmpty()}">
+            <li th:each="tile, row : ${tiles}"
+                th:with="tilePath=${regionId == null ? '/tours/regions/' + tile.id : path + '/countries/' + tile.id}">
+                <a class="relative isolate flex aspect-video items-end overflow-hidden rounded-panel bg-navy text-white"
+                   th:href="@{${tilePath}}">
+                    <img alt="" class="absolute inset-0 -z-10 size-full object-cover" th:height="${tile.height}"
+                         th:if="${tile.width != null}" th:loading="${row.first ? 'eager' : 'lazy'}"
+                         th:src="@{${tilePath + '/cover'}}" th:width="${tile.width}">
+                    <span class="w-full bg-navy/90 p-4 text-subheading font-serif font-semibold wrap-anywhere"
+                          th:text="${tile.name}"></span>
+                </a>
+            </li>
+        </ul>
+    </th:block>
+    <th:block th:if="${tours != null}">
+        <p th:if="${tours.isEmpty()}" th:text="${countryName == null} ? #{catalog.empty} : #{catalog.empty.tours}"></p>
+        <ul class="divide-y divide-basalt/25 border-y border-basalt/25" role="list" th:unless="${tours.isEmpty()}">
+            <li class="grid gap-2 py-6 md:grid-cols-3 md:gap-8" th:each="tour : ${tours}">
+                <h2 class="text-subheading font-serif font-semibold">
+                    <a class="underline" th:href="@{/tours/{id}(id=${tour.id})}" th:text="${tour.title}"></a>
+                </h2>
+                <p class="md:col-span-2" th:text="${tour.summary}"></p>
+            </li>
+        </ul>
+    </th:block>
 </main>
 <footer th:replace="~{layout :: publicFooter}"></footer>
 </body>

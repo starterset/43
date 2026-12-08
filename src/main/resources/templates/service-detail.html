@@ -3,11 +3,11 @@
 <head th:replace="~{layout :: head(${service.title})}"></head>
 <body th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
 <th:block th:replace="~{layout :: header(${'/services/' + service.id}, 'main-content')}"></th:block>
-<main class="shell-main space-y-8" id="main-content" tabindex="-1">
-    <a class="underline" th:href="@{/services(lang=${#locale.language})}" th:text="#{services.title}"></a>
+<main class="shell-main space-y-8 wrap-anywhere" id="main-content" tabindex="-1">
+    <a class="underline" th:href="@{/services(lang=${#locale.language})}" th:text="#{services.back}"></a>
     <article class="max-w-reading space-y-6">
         <h1 class="text-title font-serif font-semibold" th:text="${service.title}"></h1>
-        <p class="whitespace-pre-line" th:text="${service.description}"></p>
+        <p class="whitespace-pre-line" th:each="paragraph : ${paragraphs}" th:text="${paragraph}"></p>
         <a class="button-primary"
            th:href="@{/callback(serviceId=${service.id},lang=${#locale.language})}"
            th:text="${service.callToAction}"></a>

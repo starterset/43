@@ -83,7 +83,7 @@ class InquiryAgentController {
                 ? HttpStatus.NOT_FOUND : HttpStatus.FORBIDDEN;
         return new ModelAndView("error", status)
                 .addObject("status", status.value())
-                .addObject("signedIn", principal != null);
+                .addObject("staffAccountName", principal == null ? null : principal.getName());
     }
 
     record TransitionForm(@NotNull InquiryStatus from, @NotNull InquiryStatus to) {

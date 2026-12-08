@@ -5,14 +5,16 @@
 <body>
 <th:block th:replace="~{layout :: header(${path}, 'main-content')}"></th:block>
 <main class="shell-main editor-main space-y-6" hx-history="false" id="main-content" tabindex="-1">
-    <nav class="flex flex-wrap gap-4" hx-boost="true" th:aria-label="#{staff.title}">
-        <a class="underline" hx-boost="false" th:href="@{/staff}" th:text="#{staff.title}"></a>
-        <a class="underline" th:href="@{/staff/editor/tours}" th:text="#{editor.tours}"></a>
-        <a class="underline" th:href="@{/staff/editor/services}" th:text="#{editor.services}"></a>
-        <a class="underline" th:href="@{/staff/editor/blog}" th:text="#{editor.blog}"></a>
-        <a class="underline" th:href="@{/staff/editor/pages}" th:text="#{editor.pages}"></a>
-        <a class="underline" th:href="@{/staff/editor/tags}" th:text="#{editor.tags}"></a>
-        <a class="underline" th:href="@{/staff/editor/questionnaire}" th:text="#{editor.questionnaire.title}"></a>
+    <nav class="editor-actions editor-nav" hx-boost="true" th:aria-label="#{staff.title}">
+        <a class="button-secondary" hx-boost="false" th:href="@{/staff}" th:text="#{staff.title}"></a>
+        <a class="button-secondary" th:href="@{/staff/editor/tours}" th:text="#{editor.tours}"></a>
+        <a class="button-secondary" th:href="@{/staff/editor/destinations}" th:text="#{editor.destinations}"></a>
+        <a class="button-secondary" th:href="@{/staff/editor/services}" th:text="#{editor.services}"></a>
+        <a class="button-secondary" th:href="@{/staff/editor/blog}" th:text="#{editor.blog}"></a>
+        <a class="button-secondary" th:href="@{/staff/editor/pages}" th:text="#{editor.pages}"></a>
+        <a class="button-secondary" th:href="@{/staff/editor/tags}" th:text="#{editor.tags}"></a>
+        <a class="button-secondary" th:href="@{/staff/editor/questionnaire}"
+           th:text="#{editor.questionnaire.title}"></a>
     </nav>
     <h1 class="text-heading font-semibold" th:text="${title}"></h1>
     <th:block th:replace="${body}"></th:block>
@@ -21,7 +23,9 @@
 </html>
 
 <th:block th:fragment="domainError">
-    <div class="panel space-y-2" id="editor-domain-error" role="alert" th:if="${domainError}">
+    <div class="panel space-y-2" id="editor-domain-error"
+         role="alert" th:classappend="${domainError == 'editor.error.STALE_EDIT' ? 'editor-stale' : 'editor-error'}"
+         th:if="${domainError}">
         <p th:text="#{${domainError}}"></p>
         <a class="button-secondary" hx-boost="false" th:href="@{${path}}"
            th:if="${reloadRequired == true or domainError == 'editor.error.STALE_EDIT'}"
@@ -32,6 +36,15 @@
     </div>
 </th:block>
 
-<ul role="alert" th:fragment="errors(object)" th:if="${#fields.hasErrors(object)}">
-    <li th:each="error : ${#fields.errors(object)}" th:text="${error}"></li>
+<div class="editor-error space-y-2" role="alert" th:fragment="errors(object)"
+     th:if="${#fields.hasErrors(object)}">
+    <p class="font-semibold" th:text="#{editor.validation.heading}"></p>
+    <ul class="list-disc ps-5">
+        <li th:each="error : ${#fields.errors(object)}" th:text="${error}"></li>
+    </ul>
+</div>
+
+<ul class="field-error" th:fragment="fieldError(field)"
+    th:id="${'editor-error-' + field}" th:if="${#fields.hasErrors(field)}">
+    <li th:each="error : ${#fields.errors(field)}" th:text="${error}"></li>
 </ul>

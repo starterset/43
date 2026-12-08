@@ -4,13 +4,20 @@
 <body hx-history="false"
       th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
 <th:block th:replace="~{layout :: header(${path}, 'questionnaire-content')}"></th:block>
-<main class="shell-main max-w-reading space-y-4" hx-history="false" hx-on::after-settle="if (event.target === this) this.querySelector('h1').focus({preventScroll: true})"
+<main class="shell-main max-w-reading space-y-6" hx-history="false"
+      hx-on::after-settle="if (event.target === this) (this.querySelector('#questionnaire-errors') || this.querySelector('[data-questionnaire-focus]') || this.querySelector('h1')).focus()"
       hx-select-oob="#language-switch"
       tabindex="-1"
       hx-select="#questionnaire-content" hx-swap="outerHTML show:top" hx-target="#questionnaire-content"
       id="questionnaire-content">
     <h1 class="font-serif text-title font-semibold" tabindex="-1" th:text="#{questionnaire.title}"></h1>
-    <p th:text="#{questionnaire.unavailable}" th:unless="${question != null}"></p>
+    <div class="panel space-y-4" th:unless="${question != null}">
+        <p th:text="#{questionnaire.unavailable}"></p>
+        <div class="flex flex-wrap gap-3">
+            <a class="button-primary" th:href="@{/tours}" th:text="#{home.browseDestinations}"></a>
+            <a class="button-secondary" th:href="@{/callback}" th:text="#{questionnaire.send}"></a>
+        </div>
+    </div>
     <th:block th:if="${question != null}">
         <div>
             <label class="text-small font-semibold" for="questionnaire-progress"
@@ -18,23 +25,18 @@
             <progress class="block h-2 w-full accent-sevan" id="questionnaire-progress"
                       th:max="${total}" th:value="${number}"></progress>
         </div>
-        <ul class="field-error space-y-2" id="questionnaire-errors" role="alert" th:if="${!errors.isEmpty()}">
-            <li th:each="error : ${errors}">
-                <a th:href="${dates ? '#questionnaire-departure' : '#questionnaire-choice-0'}"
-                   th:text="#{${error}}"></a>
-            </li>
-        </ul>
-        <form class="space-y-4" hx-boost="true" hx-push-url="true" method="post" th:action="@{${path}}">
+        <form class="panel space-y-6" hx-boost="true" hx-push-url="true" method="post" th:action="@{${path}}">
             <th:block th:replace="~{questionnaire/fields :: questionFields}"></th:block>
             <div class="flex flex-wrap gap-4">
-                <a class="inline-flex min-h-11 items-center" hx-boost="true"
-                   th:href="@{/questionnaire/steps/{n}(n=${previous})}" th:if="${previous != null}" th:text="#{questionnaire.back}"></a>
                 <button class="button-primary"
                         th:text="${last ? #messages.msg('questionnaire.seeResults') : #messages.msg('questionnaire.continue')}"
                         type="submit"></button>
-                <button class="button-secondary" name="skip" th:text="#{questionnaire.skip}"
+                <button class="button-secondary" formnovalidate name="skip" th:text="#{questionnaire.skip}"
                         th:unless="${question.required()}"
                         type="submit" value="true"></button>
+                <a class="button-secondary" hx-boost="true" hx-push-url="true"
+                   th:href="@{/questionnaire/steps/{n}(n=${previous})}" th:if="${previous != null}"
+                   th:text="#{questionnaire.back}"></a>
             </div>
         </form>
     </th:block>

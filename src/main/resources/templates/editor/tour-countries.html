@@ -1,0 +1,27 @@
+<!doctype html>
+<html th:replace="~{editor/layout :: page(#{editor.destination.assign}, ~{::section})}"
+      xmlns:th="http://www.thymeleaf.org">
+<section class="space-y-4">
+    <a class="underline" th:href="@{/staff/editor/tours/{id}(id=${tourId})}"
+       th:text="#{editor.tour.identifier(${tourId})}"></a>
+    <th:block th:replace="~{editor/layout :: domainError}"></th:block>
+    <form class="space-y-4" method="post" th:action="@{${path}}" th:object="${form}">
+        <input th:field="*{revision}" type="hidden">
+        <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
+        <fieldset class="space-y-2">
+            <legend th:text="#{editor.destination.countries}"></legend>
+            <p th:if="${#lists.isEmpty(choices)}" th:text="#{editor.destination.noCountries}"></p>
+            <div th:each="choice : ${choices}">
+                <label>
+                    <input th:attr="aria-invalid=${#fields.hasErrors('countryIds') or (domainError == 'editor.destination.invalidCountry') ? true : null},
+                                    aria-describedby=${#fields.hasErrors('countryIds') ? 'editor-error-countryIds' : ((domainError == 'editor.destination.invalidCountry') ? 'editor-domain-error' : null)}" th:field="*{countryIds}" th:value="${choice.id}"
+                           type="checkbox">
+                    <span th:text="#{editor.destination.countryInRegion(${choice.names.in(language)},${choice.regionNames.in(language)})}"></span>
+                </label>
+            </div>
+            <th:block th:replace="~{editor/layout :: fieldError('countryIds')}"></th:block>
+        </fieldset>
+        <button class="button-primary" th:text="#{editor.save}"></button>
+    </form>
+</section>
+</html>

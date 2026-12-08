@@ -12,9 +12,6 @@ class InquiryWorkflow {
     @Id
     private long id;
 
-    @Column(name = "traveler_name")
-    private String travelerName;
-
     @Column(name = "questionnaire_completion_id", insertable = false, updatable = false)
     private UUID questionnaireCompletionId;
 
@@ -35,12 +32,12 @@ class InquiryWorkflow {
         return id;
     }
 
-    String travelerName() {
-        return travelerName;
-    }
-
     InquiryStatus status() {
         return status;
+    }
+
+    String assigneeLogin() {
+        return assignee == null ? null : assignee.login();
     }
 
     boolean unassigned() {

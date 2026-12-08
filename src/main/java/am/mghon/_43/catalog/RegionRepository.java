@@ -1,0 +1,49 @@
+package am.mghon._43.catalog;
+
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.List;
+import java.util.Optional;
+
+public interface RegionRepository extends JpaRepository<Region, Long> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Region> findForUpdateById(long id);
+
+    @Query("""
+            select r.id as id, r.names as names
+            from Region r order by r.displayOrder, r.id
+            """)
+    List<DestinationEditorService.DestinationRow> editorRegions();
+
+    List<Region> findDistinctByCountriesTemplatesTranslationsLanguageAndCountriesTemplatesTranslationsStatusOrderByDisplayOrderAscIdAsc(
+            TourLanguage language, TranslationStatus status);
+
+    default List<Region> findPublished(TourLanguage language) {
+        return findDistinctByCountriesTemplatesTranslationsLanguageAndCountriesTemplatesTranslationsStatusOrderByDisplayOrderAscIdAsc(
+                language, TranslationStatus.PUBLISHED);
+    }
+
+    @Query("""
+            select distinct d.id as id, d.names as names, d.displayOrder as displayOrder,
+                   d.cover.width as width, d.cover.height as height
+            from Region d join d.countries c join c.templates template join template.translations t
+            where t.language = :language and t.status = :status
+            order by d.displayOrder, d.id
+            """)
+    List<Tile> findPublishedTiles(
+            @Param("language") TourLanguage language, @Param("status") TranslationStatus status);
+
+    interface Tile {
+        long getId();
+
+        DestinationNames getNames();
+
+        Integer getWidth();
+
+        Integer getHeight();
+    }
+}

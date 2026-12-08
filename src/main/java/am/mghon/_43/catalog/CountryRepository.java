@@ -1,0 +1,45 @@
+package am.mghon._43.catalog;
+
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.List;
+import java.util.Optional;
+
+public interface CountryRepository extends JpaRepository<Country, Long> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Country> findForUpdateById(long id);
+
+    @Query("""
+            select c.id as id, c.names as names
+            from Country c where c.region.id = :regionId order by c.displayOrder, c.id
+            """)
+    List<DestinationEditorService.DestinationRow> editorCountries(@Param("regionId") long regionId);
+
+    @Query("""
+            select c.id as id, c.names as names, r.names as regionNames
+            from Country c join c.region r order by r.displayOrder, r.id, c.displayOrder, c.id
+            """)
+    List<DestinationEditorService.CountryChoice> assignmentChoices();
+
+    List<Country> findDistinctByRegionIdAndTemplatesTranslationsLanguageAndTemplatesTranslationsStatusOrderByDisplayOrderAscIdAsc(
+            long regionId, TourLanguage language, TranslationStatus status);
+
+    default List<Country> findPublished(long regionId, TourLanguage language) {
+        return findDistinctByRegionIdAndTemplatesTranslationsLanguageAndTemplatesTranslationsStatusOrderByDisplayOrderAscIdAsc(
+                regionId, language, TranslationStatus.PUBLISHED);
+    }
+
+    @Query("""
+            select distinct d.id as id, d.names as names, d.displayOrder as displayOrder,
+                   d.cover.width as width, d.cover.height as height
+            from Country d join d.templates template join template.translations t
+            where d.region.id = :regionId and t.language = :language and t.status = :status
+            order by d.displayOrder, d.id
+            """)
+    List<RegionRepository.Tile> findPublishedTiles(@Param("regionId") long regionId,
+                                                   @Param("language") TourLanguage language, @Param("status") TranslationStatus status);
+}

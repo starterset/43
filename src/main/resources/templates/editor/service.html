@@ -5,10 +5,13 @@
     <a class="underline" th:href="@{/staff/editor/services}" th:text="#{editor.services}"></a>
     <th:block th:replace="~{editor/layout :: domainError}"></th:block>
     <form class="space-y-4" method="post" th:action="@{${action}}" th:object="${form}">
-        <ul th:replace="~{editor/layout :: errors('*')}"></ul>
+        <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
         <div th:if="${template == null}">
             <label for="serviceKey" th:text="#{editor.field.serviceKey}"></label>
-            <input class="w-full rounded border px-3 py-2" required th:field="*{serviceKey}">
+            <input class="field" required th:attr="aria-invalid=${#fields.hasErrors('serviceKey') or (errorFields != null and errorFields.contains('serviceKey')) ? true : null},
+                            aria-describedby=${#fields.hasErrors('serviceKey') ? 'editor-error-serviceKey' : ((errorFields != null and errorFields.contains('serviceKey')) ? 'editor-domain-error' : null)}"
+                   th:field="*{serviceKey}">
+            <th:block th:replace="~{editor/layout :: fieldError('serviceKey')}"></th:block>
         </div>
         <div th:if="${template != null}">
             <input th:field="*{revision}" type="hidden">
@@ -17,11 +20,14 @@
         </div>
         <div>
             <label for="order" th:text="#{editor.questionnaire.field.order}"></label>
-            <input class="w-full rounded border px-3 py-2" required th:field="*{order}" type="number">
+            <input class="field" required th:attr="aria-invalid=${#fields.hasErrors('order') or (errorFields != null and errorFields.contains('order')) ? true : null},
+                            aria-describedby=${#fields.hasErrors('order') ? 'editor-error-order' : ((errorFields != null and errorFields.contains('order')) ? 'editor-domain-error' : null)}" th:field="*{order}"
+                   type="number">
+            <th:block th:replace="~{editor/layout :: fieldError('order')}"></th:block>
         </div>
-        <button class="rounded bg-stone-900 px-4 py-2 text-white" th:text="#{editor.save}"></button>
+        <button class="button-primary" th:text="#{editor.save}"></button>
     </form>
-    <nav class="flex flex-wrap gap-4" th:aria-label="#{editor.tour.sections}" th:if="${template != null}">
+    <nav class="editor-actions" th:aria-label="#{editor.tour.sections}" th:if="${template != null}">
         <a class="underline" th:each="language : ${languages}"
            th:href="@{/staff/editor/services/{id}/translations/{language}(id=${template.id()},language=${language.name()})}"
            th:text="#{editor.translation.language(#{${'language.' + #strings.toLowerCase(language.name())}})}"></a>

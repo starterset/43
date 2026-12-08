@@ -1,9 +1,10 @@
 <div class="panel space-y-4" th:fragment="panel" xmlns:th="http://www.thymeleaf.org">
     <p class="field-error" th:if="${panel.invalid}" th:text="#{catalog.price.invalid}"></p>
-    <p class="text-subheading font-semibold" th:if="${panel.amount() != null}"
+    <p class="text-subheading font-semibold text-navy" th:if="${panel.amount() != null}"
        th:text="${panel.date != null} ? #{catalog.price.dateAmount(${panel.amount()})}
                                       : #{catalog.price.monthAmount(${panel.amount()})}"></p>
-    <p class="text-subheading font-semibold" th:if="${panel.requestQuote()}" th:text="#{catalog.price.quote}"></p>
+    <p class="text-subheading font-semibold text-navy" th:if="${panel.requestQuote()}"
+       th:text="#{catalog.price.quote}"></p>
     <a class="button-secondary" th:href="${panel.date != null}
         ? @{/callback(tourTemplateId=${panel.id},startDate=${panel.date})}
         : (${panel.month != null}

@@ -70,13 +70,13 @@ class CatalogControllerTests {
 
     @Test
     void shouldListOnlyPublishedToursInTheActiveLanguage() throws Exception {
-        mvc.perform(get("/tours"))
+        mvc.perform(get("/tours/all"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Լեռնային արահետներ")))
                 .andExpect(content().string(not(containsString("Spring hike"))))
                 .andExpect(content().string(not(containsString("Озёрный маршрут"))));
 
-        mvc.perform(get("/tours").param("lang", "en"))
+        mvc.perform(get("/tours/all").param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Spring hike")))
                 .andExpect(content().string(containsString("Forest walk")))
@@ -85,7 +85,7 @@ class CatalogControllerTests {
                 .andExpect(content().string(not(containsString("Լեռնային արահետներ"))))
                 .andExpect(content().string(not(containsString("Озёрный маршрут"))));
 
-        mvc.perform(get("/tours").cookie(new Cookie("language", "ru")))
+        mvc.perform(get("/tours/all").cookie(new Cookie("language", "ru")))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Озёрный маршрут")))
                 .andExpect(content().string(not(containsString("Горные тропы"))))
@@ -96,7 +96,7 @@ class CatalogControllerTests {
     void shouldRenderTheLocalizedEmptyCatalog() throws Exception {
         translations.deleteAll();
 
-        mvc.perform(get("/tours").param("lang", "en"))
+        mvc.perform(get("/tours/all").param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("No tours are available in this language.")))
                 .andExpect(content().string(not(containsString(tourLink(fixtures.fullMonth().id())))));
@@ -277,7 +277,7 @@ class CatalogControllerTests {
     }
 
     private void assertPublished(long id, String language, String title) throws Exception {
-        mvc.perform(get("/tours").param("lang", language))
+        mvc.perform(get("/tours/all").param("lang", language))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(tourLink(id))))
                 .andExpect(content().string(containsString(title)));
@@ -287,7 +287,7 @@ class CatalogControllerTests {
     }
 
     private void assertOmittedFromList(long id, String language) throws Exception {
-        mvc.perform(get("/tours").param("lang", language))
+        mvc.perform(get("/tours/all").param("lang", language))
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString(tourLink(id)))));
     }

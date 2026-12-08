@@ -1,6 +1,6 @@
 <!doctype html>
 <html th:lang="${#locale.language}" th:with="notFound=${status == 404},forbidden=${status == 403},
-               staffDenied=${forbidden and signedIn == true},
+               staffDenied=${forbidden and staffAccountName != null},
                errorKey=${notFound ? 'error.404' : (forbidden ? 'error.403' : 'error')},
                title=#{${errorKey + '.title'}}"
       xmlns:th="http://www.thymeleaf.org">

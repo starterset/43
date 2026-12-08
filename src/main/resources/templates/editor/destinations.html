@@ -1,0 +1,15 @@
+<!doctype html>
+<html th:replace="~{editor/layout :: page(#{editor.destinations}, ~{::section})}"
+      xmlns:th="http://www.thymeleaf.org">
+<section class="space-y-4">
+    <th:block th:replace="~{editor/layout :: domainError}"></th:block>
+    <a class="button-primary" th:href="@{/staff/editor/destinations/new}" th:text="#{editor.destination.newRegion}"></a>
+    <p th:if="${domainError == null and regions.isEmpty()}" th:text="#{editor.destination.regions.empty}"></p>
+    <ul class="space-y-2">
+        <li class="editor-row" th:each="region : ${regions}">
+            <a class="underline" th:href="@{/staff/editor/destinations/{id}(id=${region.id})}"
+               th:text="${region.names.in(language)}"></a>
+        </li>
+    </ul>
+</section>
+</html>

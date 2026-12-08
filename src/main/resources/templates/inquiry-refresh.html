@@ -2,16 +2,18 @@
 <html th:lang="${#locale.language}"
       th:with="title=${inquiryError == 'inquiry.error.conflict' ? 'inquiry.conflict.title' : 'inquiry.title'}" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(#{${title}})}"></head>
-<body th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
+<body hx-history="false" th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
 <th:block th:replace="~{layout :: header(${null}, 'main-content')}"></th:block>
 <main class="shell-main space-y-8" id="main-content" tabindex="-1">
     <h1 class="text-title font-semibold" th:text="#{${title}}"></h1>
     <p role="alert" th:text="#{${inquiryError}}"></p>
-    <a class="underline"
-       th:href="${questionnaireInquiry} ? @{/questionnaire} :
-                (${refreshService} ? @{/callback(serviceId=${serviceId},lang=${#locale.language})} : @{/callback})"
-       th:with="refreshService=${inquiryError == 'inquiry.error.refresh' and serviceId != null and serviceId > 0}"
-       th:text="#{inquiry.refresh}"></a>
+    <a class="button-primary" th:href="@{/callback(lang=${#locale.language})}"
+       th:if="${inquiryError == 'inquiry.error.conflict'}" th:text="#{inquiry.conflict.restart}"></a>
+    <a class="button-primary" th:href="${assisted} ? @{/questionnaire/results(lang=${#locale.language})}
+                : @{${callbackPath ?: '/callback'}(lang=${#locale.language})}"
+       th:if="${inquiryError != 'inquiry.error.conflict'}"
+       th:text="${assisted} ? #{inquiry.refresh.results} : #{inquiry.refresh}"
+       th:with="assisted=${questionnaireInquiry == true or (questionnaireRefresh == true and inquiryError == 'inquiry.error.refresh')}"></a>
 </main>
 <footer th:replace="~{layout :: publicFooter}"></footer>
 </body>

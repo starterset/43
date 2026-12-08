@@ -5,12 +5,15 @@
     <th:block th:replace="~{editor/layout :: domainError}"></th:block>
     <form class="space-y-4" method="post" th:action="@{${path}}" th:object="${form}">
         <input th:field="*{revision}" type="hidden">
-        <ul th:replace="~{editor/layout :: errors('*')}"></ul>
+        <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
         <div th:each="field : ${contactFields}">
             <label th:for="${field}" th:text="#{${'editor.field.' + field}}"></label>
-            <input class="w-full rounded border px-3 py-2" th:field="*{__${field}__}">
+            <input class="field" th:attr="aria-invalid=${#fields.hasErrors(field) or (errorFields != null and errorFields.contains(field)) ? true : null},
+                            aria-describedby=${#fields.hasErrors(field) ? 'editor-error-' + field : ((errorFields != null and errorFields.contains(field)) ? 'editor-domain-error' : null)}"
+                   th:field="*{__${field}__}">
+            <th:block th:replace="~{editor/layout :: fieldError(${field})}"></th:block>
         </div>
-        <button class="rounded bg-stone-900 px-4 py-2 text-white" th:text="#{editor.save}"></button>
+        <button class="button-primary" th:text="#{editor.save}"></button>
     </form>
 </section>
 </html>

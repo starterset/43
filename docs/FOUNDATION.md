@@ -52,3 +52,10 @@ twice and compares the CSS byte for byte before copying it into the assets.
     cp "$asset_dir/node_modules/tailwindcss/LICENSE" "$assets/tailwind.LICENSE"
 )
 ```
+
+## Shared navigation checks
+
+In Armenian, English, and Russian, tab through the shared shell and activate the
+skip link. Check that focus stays visible when the header is sticky and that the
+page reflows at 320 CSS pixels and with text enlarged to 200%. Check the compact
+header with reduced motion enabled and follow the navigation with JavaScript disabled.

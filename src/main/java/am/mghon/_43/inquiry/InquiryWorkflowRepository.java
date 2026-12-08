@@ -14,7 +14,11 @@ import java.util.Optional;
 public interface InquiryWorkflowRepository extends Repository<InquiryWorkflow, Long> {
     Optional<InquiryWorkflow> findById(long id);
 
-    List<InquiryWorkflow> findByStatusInOrderByIdAsc(Collection<InquiryStatus> statuses);
+    @Query("""
+            select i from InquiryWorkflow i left join fetch i.assignee
+            where i.status in :statuses order by i.id
+            """)
+    List<InquiryWorkflow> findByStatusInOrderByIdAsc(@Param("statuses") Collection<InquiryStatus> statuses);
 
     @Query("""
             select count(distinct j.id) as completions,

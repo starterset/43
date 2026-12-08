@@ -1,6 +1,9 @@
 package am.mghon._43.catalog;
 
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -9,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
@@ -25,10 +29,60 @@ public class CatalogController {
         this.pricing = pricing;
     }
 
+    private static ResponseEntity<byte[]> cover(DestinationCover cover) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.maxAge(Duration.ofHours(1)).cachePublic())
+                .contentType(MediaType.parseMediaType(cover.contentType()))
+                .body(cover.bytes());
+    }
+
+    private static ResponseStatusException notFound() {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND);
+    }
+
     @GetMapping
-    String list(Locale locale, Model model) {
-        model.addAttribute("tours", catalog.list(locale));
+    String regions(Locale locale, Model model) {
+        model.addAttribute("tiles", catalog.regions(locale));
+        model.addAttribute("path", "/tours");
         return "catalog";
+    }
+
+    @GetMapping("/all")
+    String all(Locale locale, Model model) {
+        model.addAttribute("tours", catalog.list(locale));
+        model.addAttribute("path", "/tours/all");
+        return "catalog";
+    }
+
+    @GetMapping("/regions/{regionId}")
+    String region(@PathVariable long regionId, Locale locale, Model model) {
+        var region = catalog.region(regionId, locale).orElseThrow(CatalogController::notFound);
+        model.addAttribute("regionId", regionId);
+        model.addAttribute("regionName", region.name());
+        model.addAttribute("tiles", region.countries());
+        model.addAttribute("path", "/tours/regions/" + regionId);
+        return "catalog";
+    }
+
+    @GetMapping("/regions/{regionId}/countries/{countryId}")
+    String country(@PathVariable long regionId, @PathVariable long countryId, Locale locale, Model model) {
+        var country = catalog.country(regionId, countryId, locale).orElseThrow(CatalogController::notFound);
+        model.addAttribute("regionId", regionId);
+        model.addAttribute("regionName", country.regionName());
+        model.addAttribute("countryName", country.name());
+        model.addAttribute("tours", country.tours());
+        model.addAttribute("path", "/tours/regions/" + regionId + "/countries/" + countryId);
+        return "catalog";
+    }
+
+    @GetMapping("/regions/{regionId}/cover")
+    ResponseEntity<byte[]> regionCover(@PathVariable long regionId) {
+        return cover(catalog.regionCover(regionId).orElseThrow(CatalogController::notFound));
+    }
+
+    @GetMapping("/regions/{regionId}/countries/{countryId}/cover")
+    ResponseEntity<byte[]> countryCover(@PathVariable long regionId, @PathVariable long countryId) {
+        return cover(catalog.countryCover(regionId, countryId).orElseThrow(CatalogController::notFound));
     }
 
     @GetMapping("/{id}")

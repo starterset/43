@@ -35,6 +35,8 @@ class MessageBundleTests {
         assertThat(loadBundle(bundle).stringPropertyNames()).contains(
                 "nav.skipToContent", "home.title", "staff.title",
                 "pages.nav.header", "pages.nav.footer", "pages.nav.about", "pages.nav.contacts",
+                "pages.nav.staffLogin", "pages.nav.comingSoon", "pages.nav.privacy",
+                "pages.nav.cookiePolicy", "pages.nav.faq", "pages.nav.team",
                 "language.label", "language.hy", "language.en", "language.ru",
                 "error.title", "error.home", "error.403.title", "error.403.guidance",
                 "error.404.title", "error.404.guidance");

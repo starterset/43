@@ -125,7 +125,7 @@ class StaffIntegrationTests {
 
         String landing = mvc.perform(get("/staff").session(session)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        for (String link : Set.of("/tours", "/services", "/blog", "/pages", "/tags", "/questionnaire")) {
+        for (String link : Set.of("/tours", "/destinations", "/services", "/blog", "/pages", "/tags", "/questionnaire")) {
             assertThat(landing.contains("href=\"/staff/editor" + link + "\"")).as(link).isEqualTo(editor);
         }
         assertThat(landing.contains("href=\"/staff/agent/inquiries\"")).isEqualTo(agent);

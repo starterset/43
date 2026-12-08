@@ -8,6 +8,10 @@
 
 ### Curated catalog
 
+Visitors browse broad destination regions, then countries, then the tours available in each country. Tours can
+appear under multiple countries. Show only branches with published tours in the active language. An **All tours**
+view includes published tours awaiting destination assignment, and individual tour URLs remain shareable.
+
 Launch with 12 specialist-selected templates spanning Armenia and outbound destinations. Each published tour explains
 whom it suits, its pace, signature experience, itinerary, tags, suitable seasons, and indicative whole-package price in
 AMD when available. Each detail page offers personalization and a direct inquiry.
@@ -50,7 +54,13 @@ shortlist. Direct inquiries work without a questionnaire. Agents can read earlie
 
 A designated agency operator uses a restricted command to create or disable staff accounts, assign roles, and reset passwords. Staff sign in to a shared landing page. An account with both roles can use all editor and agent functions.
 
-Editors manage tours, translations, tags, questions, scoring weights, prices, itinerary options, and public content. Agents can claim an inquiry, review its snapshot, mark it contacted, and close it as booked or declined. The assigned agent verifies availability and supplier rates, prepares the final itinerary and quote manually, and follows up through the chosen channel.
+Editors manage tours, translations, tags, questions, scoring weights, prices, itinerary options, and public content.
+They also manage translated region and country names, upload destination covers, and assign tours to countries.
+Catalog destinations are independent of the questionnaire's region tags.
+
+Agents can claim an inquiry, review its snapshot, mark it contacted, and close it as booked or declined. The
+assigned agent verifies availability and supplier rates, prepares the final itinerary and quote manually, and
+follows up through the chosen channel.
 
 ### Lead notification
 
@@ -71,6 +81,15 @@ Explain who curates the tours and how the agency selects and adapts them. Editor
 ### Contacts
 
 Publish agency contact details and a direct inquiry link. Visitors can reach the agency without completing the questionnaire.
+
+### Site navigation
+
+The shared header links the 43 Travel logo to Home and keeps About Us, Contacts, and staff access at the upper
+right on desktop. About Us and Contacts appear when published in the active language. Staff access uses a person
+icon and identifies the signed-in account. The header stays visible and becomes more compact on scroll.
+
+The footer links all live public sections and staff access. List Privacy, Cookie Policy, FAQ, and The Team as
+coming-soon notes.
 
 ## Languages and privacy
 

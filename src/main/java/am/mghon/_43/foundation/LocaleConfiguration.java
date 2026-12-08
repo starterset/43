@@ -37,10 +37,9 @@ class LocaleConfiguration implements WebMvcConfigurer {
             @Override
             public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler)
                     throws ServletException {
-                boolean serviceSubmission = "POST".equals(request.getMethod())
-                        && "/callback".equals(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE))
-                        && request.getParameter("serviceId") != null;
-                if (!"GET".equals(request.getMethod()) && !serviceSubmission) {
+                boolean callbackSubmission = "POST".equals(request.getMethod())
+                        && "/callback".equals(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE));
+                if (!"GET".equals(request.getMethod()) && !callbackSubmission) {
                     return true;
                 }
                 String requested = request.getParameter(getParamName());

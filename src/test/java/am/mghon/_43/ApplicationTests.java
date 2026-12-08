@@ -83,6 +83,10 @@ class ApplicationTests {
     @MockitoBean
     private TourTranslationRepository tourTranslations;
     @MockitoBean
+    private RegionRepository regions;
+    @MockitoBean
+    private CountryRepository countries;
+    @MockitoBean
     private QuestionnaireScoringWeightRepository scoringWeights;
     @MockitoBean
     private QuestionnaireJourneyRepository journeys;
@@ -95,6 +99,18 @@ class ApplicationTests {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("lang=\"hy\"")))
                 .andExpect(content().string(containsString("Անհատական ուղևորություններ")))
+                .andExpect(content().string(containsString("<span class=\"sr-only\">")))
+                .andExpect(content().string(containsString("<span>Աշխատակիցների մուտք</span>")))
+                .andExpect(content().string(matchesPattern(
+                        "(?s).*<a(?=[^>]*href=\"/staff/login\\?lang=hy\")[^>]*title=\"Աշխատակիցների մուտք\"[^>]*>.*")))
+                .andExpect(content().string(matchesPattern(
+                        "(?s).*<section[^>]*>.*?home-landscape\\.webp.*?"
+                                + "Լուսանկարը՝ Վահե Ավետիքյանի / 43Մղոն</p>\\s*</section>.*")))
+                .andExpect(content().string(matchesPattern(
+                        "(?s).*<summary class=\"site-language-trigger\" title=\"Հայերեն\">\\s*"
+                                + "<img[^>]*src=\"/assets/flag-hy.png\"[^>]*alt=\"Հայերեն\"[^>]*>\\s*</summary>.*")))
+                .andExpect(content().string(matchesPattern(
+                        "(?s).*<a(?=[^>]*hreflang=\"en\")[^>]*title=\"English\"[^>]*>.*")))
                 .andExpect(content().string(containsString("<link rel=\"stylesheet\" href=\"/assets/tailwind.css\">")))
                 .andExpect(content().string(containsString("<script defer src=\"/assets/htmx.min.js\"></script>")))
                 .andExpect(content().string(matchesPattern(
@@ -214,6 +230,40 @@ class ApplicationTests {
                 .andExpect(status().isBadRequest())
                 .andExpect(model().attribute("status", 400))
                 .andExpect(content().string(containsString("<title>This page is unavailable</title>")));
+    }
+
+    @Test
+    void shouldShowStaffLoginInBothNavigationLandmarksForAnonymousVisitors() throws Exception {
+        mvc.perform(get("/").param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(matchesPattern(
+                        "(?s).*<header\\b[^>]*>.*href=\"/staff/login\\?lang=en\".*Staff login.*</header>"
+                                + ".*<footer\\b[^>]*>.*href=\"/staff/login\\?lang=en\".*Staff login.*</footer>.*")))
+                .andExpect(content().string(containsString("src=\"/assets/logo.jpg\"")));
+    }
+
+    @Test
+    void shouldShowStaffWorkspaceAndAccountNameInBothNavigationLandmarks() throws Exception {
+        mvc.perform(get("/").param("lang", "en").with(user("agency-agent").roles("AGENT")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(matchesPattern(
+                        "(?s).*<header\\b[^>]*>.*href=\"/staff\\?lang=en\".*Staff workspace.*agency-agent.*</header>"
+                                + ".*<footer\\b[^>]*>.*href=\"/staff\\?lang=en\".*Staff workspace.*agency-agent.*</footer>.*")))
+                .andExpect(content().string(not(containsString("href=\"/staff/login"))));
+    }
+
+    @Test
+    void shouldRenderForbiddenCopyWhenTheAgentControllerRejectsTheAccount() throws Exception {
+        when(staffAccounts.findByLogin("agent"))
+                .thenReturn(Optional.of(StaffAccountFixtures.agent()))
+                .thenReturn(Optional.empty());
+        mvc.perform(get("/staff/agent/inquiries").with(user("agent").roles("AGENT"))
+                        .cookie(new Cookie("language", "en")))
+                .andExpect(status().isForbidden())
+                .andExpect(model().attribute("status", 403))
+                .andExpect(content().string(containsString("<title>Access restricted</title>")))
+                .andExpect(content().string(containsString("You do not have access to this page.")))
+                .andExpect(content().string(containsString("action=\"/staff/logout\"")));
     }
 
     @Test

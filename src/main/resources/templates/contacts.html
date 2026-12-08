@@ -3,8 +3,7 @@
 <head th:replace="~{layout :: head(${copy.title})}"></head>
 <body th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
 <th:block th:replace="~{layout :: header('/contacts', 'main-content')}"></th:block>
-<main class="shell-main space-y-8" id="main-content" tabindex="-1">
-    <a class="underline" th:href="@{/(lang=${#locale.language})}" th:text="#{inquiry.home}"></a>
+<main class="shell-main space-y-8 wrap-anywhere" id="main-content" tabindex="-1">
     <article class="max-w-reading space-y-6">
         <h1 class="text-title font-serif font-semibold" th:text="${copy.title}"></h1>
         <p class="whitespace-pre-line" th:text="${copy.intro}"></p>
@@ -22,21 +21,9 @@
             <h2 class="text-subheading font-serif font-semibold" id="contact-channels-heading"
                 th:text="#{pages.contacts.channels}"></h2>
             <dl class="space-y-3">
-                <div th:if="${!#strings.isEmpty(channels.email)}">
-                    <dt class="font-semibold" th:text="#{inquiry.contact.EMAIL}"></dt>
-                    <dd th:text="${channels.email}"></dd>
-                </div>
-                <div th:if="${!#strings.isEmpty(channels.phone)}">
-                    <dt class="font-semibold" th:text="#{inquiry.contact.PHONE}"></dt>
-                    <dd th:text="${channels.phone}"></dd>
-                </div>
-                <div th:if="${!#strings.isEmpty(channels.telegram)}">
-                    <dt class="font-semibold" th:text="#{inquiry.contact.TELEGRAM}"></dt>
-                    <dd th:text="${channels.telegram}"></dd>
-                </div>
-                <div th:if="${!#strings.isEmpty(channels.whatsapp)}">
-                    <dt class="font-semibold" th:text="#{inquiry.contact.WHATSAPP}"></dt>
-                    <dd th:text="${channels.whatsapp}"></dd>
+                <div th:each="channel : ${channels}">
+                    <dt class="font-semibold" th:text="#{${channel.label}}"></dt>
+                    <dd><a class="underline" th:href="${channel.href}" th:text="${channel.value}"></a></dd>
                 </div>
             </dl>
             <a class="button-primary" th:href="@{/callback(lang=${#locale.language})}"

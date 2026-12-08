@@ -63,7 +63,7 @@ class SitePagePersistenceTests {
     @Test
     void shouldUpgradeFromV13AndSeedOnlyUnpublishedPageIdentities() {
         flyway.validate();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("14");
+        assertThat(flyway.info().applied()).anyMatch(migration -> migration.getVersion().getVersion().equals("14"));
         var seededPages = pages.findAll();
         assertThat(seededPages).extracting(SitePage::key).containsExactlyInAnyOrder(ABOUT, CONTACTS);
         assertThat(seededPages).extracting(SitePage::contacts)

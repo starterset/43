@@ -5,8 +5,11 @@
 <th:block th:replace="~{layout :: header(${null}, 'main-content')}"></th:block>
 <main class="shell-main space-y-8" id="main-content" tabindex="-1">
     <h1 class="text-title font-semibold" th:text="#{inquiry.confirmation.title}"></h1>
-    <p th:text="#{${'inquiry.confirmation.' + contactMethod.name()}}"></p>
-    <a class="underline" th:href="@{/}" th:text="#{inquiry.home}"></a>
+    <div class="panel max-w-reading space-y-4">
+        <p th:if="${confirmation.quoteRequested}" th:text="#{inquiry.confirmation.quoteRequested}"></p>
+        <p th:text="#{${'inquiry.confirmation.' + confirmation.contactMethod.name()}}"></p>
+        <a class="button-secondary" th:href="@{/(lang=${#locale.language})}" th:text="#{inquiry.home}"></a>
+    </div>
 </main>
 <footer th:replace="~{layout :: publicFooter}"></footer>
 </body>

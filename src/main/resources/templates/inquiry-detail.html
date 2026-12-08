@@ -3,37 +3,33 @@
 <head th:replace="~{layout :: head(#{inquiry.detail.title})}"></head>
 <body>
 <th:block th:replace="~{layout :: header(${'/staff/agent/inquiries/' + inquiry.id}, 'inquiry-detail')}"></th:block>
-<main class="shell-main max-w-3xl space-y-6" hx-history="false" id="inquiry-detail" tabindex="-1"
-      th:fragment="detail">
+<main class="shell-main max-w-3xl space-y-6 wrap-anywhere" hx-history="false" hx-on::before-swap="if (event.detail.xhr.status === 403 &amp;&amp; event.detail.serverResponse.includes('id=&quot;main-content&quot;')) {
+          event.detail.shouldSwap = true;
+          event.detail.selectOverride = '#main-content > *';
+          event.detail.swapOverride = 'innerHTML';
+      }" id="inquiry-detail"
+      tabindex="-1"
+      th:fragment="detail" th:with="snapshot=${inquiry.snapshot}">
     <h1 class="text-heading font-semibold" th:text="#{inquiry.detail.title}"></h1>
-    <p class="panel font-semibold" role="alert" th:if="${workflowConflict}" th:text="#{inquiry.workflow.conflict}"></p>
-    <p class="font-semibold" th:text="#{${'inquiry.status.' + workflow.status.name()}}"></p>
-    <section class="space-y-4 rounded-panel border border-basalt/20 bg-white p-4">
+    <p class="rounded-control border border-red-800 bg-white p-3 font-semibold text-red-800" role="alert"
+       th:if="${workflowConflict}" th:text="#{inquiry.workflow.conflict}"></p>
+    <dl class="panel grid gap-3 sm:grid-cols-2">
+        <div>
+            <dt class="font-semibold" th:text="#{inquiry.workflow.status}"></dt>
+            <dd th:text="#{${'inquiry.status.' + workflow.status.name()}}"></dd>
+        </div>
+        <div>
+            <dt class="font-semibold" th:text="#{inquiry.workflow.assignee}"></dt>
+            <dd th:text="${workflow.assignee} ?: #{inquiry.workflow.unassigned}"></dd>
+        </div>
+    </dl>
+    <section class="panel space-y-4">
         <h2 class="text-subheading font-semibold" th:text="#{inquiry.detail.submitted}"></h2>
         <dl class="grid gap-4 sm:grid-cols-2"
-            th:with="snapshot=${inquiry.snapshot}, contactLabel=${'inquiry.contact.' + inquiry.contactMethod.name()}">
+            th:with="contactLabel=${'inquiry.contact.' + inquiry.contactMethod.name()}">
             <div>
                 <dt class="font-semibold" th:text="#{inquiry.destination}"></dt>
                 <dd th:text="${snapshot.destination}"></dd>
-            </div>
-            <th:block th:if="${(inquiry.schemaVersion == 2 or inquiry.schemaVersion == 3) and snapshot.tour != null}"
-                      th:with="tour=${snapshot.tour}, estimate=${snapshot.estimate}">
-                <div>
-                    <dt class="font-semibold" th:text="#{inquiry.tour}"></dt>
-                    <dd th:text="|${tour.title} (#${tour.templateId}, ${tour.language})|"></dd>
-                </div>
-                <div>
-                    <dt class="font-semibold" th:text="#{catalog.price.title}"></dt>
-                    <dd th:if="${estimate.amd != null}" th:text="#{catalog.price.amount(${estimate.amd})}"></dd>
-                    <dd th:text="#{catalog.price.quote}" th:unless="${estimate.amd != null}"></dd>
-                    <dd th:text="#{${'inquiry.estimate.' + estimate.basis.name()}}"></dd>
-                    <dd th:if="${estimate.rateId != null}"
-                        th:text="#{inquiry.estimate.rate(${estimate.rateId.toString()})}"></dd>
-                </div>
-            </th:block>
-            <div th:if="${inquiry.schemaVersion == 4}" th:with="service=${snapshot.service}">
-                <dt class="font-semibold" th:text="#{inquiry.service}"></dt>
-                <dd th:text="|${service.title} (#${service.serviceId}, ${service.language})|"></dd>
             </div>
             <div>
                 <dt class="font-semibold" th:text="#{inquiry.detail.name}"></dt>
@@ -71,9 +67,28 @@
             </div>
         </dl>
     </section>
+    <section class="panel space-y-4"
+             th:if="${(inquiry.schemaVersion == 2 or inquiry.schemaVersion == 3) and snapshot.tour != null}"
+             th:with="tour=${snapshot.tour}, estimate=${snapshot.estimate}">
+        <h2 class="text-subheading font-semibold" th:text="#{inquiry.tour}"></h2>
+        <p class="font-semibold" th:text="|${tour.title} (#${tour.templateId}, ${tour.language})|"></p>
+        <dl>
+            <dt class="font-semibold" th:text="#{catalog.price.title}"></dt>
+            <dd th:if="${estimate.kind.name() == 'PRICE'}" th:text="#{catalog.price.amount(${estimate.amd})}"></dd>
+            <dd class="font-semibold" th:if="${estimate.kind.name() == 'REQUEST_QUOTE'}"
+                th:text="#{inquiry.estimate.manualQuote}"></dd>
+            <dd th:text="#{${'inquiry.estimate.' + estimate.basis.name()}}"></dd>
+            <dd th:if="${estimate.rateId != null}"
+                th:text="#{inquiry.estimate.rate(${estimate.rateId.toString()})}"></dd>
+        </dl>
+    </section>
+    <section class="panel space-y-4" th:if="${inquiry.schemaVersion == 4}" th:with="service=${snapshot.service}">
+        <h2 class="text-subheading font-semibold" th:text="#{inquiry.service}"></h2>
+        <p class="font-semibold" th:text="|${service.title} (#${service.serviceId}, ${service.language})|"></p>
+    </section>
     <th:block th:if="${inquiry.schemaVersion == 3}"
-              th:with="snapshot=${inquiry.snapshot}, profile=${inquiry.snapshot.profile}">
-        <section class="space-y-4 rounded-panel border border-basalt/20 bg-white p-4">
+              th:with="profile=${snapshot.profile}">
+        <section class="panel space-y-4">
             <h2 class="text-subheading font-semibold" th:text="#{inquiry.detail.profile}"></h2>
             <dl class="space-y-2">
                 <div th:each="answer : ${profile.answers}">
@@ -101,9 +116,9 @@
                 </ul>
             </div>
         </section>
-        <section class="space-y-4 rounded-panel border border-basalt/20 bg-white p-4">
+        <section class="panel space-y-4">
             <h2 class="text-subheading font-semibold" th:text="#{inquiry.detail.rankedResults}"></h2>
-            <p th:if="${snapshot.rankedResults.isEmpty()}" th:text="#{questionnaire.results.empty}"></p>
+            <p th:if="${snapshot.rankedResults.isEmpty()}" th:text="#{inquiry.detail.noMatches}"></p>
             <ol class="list-decimal space-y-4 pl-6" th:unless="${snapshot.rankedResults.isEmpty()}">
                 <li th:each="result : ${snapshot.rankedResults}">
                     <h3 class="font-semibold"
@@ -118,7 +133,7 @@
                 </li>
             </ol>
         </section>
-        <section class="space-y-4 rounded-panel border border-basalt/20 bg-white p-4" th:if="${snapshot.tour != null}">
+        <section class="panel space-y-4" th:if="${snapshot.tour != null}">
             <h2 class="text-subheading font-semibold" th:text="#{catalog.itinerary}"></h2>
             <p class="whitespace-pre-wrap" th:text="${snapshot.itinerary}"></p>
             <div th:unless="${snapshot.choices.isEmpty()}">
@@ -140,7 +155,8 @@
                     <dt class="font-semibold" th:text="#{inquiry.detail.perPerson}"></dt>
                     <dd th:text="#{catalog.price.amount(${adjusted.perPersonAmd})}"></dd>
                 </dl>
-                <p th:if="${adjusted.kind.name() == 'REQUEST_QUOTE'}" th:text="#{catalog.price.quote}"></p>
+                <p class="font-semibold" th:if="${adjusted.kind.name() == 'REQUEST_QUOTE'}"
+                   th:text="#{inquiry.estimate.manualQuote}"></p>
             </div>
         </section>
     </th:block>
@@ -157,7 +173,9 @@
               th:each="next : ${workflow.nextStatuses}">
             <input name="from" th:value="${workflow.status.name()}" type="hidden">
             <input name="to" th:value="${next.name()}" type="hidden">
-            <button class="button-primary w-full sm:w-auto" th:text="#{${'inquiry.action.' + next.name()}}"
+            <button class="w-full sm:w-auto"
+                    th:classappend="${next.name() == 'DECLINED'} ? 'button-secondary' : 'button-primary'"
+                    th:text="#{${'inquiry.action.' + next.name()}}"
                     type="submit"></button>
         </form>
     </div>

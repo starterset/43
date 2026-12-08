@@ -3,8 +3,7 @@
 <head th:replace="~{layout :: head(${copy.title})}"></head>
 <body th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
 <th:block th:replace="~{layout :: header('/about', 'main-content')}"></th:block>
-<main class="shell-main space-y-8" id="main-content" tabindex="-1">
-    <a class="underline" th:href="@{/(lang=${#locale.language})}" th:text="#{inquiry.home}"></a>
+<main class="shell-main space-y-8 wrap-anywhere" id="main-content" tabindex="-1">
     <article class="max-w-reading space-y-8">
         <h1 class="text-title font-serif font-semibold" th:text="${copy.title}"></h1>
         <section class="space-y-4">

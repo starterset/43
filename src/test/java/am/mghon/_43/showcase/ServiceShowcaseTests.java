@@ -2,6 +2,7 @@ package am.mghon._43.showcase;
 
 import am.mghon._43.catalog.TourLanguage;
 import jakarta.persistence.EntityManager;
+import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.Cookie;
 import org.flywaydb.core.Flyway;
 import org.hibernate.SessionFactory;
@@ -19,6 +20,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
 import java.util.ResourceBundle;
@@ -173,6 +175,19 @@ class ServiceShowcaseTests {
     }
 
     @Test
+    void shouldRenderServiceDescriptionAsEscapedParagraphs() throws Exception {
+        var visa = templates.save(new ServiceTemplate("visa", 0));
+        publish(visa, EN, "Visa").changeCopy("Visa", "Visa summary",
+                "<b>First</b>\r\n \t\r\nSecond paragraph", "Request visa help");
+
+        mvc.perform(get("/services/{id}", visa.id()).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(">&lt;b&gt;First&lt;/b&gt;</p>")))
+                .andExpect(content().string(containsString(">Second paragraph</p>")))
+                .andExpect(content().string(not(containsString("<b>First</b>"))));
+    }
+
+    @Test
     void shouldCarryServiceAndExplicitFormLanguageAcrossCallbackValidation() throws Exception {
         var visa = templates.save(new ServiceTemplate("visa", 0));
         publish(visa, EN, "Visa assistance");
@@ -189,6 +204,8 @@ class ServiceShowcaseTests {
                 .andReturn().getResponse().getContentAsString();
         var callbackLink = Pattern.compile("href=\"(/callback\\?serviceId=" + id + "&amp;lang=ru)\"")
                 .matcher(detail);
+        assertThat(Pattern.compile("<a(?=[^>]*aria-current=\"location\")(?=[^>]*href=\"/services\\?lang=ru\")[^>]*>")
+                .matcher(detail).find()).isTrue();
         assertThat(callbackLink.find()).isTrue();
 
         var page = mvc.perform(get(URI.create(callbackLink.group(1).replace("&amp;", "&"))))
@@ -249,9 +266,17 @@ class ServiceShowcaseTests {
     }
 
     private void assertUnavailable(long id, String lang) throws Exception {
-        mvc.perform(get("/services/{id}", id).param("lang", lang))
+        var response = mvc.perform(get("/services/{id}", id).param("lang", lang))
                 .andExpect(status().isNotFound())
-                .andExpect(cookie().value("language", lang));
+                .andExpect(cookie().value("language", lang))
+                .andReturn().getResponse();
+        var error = mvc.perform(get("/error").requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 404)
+                        .cookie(response.getCookie("language")).accept("text/html"))
+                .andExpect(status().isNotFound()).andReturn().getResponse();
+        String title = ResourceBundle.getBundle("messages", lang.equals("hy") ? Locale.ROOT : Locale.forLanguageTag(lang))
+                .getString("error.404.title");
+        assertThat(error.getContentAsString(StandardCharsets.UTF_8))
+                .contains("<html lang=\"" + lang + "\">", "<title>" + title + "</title>");
         mvc.perform(get("/callback").param("serviceId", Long.toString(id)).param("lang", lang))
                 .andExpect(status().isNotFound());
     }

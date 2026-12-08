@@ -1,30 +1,49 @@
 <th:block th:fragment="questionFields" xmlns:th="http://www.thymeleaf.org">
     <input name="questionKey" th:value="${question.key()}" type="hidden">
-    <fieldset class="space-y-4" th:aria-describedby="${errors.isEmpty() ? null : 'questionnaire-errors'}">
-        <legend class="text-subheading font-semibold" th:text="${question.prompt(language)}"></legend>
+    <fieldset class="min-w-0 space-y-4" id="questionnaire-question" tabindex="-1"
+              th:aria-describedby="${errors.isEmpty() ? null : 'questionnaire-errors'}">
+        <legend class="mb-3 text-subheading font-semibold wrap-anywhere" data-questionnaire-focus tabindex="-1"
+                th:text="${question.prompt(language)}"></legend>
         <p th:text="#{questionnaire.optional}" th:unless="${question.required()}"></p>
+        <ul class="field-error space-y-2" data-questionnaire-focus id="questionnaire-errors" role="alert"
+            tabindex="-1" th:if="${!errors.isEmpty()}">
+            <li th:each="error : ${errors}">
+                <a class="underline"
+                   th:href="${dates
+                       ? (#strings.isEmpty(form.departureDate()) and !#strings.isEmpty(form.preferredMonth())
+                           ? '#questionnaire-month' : '#questionnaire-departure')
+                       : (question.options().isEmpty() ? '#questionnaire-question' : '#questionnaire-choice-0')}"
+                   th:text="#{${error}}"></a>
+            </li>
+        </ul>
         <th:block th:if="${dates}">
             <p th:text="#{catalog.price.help}"></p>
             <label class="block">
                 <span th:text="#{questionnaire.departure}"></span>
-                <input class="field" id="questionnaire-departure" name="departureDate"
+                <input class="field min-w-0" id="questionnaire-departure" name="departureDate"
+                       th:aria-describedby="${errors.isEmpty() ? null : 'questionnaire-errors'}"
                        th:aria-invalid="${errors.isEmpty() ? null : true}"
                        th:value="${form.departureDate()}" type="date">
             </label>
             <label class="block">
                 <span th:text="#{questionnaire.month}"></span>
-                <input class="field" id="questionnaire-month" name="preferredMonth" th:aria-invalid="${errors.isEmpty() ? null : true}"
+                <input class="field min-w-0" id="questionnaire-month" name="preferredMonth"
+                       th:aria-describedby="${errors.isEmpty() ? null : 'questionnaire-errors'}"
+                       th:aria-invalid="${errors.isEmpty() ? null : true}"
                        th:value="${form.preferredMonth()}" type="month">
             </label>
         </th:block>
         <th:block th:unless="${dates}">
             <label class="flex min-h-11 items-center gap-4 rounded-control border border-basalt bg-white px-3 py-2"
                    th:each="option, status : ${question.options()}">
-                <input class="accent-sevan" name="choices" th:checked="${form.choices().contains(option.key())}"
+                <input class="shrink-0 accent-sevan" name="choices"
+                       th:aria-describedby="${errors.isEmpty() ? null : 'questionnaire-errors'}"
+                       th:aria-invalid="${errors.isEmpty() ? null : true}"
+                       th:checked="${form.choices().contains(option.key())}"
                        th:id="|questionnaire-choice-${status.index}|"
                        th:type="${multiple ? 'checkbox' : 'radio'}"
                        th:value="${option.key()}">
-                <span th:text="${option.label(language)}"></span>
+                <span class="min-w-0 wrap-anywhere" th:text="${option.label(language)}"></span>
             </label>
         </th:block>
     </fieldset>

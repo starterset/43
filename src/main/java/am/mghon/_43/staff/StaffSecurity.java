@@ -63,7 +63,13 @@ class StaffSecurity {
                         .requestMatchers(HttpMethod.GET, "/services", "/services/{id}").permitAll()
                         .requestMatchers(HttpMethod.GET, "/blog", "/blog/{id}").permitAll()
                         .requestMatchers(HttpMethod.GET, "/about", "/contacts").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/tours", "/tours/{id}", "/tours/{id}/price").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/tours", "/tours/all", "/tours/{id}", "/tours/{id}/price",
+                                "/tours/regions/{regionId}", "/tours/regions/{regionId}/countries/{countryId}")
+                        .permitAll()
+                        .requestMatchers(HttpMethod.GET, "/tours/regions/{regionId}/cover",
+                                "/tours/regions/{regionId}/countries/{countryId}/cover").permitAll()
+                        .requestMatchers(HttpMethod.HEAD, "/tours/regions/{regionId}/cover",
+                                "/tours/regions/{regionId}/countries/{countryId}/cover").permitAll()
                         .requestMatchers(HttpMethod.GET, "/questionnaire", "/questionnaire/steps/{n}",
                                 "/questionnaire/results").permitAll()
                         .requestMatchers(HttpMethod.POST, "/questionnaire/steps/{n}", "/questionnaire/results").permitAll()

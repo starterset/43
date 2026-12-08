@@ -1,5 +1,6 @@
 package am.mghon._43.questionnaire;
 
+import am.mghon._43.catalog.CatalogPricing;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.questionnaire.QuestionnaireEditorForms.Mapping;
 import am.mghon._43.questionnaire.QuestionnaireEditorForms.Option;
@@ -74,14 +75,13 @@ class QuestionnaireController {
     String home(HttpSession session, Locale locale, Model model) {
         synchronized (WebUtils.getSessionMutex(session)) {
             var questions = service.questions();
-            if (!questions.isEmpty()) {
-                var state = initializeSession(session);
-                if (state.answers.isEmpty()) {
-                    var question = questions.getFirst();
-                    addQuestionFields(question, locale, blankForm(question), List.of(), model);
-                } else {
-                    model.addAttribute("resumeQuestionnaire", true);
-                }
+            var state = state(session);
+            boolean resume = state != null && state.opaqueId != null;
+            model.addAttribute("resumeQuestionnaire", resume);
+            model.addAttribute("questionnaireUnavailable", questions.isEmpty());
+            if (!resume && !questions.isEmpty()) {
+                var question = questions.getFirst();
+                addQuestionFields(question, locale, blankForm(question), List.of(), model);
             }
             return "home";
         }
@@ -122,7 +122,8 @@ class QuestionnaireController {
         synchronized (WebUtils.getSessionMutex(session)) {
             var state = state(session);
             var questions = service.questions();
-            var redirect = guard(questions, state, number);
+            var redirect = state == null && number == 1 && !questions.isEmpty()
+                    ? null : guard(questions, state, number);
             if (redirect != null) {
                 return redirect;
             }
@@ -135,7 +136,7 @@ class QuestionnaireController {
             if (!errors.isEmpty()) {
                 return renderStep(questions, state, number, locale, form, errors, model);
             }
-            service.saveAnswer(state, number, form);
+            service.saveAnswer(initializeSession(session), number, form);
             return advance(questions, number + 1);
         }
     }
@@ -181,14 +182,25 @@ class QuestionnaireController {
             }
             if (form != null && (invalid || !itinerary.update(state, shortlist, form))) {
                 model.addAttribute("selectionError", true);
-                model.addAttribute("errorTemplate", form.templateId());
+                boolean listed = shortlist.tours().stream().anyMatch(tour -> form.templateId() != null
+                        && tour.templateId() == form.templateId());
+                if (listed) {
+                    model.addAttribute("errorTemplate", form.templateId());
+                } else if ("true".equals(request.getHeader("HX-Request"))) {
+                    response.setHeader("HX-Retarget", "#questionnaire-content");
+                    response.setHeader("HX-Reselect", "#questionnaire-content");
+                }
             }
             var tours = shortlist.tours().stream().map(tour -> {
                 var preview = itinerary.preview(state, shortlist, tour);
+                var base = tour.indicativePrice().orElse(null);
                 return new TourCard(tour.templateId(), tour.title(),
-                        tour.reasons().stream().map(reason -> reason.label()).toList(), preview);
+                        tour.reasons().stream().map(reason -> reason.label()).toList(),
+                        base instanceof CatalogPricing.Price price ? price.amd() : null, preview);
             }).toList();
             model.addAttribute("tours", tours);
+            model.addAttribute("hasDepartureDate", shortlist.date() != null);
+            model.addAttribute("hasTravelDates", shortlist.date() != null || shortlist.month() != null);
             model.addAttribute("revision", shortlist.revision());
             model.addAttribute("path", RESULTS);
             request.setAttribute(QuestionnaireResultsFilter.ATTRIBUTE,
@@ -330,8 +342,13 @@ class QuestionnaireController {
         model.addAttribute("total", questions.size());
         model.addAttribute("last", number == questions.size());
         model.addAttribute("path", ENTRY + "/steps/" + number);
-        model.addAttribute("previous", number > 1 && state.answers.containsKey(questions.get(number - 2).key())
-                ? number - 1 : null);
+        for (int index = number - 2; index >= 0; index--) {
+            var answer = state.answers.get(questions.get(index).key());
+            if (answer != null && (!answer.choices().isEmpty() || answer.isDateSelected())) {
+                model.addAttribute("previous", index + 1);
+                break;
+            }
+        }
         return "questionnaire/step";
     }
 
@@ -345,7 +362,8 @@ class QuestionnaireController {
         model.addAttribute("errors", errors);
     }
 
-    record TourCard(long id, String title, List<String> reasons, QuestionnaireItinerary.Preview preview) {
+    record TourCard(long id, String title, List<String> reasons, Long baseAmd,
+                    QuestionnaireItinerary.Preview preview) {
     }
 }
 

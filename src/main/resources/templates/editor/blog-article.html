@@ -5,15 +5,18 @@
     <a class="underline" th:href="@{/staff/editor/blog}" th:text="#{editor.blog}"></a>
     <th:block th:replace="~{editor/layout :: domainError}"></th:block>
     <form class="space-y-4" method="post" th:action="@{${action}}" th:object="${form}">
-        <ul th:replace="~{editor/layout :: errors('*')}"></ul>
+        <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
         <input th:field="*{revision}" th:if="${article != null}" type="hidden">
         <div>
             <label for="articleDate" th:text="#{editor.field.articleDate}"></label>
-            <input class="w-full rounded border px-3 py-2" required th:field="*{articleDate}" type="date">
+            <input class="field" required th:attr="aria-invalid=${#fields.hasErrors('articleDate') or (errorFields != null and errorFields.contains('articleDate')) ? true : null},
+                            aria-describedby=${#fields.hasErrors('articleDate') ? 'editor-error-articleDate' : ((errorFields != null and errorFields.contains('articleDate')) ? 'editor-domain-error' : null)}" th:field="*{articleDate}"
+                   type="date">
+            <th:block th:replace="~{editor/layout :: fieldError('articleDate')}"></th:block>
         </div>
-        <button class="rounded bg-stone-900 px-4 py-2 text-white" th:text="#{editor.save}"></button>
+        <button class="button-primary" th:text="#{editor.save}"></button>
     </form>
-    <nav class="flex flex-wrap gap-4" th:aria-label="#{editor.blog.translations}" th:if="${article != null}">
+    <nav class="editor-actions" th:aria-label="#{editor.blog.translations}" th:if="${article != null}">
         <a class="underline" th:each="language : ${languages}"
            th:href="@{/staff/editor/blog/{id}/translations/{language}(id=${article.id()},language=${language.name()})}"
            th:text="#{editor.translation.language(#{${'language.' + #strings.toLowerCase(language.name())}})}"></a>

@@ -1,0 +1,67 @@
+<!doctype html>
+<html th:replace="~{editor/layout :: page(#{${titleKey}}, ~{::section})}"
+      xmlns:th="http://www.thymeleaf.org">
+<section class="space-y-4">
+    <a class="underline" th:href="@{${parentPath}}" th:if="${parentPath != null}" th:text="${parentName}"></a>
+    <th:block th:replace="~{editor/layout :: domainError}"></th:block>
+    <form class="space-y-4" enctype="multipart/form-data" hx-boost="false" method="post"
+          th:action="@{${path}}" th:object="${form}">
+        <input th:field="*{revision}" th:if="${editing == true}" type="hidden">
+        <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
+        <div>
+            <label for="hy" th:text="#{editor.field.hy}"></label>
+            <input class="field" maxlength="255" required th:attr="aria-invalid=${#fields.hasErrors('hy') ? true : null},
+                            aria-describedby=${#fields.hasErrors('hy') ? 'editor-error-hy' : null}"
+                   th:field="*{hy}">
+            <th:block th:replace="~{editor/layout :: fieldError('hy')}"></th:block>
+        </div>
+        <div>
+            <label for="en" th:text="#{editor.field.en}"></label>
+            <input class="field" maxlength="255" required th:attr="aria-invalid=${#fields.hasErrors('en') ? true : null},
+                            aria-describedby=${#fields.hasErrors('en') ? 'editor-error-en' : null}"
+                   th:field="*{en}">
+            <th:block th:replace="~{editor/layout :: fieldError('en')}"></th:block>
+        </div>
+        <div>
+            <label for="ru" th:text="#{editor.field.ru}"></label>
+            <input class="field" maxlength="255" required th:attr="aria-invalid=${#fields.hasErrors('ru') ? true : null},
+                            aria-describedby=${#fields.hasErrors('ru') ? 'editor-error-ru' : null}"
+                   th:field="*{ru}">
+            <th:block th:replace="~{editor/layout :: fieldError('ru')}"></th:block>
+        </div>
+        <div>
+            <label for="displayOrder" th:text="#{editor.questionnaire.field.order}"></label>
+            <input class="field" required th:attr="aria-invalid=${#fields.hasErrors('displayOrder') ? true : null},
+                            aria-describedby=${#fields.hasErrors('displayOrder') ? 'editor-error-displayOrder' : null}" th:field="*{displayOrder}"
+                   type="number">
+            <th:block th:replace="~{editor/layout :: fieldError('displayOrder')}"></th:block>
+        </div>
+        <div>
+            <label for="cover" th:text="#{editor.destination.cover}"></label>
+            <input accept="image/jpeg,image/png" class="field" id="cover" name="cover" th:attr="aria-invalid=${#fields.hasErrors('cover') ? true : null},
+                            aria-describedby=${#fields.hasErrors('cover') ? 'cover-hint editor-error-cover' : 'cover-hint'}"
+                   type="file">
+            <th:block th:replace="~{editor/layout :: fieldError('cover')}"></th:block>
+            <p id="cover-hint" th:text="#{editor.destination.cover.hint}"></p>
+            <p th:if="${reselectCover == true}" th:text="#{editor.destination.cover.reselect}"></p>
+        </div>
+        <label th:if="${hasCover == true or form?.remove == true}">
+            <input th:field="*{remove}" type="checkbox">
+            <span th:text="#{editor.destination.cover.remove}"></span>
+        </label>
+        <button class="button-primary" th:text="#{editor.save}"></button>
+    </form>
+    <div class="space-y-2" th:if="${regionId != null}">
+        <a class="button-secondary" th:href="@{/staff/editor/destinations/{id}/countries/new(id=${regionId})}"
+           th:text="#{editor.destination.newCountry}"></a>
+        <p th:if="${countries != null and countries.isEmpty()}" th:text="#{editor.destination.countries.empty}"></p>
+        <ul class="space-y-2">
+            <li class="editor-row" th:each="country : ${countries}">
+                <a class="underline"
+                   th:href="@{/staff/editor/destinations/{regionId}/countries/{id}(regionId=${regionId},id=${country.id})}"
+                   th:text="${country.names.in(language)}"></a>
+            </li>
+        </ul>
+    </div>
+</section>
+</html>

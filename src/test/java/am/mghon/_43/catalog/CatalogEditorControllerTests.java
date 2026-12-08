@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -43,6 +44,7 @@ import static am.mghon._43.catalog.SeasonalRateEditorService.RateValues;
 import static am.mghon._43.catalog.TagEditorService.TagLabels;
 import static am.mghon._43.catalog.TourEditorService.*;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
@@ -98,6 +100,10 @@ class CatalogEditorControllerTests {
     TourTemplateRepository templateRepository;
     @MockitoBean
     TourTranslationRepository translationRepository;
+    @MockitoBean
+    RegionRepository regions;
+    @MockitoBean
+    CountryRepository countries;
     @MockitoBean
     QuestionnaireScoringWeightRepository scoringWeights;
     @MockitoBean
@@ -169,6 +175,55 @@ class CatalogEditorControllerTests {
         when(staffAccounts.findByLogin("agent")).thenReturn(Optional.of(StaffAccountFixtures.agent()));
         when(staffAccounts.findByLogin("both")).thenReturn(Optional.of(StaffAccountFixtures.editorAndAgent()));
         when(staffAccounts.findByLogin("disabled")).thenReturn(Optional.of(StaffAccountFixtures.disabledEditor()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"hy", "en", "ru"})
+    void shouldRenderEditorScreensWithoutMissingMessages(String language) throws Exception {
+        String root = "/staff/editor";
+        when(templateRepository.findById(3L)).thenReturn(Optional.of(
+                new TourTemplate(TourPace.RELAXED, Set.of(), Set.of(5))));
+        for (String path : List.of(TAGS, TAGS + "/new", TAGS + "/7", TOURS, TOURS + "/new", TOURS + "/3",
+                TRANSLATION, RATES, RATES + "/11", OPTIONS, OPTIONS + "/12", TOURS + "/3/countries",
+                root + "/services", root + "/services/new", root + "/services/3/translations/EN",
+                root + "/blog", root + "/blog/new", root + "/blog/3/translations/EN",
+                root + "/pages", root + "/pages/about/translations/EN", root + "/pages/contacts/translations/RU",
+                root + "/destinations", root + "/destinations/new",
+                root + "/questionnaire", root + "/questionnaire/questions/0")) {
+            mvc.perform(get(path).with(user("both")).cookie(new Cookie("language", language)))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(containsString("<html lang=\"" + language + "\"")))
+                    .andExpect(content().string(not(containsString("??"))));
+        }
+        mvc.perform(post(root + "/pages/contacts").with(user("editor")).with(csrf())
+                        .cookie(new Cookie("language", language)).param("email", "invalid"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("value=\"invalid\"")))
+                .andExpect(content().string(not(containsString("??"))));
+    }
+
+    @Test
+    void shouldShowEditorLinksOnlyToStaffWithEditorRole() throws Exception {
+        mvc.perform(get("/staff").with(user("agent")))
+                .andExpect(content().string(not(containsString("/staff/editor/"))));
+        for (String login : List.of("editor", "both")) {
+            mvc.perform(get("/staff").with(user(login)))
+                    .andExpect(content().string(containsString("href=\"" + TOURS + "\"")));
+        }
+    }
+
+    @Test
+    void shouldShowOnlyTheAvailablePublicationAction() throws Exception {
+        var copy = new TranslationCopy("Walking", "Summary", "Families", "Picnic", "Trail");
+        for (TranslationStatus state : TranslationStatus.values()) {
+            when(queries.translation(3, TourLanguage.EN)).thenReturn(Optional.of(new TranslationValues(state, copy)));
+            String allowed = state == TranslationStatus.PUBLISHED ? "/withdraw" : "/publish";
+            String unavailable = state == TranslationStatus.PUBLISHED ? "/publish" : "/withdraw";
+            mvc.perform(get(TRANSLATION).with(user("editor")))
+                    .andExpect(content().string(containsString("data-status=\"" + state + "\"")))
+                    .andExpect(content().string(containsString("action=\"" + TRANSLATION + allowed + "\"")))
+                    .andExpect(content().string(not(containsString("action=\"" + TRANSLATION + unavailable + "\""))));
+        }
     }
 
     @Test
@@ -332,10 +387,12 @@ class CatalogEditorControllerTests {
                 .andExpect(content().string(containsString("aria-describedby=\"editor-domain-error\"")))
                 .andExpect(content().string(containsString("This date range overlaps another seasonal rate.")))
                 .andExpect(content().string(containsString("value=\"2027-05-01\"")))
+                .andExpect(content().string(containsString("value=\"2027-05-31\"")))
                 .andExpect(content().string(containsString("value=\"1500\"")));
         mvc.perform(rateSubmit(RATES, "-1"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("Enter a whole amount of zero or more.")));
+                .andExpect(content().string(containsString("Enter a whole amount of zero or more.")))
+                .andExpect(content().string(containsString("aria-describedby=\"editor-error-amountAmd\"")));
         mvc.perform(rateSubmit(RATES, "bad"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Enter a valid value.")));

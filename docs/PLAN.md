@@ -159,7 +159,9 @@ from Contacts.
 
 ## Launch verification
 
-After slice 9, use the [frontend launch plan](frontend/README.md) for the design review, page sequence, and UI
-acceptance checks.
+After slice 9, deliver the first three [frontend increments](frontend/DELIVERY.md) in order. Update the shared header
+and footer, then the homepage hero, then the destination catalog with editor assignments and cover uploads.
+Use the [frontend design brief](frontend/README.md) for visual direction and complete each increment's
+acceptance checks before starting the next.
 
 Review all 12 tours with agency specialists. Exercise one direct request and one personalized request through agent follow-up. Verify metric counts, retention cleanup, notification retries, and backup restoration in the selected Armenia-hosted environment.

@@ -7,11 +7,37 @@
     <h1 class="text-heading font-semibold" th:text="#{inquiry.queue.title}"></h1>
     <p class="panel" th:if="${inquiries.isEmpty()}" th:text="#{inquiry.queue.empty}"></p>
     <ul class="space-y-3" th:unless="${inquiries.isEmpty()}">
-        <li class="flex flex-col gap-2 rounded-control border border-basalt/20 bg-white p-4 sm:flex-row sm:items-start sm:justify-between"
-            th:each="inquiry : ${inquiries}">
-            <a class="underline" th:href="@{/staff/agent/inquiries/{id}(id=${inquiry.id})}"
-               th:text="${inquiry.travelerName}"></a>
-            <span class="text-small font-semibold" th:text="#{${'inquiry.status.' + inquiry.status.name()}}"></span>
+        <li class="panel space-y-3 wrap-anywhere" th:each="inquiry : ${inquiries}">
+            <a class="inline-flex min-h-11 items-center text-subheading font-semibold underline"
+               th:href="@{/staff/agent/inquiries/{id}(id=${inquiry.id})}" th:text="${inquiry.trip}"></a>
+            <dl class="grid gap-3 sm:grid-cols-2">
+                <div>
+                    <dt class="font-semibold" th:text="#{inquiry.partySize}"></dt>
+                    <dd th:text="${inquiry.partySize}"></dd>
+                </div>
+                <div th:if="${inquiry.preferredMonth != null}">
+                    <dt class="font-semibold" th:text="#{inquiry.preferredMonth}"></dt>
+                    <dd th:text="${inquiry.preferredMonth}"></dd>
+                </div>
+                <div th:unless="${inquiry.preferredMonth != null}">
+                    <dt class="font-semibold" th:text="#{inquiry.dates}"></dt>
+                    <dd th:text="|${inquiry.startDate} – ${inquiry.endDate}|"></dd>
+                </div>
+                <div>
+                    <dt class="font-semibold" th:text="#{inquiry.workflow.status}"></dt>
+                    <dd th:text="#{${'inquiry.status.' + inquiry.status.name()}}"></dd>
+                </div>
+                <div>
+                    <dt class="font-semibold" th:text="#{inquiry.workflow.assignee}"></dt>
+                    <dd th:text="${inquiry.assignee} ?: #{inquiry.workflow.unassigned}"></dd>
+                </div>
+                <div>
+                    <dt class="font-semibold" th:text="#{inquiry.queue.submittedAt}"></dt>
+                    <dd>
+                        <time th:datetime="${inquiry.submittedAt}" th:text="${inquiry.submittedAt}"></time>
+                    </dd>
+                </div>
+            </dl>
         </li>
     </ul>
     <a class="underline" th:href="@{/staff}" th:text="#{staff.title}"></a>

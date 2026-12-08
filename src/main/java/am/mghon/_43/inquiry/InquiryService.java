@@ -7,10 +7,7 @@ import org.springframework.stereotype.Service;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
-import java.util.Locale;
-import java.util.Objects;
-import java.util.Optional;
-import java.util.UUID;
+import java.util.*;
 import java.util.function.Supplier;
 
 @Service
@@ -79,8 +76,22 @@ class InquiryService {
         return details.findById(id).map(inquiry -> inquiry.detail(json));
     }
 
-    Optional<ContactMethod> confirmedContactMethod(UUID submissionUuid) {
-        return details.findBySubmissionUuid(submissionUuid).map(Inquiry::contactMethod);
+    List<Detail> details(Collection<Long> ids) {
+        return details.findByIdIn(ids).stream().map(inquiry -> inquiry.detail(json)).toList();
+    }
+
+    Optional<PublicConfirmation> confirmationFor(UUID submissionUuid) {
+        return details.findBySubmissionUuid(submissionUuid).map(inquiry -> {
+            var stored = inquiry.detail(json);
+            var snapshot = stored.snapshot();
+            boolean quoteRequested = snapshot.adjustedEstimate() != null
+                    ? snapshot.adjustedEstimate().kind() == InquirySnapshot.Kind.REQUEST_QUOTE
+                    : snapshot.estimate() != null && snapshot.estimate().kind() == InquirySnapshot.Kind.REQUEST_QUOTE;
+            return new PublicConfirmation(inquiry.contactMethod(), quoteRequested);
+        });
+    }
+
+    record PublicConfirmation(ContactMethod contactMethod, boolean quoteRequested) {
     }
 
     record Confirmation(long inquiryId, UUID submissionUuid) {

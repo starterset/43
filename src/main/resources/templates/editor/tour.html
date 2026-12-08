@@ -2,7 +2,7 @@
 <html th:replace="~{editor/layout :: page(${templateId == null} ? #{editor.tour.new} : #{editor.tour.identifier(${templateId})}, ~{::section})}"
       xmlns:th="http://www.thymeleaf.org">
 <section class="space-y-4">
-    <nav class="flex flex-wrap gap-4" hx-boost="true" th:aria-label="#{editor.tour.sections}"
+    <nav class="editor-actions" hx-boost="true" th:aria-label="#{editor.tour.sections}"
          th:if="${templateId != null}">
         <a class="underline" th:each="item : ${languages}"
            th:href="@{/staff/editor/tours/{id}/translations/{language}(id=${templateId},language=${item.name()})}"
@@ -11,26 +11,34 @@
            th:text="#{editor.rates}"></a>
         <a class="underline" th:href="@{/staff/editor/tours/{id}/options(id=${templateId})}"
            th:text="#{editor.options}"></a>
+        <a class="underline" th:href="@{/staff/editor/tours/{id}/countries(id=${templateId})}"
+           th:text="#{editor.destination.assign}"></a>
     </nav>
     <th:block th:replace="~{editor/layout :: domainError}"></th:block>
     <form class="space-y-4" method="post" th:action="@{${path}}" th:object="${form}">
         <input th:field="*{revision}" th:if="${templateId != null}" type="hidden">
-        <ul th:replace="~{editor/layout :: errors('*')}"></ul>
+        <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
         <div>
             <label for="pace" th:text="#{catalog.pace}"></label>
-            <select class="rounded border px-3 py-2" th:field="*{pace}">
+            <select class="field" th:attr="aria-invalid=${#fields.hasErrors('pace') ? true : null},
+                            aria-describedby=${#fields.hasErrors('pace') ? 'editor-error-pace' : null}"
+                    th:field="*{pace}">
                 <option th:text="#{editor.choose}" value=""></option>
                 <option th:each="pace : ${paces}" th:text="#{${'catalog.pace.' + pace}}" th:value="${pace}"></option>
             </select>
+            <th:block th:replace="~{editor/layout :: fieldError('pace')}"></th:block>
         </div>
         <fieldset>
             <legend class="font-semibold" th:text="#{catalog.seasons}"></legend>
-            <div class="flex flex-wrap gap-4">
+            <div class="editor-actions">
                 <label th:each="month : ${months}">
-                    <input th:field="*{suitableMonths}" th:value="${month.value}" type="checkbox">
+                    <input th:attr="aria-invalid=${#fields.hasErrors('suitableMonths') or (errorFields != null and errorFields.contains('suitableMonths')) ? true : null},
+                                    aria-describedby=${#fields.hasErrors('suitableMonths') ? 'editor-error-suitableMonths' : ((errorFields != null and errorFields.contains('suitableMonths')) ? 'editor-domain-error' : null)}" th:field="*{suitableMonths}" th:value="${month.value}"
+                           type="checkbox">
                     <span th:text="#{${'catalog.month.' + month.name()}}"></span>
                 </label>
             </div>
+            <th:block th:replace="~{editor/layout :: fieldError('suitableMonths')}"></th:block>
         </fieldset>
         <fieldset>
             <legend class="font-semibold" th:text="#{editor.tags}"></legend>
@@ -38,14 +46,17 @@
             <div class="space-y-4">
                 <div th:each="tag : ${tags}">
                     <label>
-                        <input th:field="*{tagIds}" th:value="${tag.id}" type="checkbox">
+                        <input th:attr="aria-invalid=${#fields.hasErrors('tagIds') or (errorFields != null and errorFields.contains('tagIds')) ? true : null},
+                                    aria-describedby=${#fields.hasErrors('tagIds') ? 'editor-error-tagIds' : ((errorFields != null and errorFields.contains('tagIds')) ? 'editor-domain-error' : null)}" th:field="*{tagIds}" th:value="${tag.id}"
+                               type="checkbox">
                         <span th:text="${tag.label(language)}"></span>
                         <span th:text="#{${'editor.category.' + tag.category}}"></span>
                     </label>
                 </div>
             </div>
+            <th:block th:replace="~{editor/layout :: fieldError('tagIds')}"></th:block>
         </fieldset>
-        <button class="rounded bg-stone-900 px-4 py-2 text-white" th:text="#{editor.save}"></button>
+        <button class="button-primary" th:text="#{editor.save}"></button>
     </form>
 </section>
 </html>

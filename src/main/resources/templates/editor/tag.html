@@ -4,18 +4,24 @@
 <section>
     <th:block th:replace="~{editor/layout :: domainError}"></th:block>
     <form class="space-y-4" method="post" th:action="@{${path}}" th:object="${form}">
-        <ul th:replace="~{editor/layout :: errors('*')}"></ul>
+        <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
         <div th:if="${tag == null}">
             <label for="code" th:text="#{editor.field.code}"></label>
-            <input class="w-full rounded border px-3 py-2" maxlength="100" required th:field="*{code}">
+            <input class="field" maxlength="100" required th:attr="aria-invalid=${#fields.hasErrors('code') or (errorFields != null and errorFields.contains('code')) ? true : null},
+                            aria-describedby=${#fields.hasErrors('code') ? 'editor-error-code' : ((errorFields != null and errorFields.contains('code')) ? 'editor-domain-error' : null)}"
+                   th:field="*{code}">
+            <th:block th:replace="~{editor/layout :: fieldError('code')}"></th:block>
         </div>
         <div th:if="${tag == null}">
             <label for="category" th:text="#{editor.field.category}"></label>
-            <select class="rounded border px-3 py-2" required th:field="*{category}">
+            <select class="field" required th:attr="aria-invalid=${#fields.hasErrors('category') or (errorFields != null and errorFields.contains('category')) ? true : null},
+                            aria-describedby=${#fields.hasErrors('category') ? 'editor-error-category' : ((errorFields != null and errorFields.contains('category')) ? 'editor-domain-error' : null)}"
+                    th:field="*{category}">
                 <option th:text="#{editor.choose}" value=""></option>
                 <option th:each="category : ${categories}" th:text="#{${'editor.category.' + category}}"
                         th:value="${category}"></option>
             </select>
+            <th:block th:replace="~{editor/layout :: fieldError('category')}"></th:block>
         </div>
         <div th:if="${tag != null}">
             <input name="code" th:value="${tag.code}" type="hidden">
@@ -30,9 +36,12 @@
         </div>
         <div th:each="field : ${ {'hy', 'en', 'ru'} }">
             <label th:for="${field}" th:text="#{${'editor.field.' + field}}"></label>
-            <input class="w-full rounded border px-3 py-2" required th:field="*{__${field}__}">
+            <input class="field" required th:attr="aria-invalid=${#fields.hasErrors(field) or (errorFields != null and errorFields.contains(field)) ? true : null},
+                            aria-describedby=${#fields.hasErrors(field) ? 'editor-error-' + field : ((errorFields != null and errorFields.contains(field)) ? 'editor-domain-error' : null)}"
+                   th:field="*{__${field}__}">
+            <th:block th:replace="~{editor/layout :: fieldError(${field})}"></th:block>
         </div>
-        <button class="rounded bg-stone-900 px-4 py-2 text-white" th:text="#{editor.save}"></button>
+        <button class="button-primary" th:text="#{editor.save}"></button>
     </form>
 </section>
 </html>

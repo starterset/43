@@ -3,18 +3,19 @@
 <head th:replace="~{layout :: head(#{blog.title})}"></head>
 <body th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
 <th:block th:replace="~{layout :: header('/blog', 'main-content')}"></th:block>
-<main class="shell-main space-y-6" id="main-content" tabindex="-1">
-    <a th:href="@{/(lang=${#locale.language})}" th:text="#{inquiry.home}"></a>
+<main class="shell-main space-y-6 wrap-anywhere" id="main-content" tabindex="-1">
     <h1 class="text-title font-serif font-semibold" th:text="#{blog.title}"></h1>
     <p th:if="${articles.isEmpty()}" th:text="#{blog.empty}"></p>
     <ul class="max-w-reading divide-y divide-basalt/25 border-y border-basalt/25" role="list"
         th:unless="${articles.isEmpty()}">
-        <li class="space-y-2 py-4" th:each="article : ${articles}">
-            <h2 class="text-subheading font-serif font-semibold">
-                <a class="underline" th:href="@{/blog/{id}(id=${article.id},lang=${#locale.language})}"
-                   th:text="${article.title}"></a>
-            </h2>
-            <time th:datetime="${article.date}" th:text="${article.date}"></time>
+        <li class="space-y-1 py-4" th:each="article : ${articles}">
+            <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                <h2 class="text-subheading font-serif font-semibold">
+                    <a class="underline" th:href="@{/blog/{id}(id=${article.id},lang=${#locale.language})}"
+                       th:text="${article.title}"></a>
+                </h2>
+                <time class="text-small" th:datetime="${article.date}" th:text="${article.date}"></time>
+            </div>
             <p th:text="${article.summary}"></p>
         </li>
     </ul>

@@ -6,7 +6,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 class InquiryHandlingService {
@@ -26,9 +29,17 @@ class InquiryHandlingService {
     @Transactional(readOnly = true)
     List<QueueEntry> queue(String login) {
         staff.findEnabledAgent(login).orElseThrow(() -> new Rejected(Result.FORBIDDEN));
-        return workflow.findByStatusInOrderByIdAsc(List.of(InquiryStatus.QUEUED, InquiryStatus.CLAIMED,
-                        InquiryStatus.CONTACTED)).stream()
-                .map(row -> new QueueEntry(row.id(), row.travelerName(), row.status())).toList();
+        var rows = workflow.findByStatusInOrderByIdAsc(List.of(InquiryStatus.QUEUED, InquiryStatus.CLAIMED,
+                InquiryStatus.CONTACTED));
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        var details = inquiries.details(rows.stream().map(InquiryWorkflow::id).toList()).stream()
+                .collect(Collectors.toMap(InquiryService.Detail::id, Function.identity()));
+        return rows.stream()
+                .filter(row -> details.containsKey(row.id()))
+                .map(row -> QueueEntry.from(row, details.get(row.id())))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -37,7 +48,7 @@ class InquiryHandlingService {
         var row = workflow.findById(id).orElseThrow(() -> new Rejected(Result.MISSING));
         var inquiry = inquiries.detail(id).orElseThrow(() -> new Rejected(Result.MISSING));
         return new Detail(inquiry, row.status(), row.status() == InquiryStatus.QUEUED && row.unassigned(),
-                row.assignedTo(staffId) ? row.status().nextStatuses() : List.of());
+                row.assignedTo(staffId) ? row.status().nextStatuses() : List.of(), row.assigneeLogin());
     }
 
     @Transactional
@@ -74,11 +85,21 @@ class InquiryHandlingService {
         SUCCESS, MISSING, FORBIDDEN, CONFLICT
     }
 
-    record QueueEntry(long id, String travelerName, InquiryStatus status) {
+    record QueueEntry(long id, String trip, int partySize, String startDate, String endDate, String preferredMonth,
+                      InquiryStatus status, String assignee, Instant submittedAt) {
+        private static QueueEntry from(InquiryWorkflow row, InquiryService.Detail detail) {
+            var snapshot = detail.snapshot();
+            String trip = snapshot.tour() != null ? snapshot.tour().title() : snapshot.destination();
+            if (snapshot.service() != null) {
+                trip = snapshot.service().title();
+            }
+            return new QueueEntry(row.id(), trip, snapshot.partySize(), snapshot.startDate(), snapshot.endDate(),
+                    snapshot.preferredMonth(), row.status(), row.assigneeLogin(), detail.consentedAt());
+        }
     }
 
     record Detail(InquiryService.Detail inquiry, InquiryStatus status, boolean claimable,
-                  List<InquiryStatus> nextStatuses) {
+                  List<InquiryStatus> nextStatuses, String assignee) {
     }
 
     static class Rejected extends RuntimeException {
