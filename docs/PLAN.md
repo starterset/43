@@ -1,5 +1,9 @@
 # Delivery slices
 
+> Snapshot v1–v4 write instructions below describe the original slices. Once the
+> [keyed destination increment](admin-callback-plan.md#4-select-a-callback-destination)
+> ships, new writes use v5 and prior versions remain readable and replayable.
+
 Each slice delivers a working user or staff journey. Changes to persistence include a Flyway migration, JPA mapping, and PostgreSQL integration coverage. Carry behavior through the service, MVC controller, and rendered template. For every Java change, run `bash ./gradlew testClasses test check` with `JAVA_HOME` set to JDK 25.
 
 ## 1. Foundation
@@ -20,8 +24,8 @@ Slice 2 is complete when both sub-slices meet their definitions of done.
   replay gets the original confirmation, a changed payload gets HTTP 409, and an expired form prompts the
   traveler to refresh. Concurrent retries create one inquiry and one pending Lead Notification.
 - Validate and retain only the selected contact. Accept a single email address, a Telegram username of
-  5–32 ASCII letters, digits, or underscores with an optional leading `@`, or a WhatsApp or phone number
-  with a leading `+` and 2–15 digits starting with 1–9 after removing spaces, hyphens, and parentheses.
+  5–32 ASCII letters, digits, or underscores with an optional leading `@`, or a Telegram, WhatsApp, or
+  phone number with a leading `+` and 2–15 digits starting with 1–9 after removing spaces, hyphens, and parentheses.
   Require initially unchecked consent and record the server consent time and displayed notice version.
 - Commit each inquiry with one contact, consent record, immutable snapshot, and notification in one
   transaction. Give each dependent row a unique, cascading inquiry foreign key. The staff assignment
@@ -156,6 +160,12 @@ cases.
 **Done when.** Editors can publish each page independently in Armenian, English, and Russian.
 Visitors can read published copy in their active language and open the direct callback form
 from Contacts.
+
+## Admin and callback improvements
+
+Follow the [increment plan](admin-callback-plan.md) for delivery order, migrations, file lists, and acceptance.
+The original slices describe the baseline and historical snapshot formats. Apply each approved change with its
+corresponding increment.
 
 ## Launch verification
 

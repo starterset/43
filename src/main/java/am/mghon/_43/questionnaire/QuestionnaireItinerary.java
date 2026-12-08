@@ -8,6 +8,7 @@ import am.mghon._43.questionnaire.QuestionnaireSession.ItineraryOption;
 import am.mghon._43.questionnaire.QuestionnaireSession.ItinerarySelection;
 import am.mghon._43.questionnaire.QuestionnaireSession.Shortlist;
 import am.mghon._43.recommendation.RecommendationService.Recommendation;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import org.springframework.context.MessageSource;
@@ -33,12 +34,12 @@ public class QuestionnaireItinerary {
         return option.kind() == TourOption.Kind.SUBSTITUTION;
     }
 
-    boolean update(QuestionnaireSession state, Shortlist shortlist, SelectionForm form) {
+    boolean update(QuestionnaireSession state, Shortlist shortlist, SelectionForm form, int partySize) {
         var options = shortlist.options().get(form.templateId());
         if (options == null) {
             return false;
         }
-        var selection = new ItinerarySelection(form.partySize(), form.optionKeys());
+        var selection = new ItinerarySelection(partySize, form.optionKeys());
         var tour = shortlist.tours().stream().filter(candidate -> candidate.templateId() == form.templateId())
                 .findFirst().orElseThrow();
         try {
@@ -100,7 +101,7 @@ public class QuestionnaireItinerary {
     }
 
     record SelectionForm(@NotNull UUID revision, @NotNull @Positive Long templateId,
-                         @NotNull @Positive Integer partySize,
+                         @NotBlank(message = "{inquiry.error.partySize}") String partySize,
                          List<String> optionKeys) {
         SelectionForm {
             optionKeys = optionKeys == null ? List.of()

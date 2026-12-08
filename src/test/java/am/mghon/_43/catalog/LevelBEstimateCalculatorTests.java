@@ -18,6 +18,12 @@ class LevelBEstimateCalculatorTests {
     }
 
     @Test
+    void shouldRoundPerPersonHalfUpForHistoricalTravelerCounts() {
+        assertThat(price(1500, List.of()).perPersonAmd(1000)).isEqualTo(2);
+        assertThat(price(1499, List.of()).perPersonAmd(1000)).isEqualTo(1);
+    }
+
+    @Test
     void shouldFloorNetNegativeTotalAtZero() {
         var price = price(10_000, List.of(-15_000L, 3_000L));
 

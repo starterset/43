@@ -230,6 +230,54 @@ class InquiryIntegrationTests {
         assertThat(count("lead_notification")).isEqualTo(1);
     }
 
+    private static MockHttpServletRequestBuilder callbackWithPartySize(String key, String count) {
+        return post("/callback").with(csrf()).param("lang", "en").param("submissionKey", key)
+                .param("destination", "Armenia").param("travelerName", "Traveler").param("partySize", count)
+                .param("preferredMonth", "2027-05").param("contactMethod", "EMAIL")
+                .param("email", "a@example.com").param("consent", "true");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1", "999", "0001"})
+    void shouldAcceptValidTravelerCountsForNewCallbacks(String raw) throws Exception {
+        mvc.perform(get("/callback").param("lang", "en"))
+                .andExpect(content().string(containsString("inputmode=\"numeric\" min=\"1\" max=\"999\" step=\"1\"")));
+        mvc.perform(callbackWithPartySize(keys.issue(), raw).param("cf-turnstile-response", "challenge"))
+                .andExpect(status().isSeeOther());
+
+        var id = storedSnapshots().getFirst().inquiryId();
+        assertThat(service.detail(id).orElseThrow().snapshot().partySize()).isEqualTo(Integer.parseInt(raw));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1000", "", "0", "-1", "1.5", "many", "1e2", "2147483648", "١", "+1", " 1", "0x1"})
+    void shouldRejectInvalidTravelerCountsAndRedisplayRawInput(String raw) throws Exception {
+        mvc.perform(callbackWithPartySize(keys.issue(), raw).param("cf-turnstile-response", "challenge"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("aria-describedby=\"partySize-error\"")))
+                .andExpect(content().string(containsString("name=\"partySize\" value=\"" + raw + "\"")))
+                .andExpect(content().string(containsString("type=\"text\"")));
+        assertThat(count("inquiry")).isZero();
+        verifyNoInteractions(turnstile);
+    }
+
+    @Test
+    void shouldReplayAndRenderACommittedHistoricalCountAboveTheNewLimit() throws Exception {
+        String key = keys.issue();
+        var committed = submit(form(key, "Armenia", ContactMethod.EMAIL, "a@example.com", true, true), "challenge");
+        jdbc.sql("UPDATE inquiry_snapshot SET payload = jsonb_set(payload, '{partySize}', '1000') WHERE inquiry_id = ?")
+                .param(committed.inquiryId()).update();
+
+        mvc.perform(callbackWithPartySize(key, "1000")).andExpect(status().isSeeOther())
+                .andExpect(redirectedUrl("/callback/confirmation/" + committed.submissionUuid()));
+        mvc.perform(callbackWithPartySize(key, "1001")).andExpect(status().isConflict());
+        assertThat(service.detail(committed.inquiryId()).orElseThrow().snapshot().partySize()).isEqualTo(1000);
+        assertThat(renderSnapshot(committed.inquiryId(), provision("historical-agent", "agent"))).contains(">1000<");
+        assertThat(count("lead_notification")).isEqualTo(1);
+        verify(turnstile).verify("challenge");
+        verifyNoMoreInteractions(turnstile);
+    }
+
     @Test
     void shouldBindConsentNoticeToTheSignedKeyAndWriteOnlyVersionOneSnapshotFields() {
         String key = keys.issue();
@@ -1019,7 +1067,7 @@ class InquiryIntegrationTests {
         var displayed = QuestionnaireSession.displayedResult(session);
         var rankedIds = displayed.shortlist().tours().stream().map(result -> result.templateId()).toList();
         var selected = assistedForm(session, tour);
-        assertThat(selected.partySize()).isEqualTo(4);
+        assertThat(selected.partySize()).isEqualTo("4");
         assertThat(selected.optionKeys()).containsExactlyInAnyOrder("museum", "lake", "picnic");
         String key = selected.submissionKey();
 
@@ -1657,7 +1705,7 @@ class InquiryIntegrationTests {
         mvc.perform(post("/callback").with(csrf()).cookie(language)
                         .param("submissionKey", key).param("destination", "Armenia").param("partySize", "many"))
                 .andExpect(status().isBadRequest())
-                .andExpect(content().string(containsString("Enter a positive whole number of travelers.")))
+                .andExpect(content().string(containsString("Enter a whole number from 1 to 999 using digits 0–9.")))
                 .andExpect(content().string(containsString("aria-describedby=\"partySize-error\"")))
                 .andExpect(content().string(containsString("id=\"partySize-error\"")))
                 .andExpect(content().string(containsString("href=\"#partySize\"")))

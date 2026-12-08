@@ -1,5 +1,9 @@
 # Slice 6 notes (decisions for this slice)
 
+> Snapshot v1–v4 write instructions below describe the original slices. Once the
+> [keyed destination increment](admin-callback-plan.md#4-select-a-callback-destination)
+> ships, new writes use v5 and prior versions remain readable and replayable.
+
 ## Itinerary adjustments and pricing
 
 - Use the whole-package seasonal base from Level A. Apply each selected delta once per package,
@@ -7,6 +11,7 @@
   price per person, with an explicit label and AMD unit for each.
 - Use integer AMD for rates, signed option deltas, and estimates. Sum all selected deltas exactly,
   add the displayed base, then apply the ADR 0002 floor once: `max(0, base + sum of deltas)`.
+  Validate new traveler counts from 1 to 999 before calculating an estimate.
   Divide the floored total by the positive party size and round half up to whole AMD once for
   the per-person display. Keep the exact whole-party total.
 - For four travelers, a 100,000 AMD base, a −15,000 AMD swap, and a +7,002 AMD excursion

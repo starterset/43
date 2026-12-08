@@ -3,9 +3,10 @@
 ## Eligibility and pricing
 
 - Use the MVC-resolved language. Consider only templates with a PUBLISHED translation in that
-  language. A Lori answer requires a Lori region tag. A tour tagged Lori and Tavush qualifies,
-  a Tavush-only tour does not, and a Lori tour published only in EN is excluded when browsing
-  in HY. “No preference” skips the region filter.
+  language. After geographic cutover, a Lori answer requires explicit membership in Lori under
+  Armenia. A tour assigned to both Lori and Tavush qualifies, a Tavush-only tour is excluded,
+  and a Lori tour published only in EN is excluded when browsing in HY. “No preference” skips
+  the geographic filter.
 - Apply the region filter as a hard eligibility check. Exclude region keys from the score and
   its reasons. Explain positive contributions with localized tag labels.
 - Budget bands are editor-managed tag keys without AMD boundaries. A midrange answer maps to
@@ -27,7 +28,10 @@
 - An option can map to multiple existing tag keys, with a nonnegative weight on each mapping.
   Store selections by stable keys and derive the weighted profile from the current answers.
   Replacing an answer removes its prior contributions. An optional skip has no mappings.
-- Use a single region choice with one region key for filtering, or “No preference” with no key.
+- Use one typed region, country, or subregion target per geographic choice, or “No preference”
+  with no target. Use destination assignments for eligibility and weighted tag mappings for scoring.
+- Editors can clear the definition and rebuild it while questionnaire entry is unavailable.
+  Preserve journeys, completion attribution, and cohort outcomes. Reopening requires a valid flow.
   Capture the dates or preferred month as structured profile fields for pricing.
 
 ## Level A scoring

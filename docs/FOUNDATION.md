@@ -53,6 +53,14 @@ twice and compares the CSS byte for byte before copying it into the assets.
 )
 ```
 
+### Rich-text assets
+
+The [rich-text increment](admin-callback-plan.md#9-add-rich-text-for-blog-bodies) has approval for
+Quill 2.0.3 (BSD-3-Clause) and a direct jsoup dependency (MIT). Vendor the pinned Quill script,
+Snow stylesheet, license, and bundled notices under `src/main/resources/static/assets`.
+Load the editor locally on staff forms with rich fields. Record the pinned jsoup version in
+`build.gradle` when implementing the increment.
+
 ## Shared navigation checks
 
 In Armenian, English, and Russian, tab through the shared shell and activate the

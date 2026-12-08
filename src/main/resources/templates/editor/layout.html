@@ -4,7 +4,9 @@
 <head th:replace="~{layout :: head(${title})}"></head>
 <body>
 <th:block th:replace="~{layout :: header(${path}, 'main-content')}"></th:block>
-<main class="shell-main editor-main space-y-6" hx-history="false" id="main-content" tabindex="-1">
+<main class="shell-main editor-main space-y-6" hx-history="false"
+      hx-select="#main-content" hx-select-oob="#language-switch" hx-swap="outerHTML show:top"
+      hx-target="#main-content" id="main-content" tabindex="-1">
     <nav class="editor-actions editor-nav" hx-boost="true" th:aria-label="#{staff.title}">
         <a class="button-secondary" hx-boost="false" th:href="@{/staff}" th:text="#{staff.title}"></a>
         <a class="button-secondary" th:href="@{/staff/editor/tours}" th:text="#{editor.tours}"></a>
@@ -19,6 +21,7 @@
     <h1 class="text-heading font-semibold" th:text="${title}"></h1>
     <th:block th:replace="${body}"></th:block>
 </main>
+<footer th:replace="~{layout :: publicFooter}"></footer>
 </body>
 </html>
 

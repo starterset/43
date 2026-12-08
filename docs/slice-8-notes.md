@@ -2,7 +2,7 @@
 
 ## Publishing
 
-- Give each article a permanent numeric ID and one required, editor-entered calendar date.
+- Give each article a stable numeric ID and one required, editor-entered calendar date.
   The ID identifies the article in every language and is its only public key. Use the date
   for display and ordering. Publishing takes effect immediately, regardless of that date.
   An editor can correct the date. Publishing, withdrawing, or republishing keeps it intact.
@@ -11,10 +11,11 @@
   or republish. Null, empty, and whitespace-only text, including tabs and line breaks,
   is blank. Drafts may be incomplete. Sibling translations may be incomplete or missing.
 - Apply the same checks when saving published copy. Reject a shared edit that clears the date.
-- Store the body as plain text. On the detail page, split it into paragraphs at one or more
-  blank lines, including lines containing only spaces or tabs. Handle LF and CRLF.
-  Render each paragraph in a template-owned paragraph element with escaped Thymeleaf text.
-  Escape the title and summary too. Editor-entered HTML appears as literal text.
+- After the [blog rich-text increment](admin-callback-plan.md#9-add-rich-text-for-blog-bodies),
+  store and render the body as allowlisted HTML. Sanitize on save and render. Publish only if
+  the cleaned body contains visible text. Convert existing plain text to escaped HTML paragraphs,
+  preserving line breaks and literal markup. Continue escaping the title and summary.
+- Enabled editors may confirm deletion of an article and its translations.
 
 ## Status and visibility
 
@@ -60,14 +61,15 @@
 - Cover each allowed and rejected transition, incomplete siblings, a missing shared date,
   and each required text field on publish, republish, and published save. Exercise null,
   empty, spaces, tabs, and line breaks. Check that rejected edits preserve published copy.
-- Submit body text containing HTML and a script element, plus paragraphs separated by
-  blank lines. Verify the detail page contains separate paragraphs and the literal text
-  of the submitted tags, with no element created from them.
+- Upgrade a plain-text body containing literal tags and blank lines and verify that it renders as
+  escaped paragraphs. Save formatted HTML and verify that allowed elements survive a round trip,
+  unsafe elements are stripped, and markup containing only whitespace cannot publish.
 - Exercise editor-only, dual-role, and agent-only access on reads and writes. Race two
   saves from the same form and race a status change against a copy edit. Verify that only
   the winner persists and the stale form retains its input with the reload prompt.
 - Use PostgreSQL Testcontainers to verify Flyway migration, unique article/language pairs,
-  the required shared date, and rejection of blank published copy at the database boundary.
+  the required shared date, and preservation of legacy copy during conversion. Verify the
+  service rejects visually blank published HTML.
 
 ## Assumptions to confirm
 

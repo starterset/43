@@ -135,6 +135,27 @@ class StaffIntegrationTests {
     }
 
     @Test
+    void shouldRenderOneSharedFooterOutsideStaffMainAndEditorSwapTarget() throws Exception {
+        String login = "shell-review";
+        service.provision(login, "initial password".toCharArray(), Set.of(EDITOR, AGENT));
+        MockHttpSession session = signedInSession(login);
+
+        for (String path : Set.of("/staff", "/staff/agent/inquiries", "/staff/editor/tours")) {
+            String html = mvc.perform(get(path).session(session).param("lang", "en"))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            assertThat(html).as(path).matches(
+                    "(?s).*<body\\b[^>]*>(?:(?!<footer\\b).)*<main\\b[^>]*>"
+                            + "(?:(?!<footer\\b).)*</main>\\s*<footer\\b[^>]*>"
+                            + "(?:(?!<footer\\b).)*aria-label=\"Footer page navigation\""
+                            + "(?:(?!<footer\\b).)*</footer>\\s*</body>.*");
+            if (path.equals("/staff/editor/tours")) {
+                assertThat(html).containsPattern("<main\\b[^>]*hx-target=\"#main-content\"")
+                        .containsPattern("<main\\b[^>]*hx-select=\"#main-content\"");
+            }
+        }
+    }
+
+    @Test
     void shouldRenderFailedLoginOnlyAfterAnAuthenticationFailure() throws Exception {
         String loginPage = mvc.perform(get("/staff/login").param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();

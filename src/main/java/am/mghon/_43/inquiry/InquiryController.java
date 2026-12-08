@@ -4,6 +4,7 @@ import am.mghon._43.catalog.CatalogPricing;
 import am.mghon._43.catalog.CatalogService;
 import am.mghon._43.catalog.LevelBEstimateCalculator;
 import am.mghon._43.catalog.TourItinerary;
+import am.mghon._43.foundation.PartySize;
 import am.mghon._43.showcase.ServiceShowcaseService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -103,7 +104,7 @@ class InquiryController {
                 model.addAttribute("inquiryForm", form);
                 renderAssisted(model, context);
                 if (tourTemplateId != null) {
-                    var preview = assisted.customize(context, form.selectedOptionKeys(), form.partySize());
+                    var preview = assisted.customize(context, form.selectedOptionKeys(), Integer.parseInt(form.partySize()));
                     model.addAttribute("reviewedItinerary", preview.itinerary());
                     model.addAttribute("adjustedEstimate", preview.estimate());
                     model.addAttribute("reviewedChoices", preview.choices());
@@ -154,6 +155,9 @@ class InquiryController {
                 model.addAttribute("questionnaireInquiry", true);
             }
             if (binding.hasErrors()) {
+                if (PartySize.parseNew(request.getParameter("partySize")) == null) {
+                    binding.rejectValue("partySize", "inquiry.error.partySize");
+                }
                 response.setStatus(HttpStatus.BAD_REQUEST.value());
                 return redisplayForm(model, key, inquiryForm, locale, request);
             }
@@ -200,10 +204,11 @@ class InquiryController {
         if (key.assisted()) {
             var context = assisted.context(request.getSession(false), key, key.templateId());
             renderAssisted(model, context);
-            if (context.tour() != null && form != null && form.partySize() != null && form.partySize() > 0
+            Integer partySize = form == null ? null : PartySize.parseNew(form.partySize());
+            if (context.tour() != null && partySize != null
                     && !"inquiry.error.options".equals(model.getAttribute("inquiryError"))) {
                 try {
-                    var preview = assisted.customize(context, form.selectedOptionKeys(), form.partySize());
+                    var preview = assisted.customize(context, form.selectedOptionKeys(), partySize);
                     model.addAttribute("reviewedItinerary", preview.itinerary());
                     model.addAttribute("adjustedEstimate", preview.estimate());
                     model.addAttribute("reviewedChoices", preview.choices());
@@ -215,7 +220,9 @@ class InquiryController {
         } else if (form != null && form.tourTemplateId() != null && form.serviceId() == null) {
             catalog.detail(form.tourTemplateId(), locale).ifPresent(tour -> {
                 model.addAttribute("selectedTour", tour);
-                renderDirectEstimate(model, form);
+                if (PartySize.parseNew(form.partySize()) != null) {
+                    renderDirectEstimate(model, form);
+                }
             });
         }
         if (model.getAttribute("serviceId") instanceof Long id && id > 0
@@ -244,9 +251,10 @@ class InquiryController {
         }
         if (estimate instanceof CatalogPricing.Price price) {
             model.addAttribute("directTotal", price.amd());
-            if (form.partySize() != null && form.partySize() > 0) {
+            Integer partySize = PartySize.parseNew(form.partySize());
+            if (partySize != null) {
                 var packagePrice = new LevelBEstimateCalculator.Price(price.amd(), List.of());
-                model.addAttribute("directPerPerson", packagePrice.perPersonAmd(form.partySize()));
+                model.addAttribute("directPerPerson", packagePrice.perPersonAmd(partySize));
             }
         }
     }

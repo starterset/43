@@ -196,14 +196,14 @@ record InquirySnapshot(String destination, int partySize, String startDate, Stri
         }
     }
 
-    static InquirySnapshot from(InquiryForm form) {
+    static InquirySnapshot from(InquiryForm form, int partySize) {
         if (form.preferredMonth() != null && form.startDate() == null && form.endDate() == null) {
-            return new InquirySnapshot(form.destination().strip(), form.partySize(), null, null,
+            return new InquirySnapshot(form.destination().strip(), partySize, null, null,
                     form.preferredMonth().toString());
         }
         if (form.preferredMonth() == null && form.startDate() != null && form.endDate() != null
                 && !form.endDate().isBefore(form.startDate())) {
-            return new InquirySnapshot(form.destination().strip(), form.partySize(), form.startDate().toString(),
+            return new InquirySnapshot(form.destination().strip(), partySize, form.startDate().toString(),
                     form.endDate().toString(), null);
         }
         throw new InquiryService.Rejected("inquiry.error.dates");

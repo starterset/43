@@ -1,14 +1,21 @@
 # Slice 7 notes (decisions for this slice)
 
+> Snapshot v1–v4 write instructions below describe the original slices. Once the
+> [keyed destination increment](admin-callback-plan.md#4-select-a-callback-destination)
+> ships, new writes use v5 and prior versions remain readable and replayable.
+
 ## Publishing
 
-- Use one shared template per service, with a permanent numeric ID, a unique nonblank key fixed
+- Use one shared template per service, with a stable numeric ID, a unique nonblank key fixed
   at creation, and an integer display order. The three launch services are visa assistance,
   guided tours, and personalized roadmaps. Order the showcase by display order, then by ID.
 - Keep one translation per template and language (HY, EN, RU). Publish and republish only when
   the shared fields are valid and the selected translation has a title, summary, description,
   and call to action text. Null, empty, and whitespace-only text (including tabs and line
   breaks) is blank. A draft can be incomplete and siblings can be missing or incomplete.
+- After [rich-text conversion](admin-callback-plan.md#10-extend-rich-text-to-tours-and-services),
+  validate decoded visible text in the sanitized summary, description, and CTA. Render the CTA
+  block separately above a localized callback button that carries the service ID.
 - Apply the publish checks when saving published copy. Reject shared edits that would invalidate
   a published translation.
 
@@ -21,14 +28,15 @@
   `/services/{id}` shows the localized description and inquiry action. Return HTTP 404 for an
   unknown ID or a missing, DRAFT, or WITHDRAWN translation, even if a sibling is published.
 - Withdrawing HY leaves published EN and RU accessible. Withdrawing the last published
-  translation hides the service in every language. Keep its ID for inquiries and republication.
+  translation hides the service in every language. Withdrawal preserves its ID for inquiries and
+  republication. Any enabled editor can confirm deletion of an unreferenced service.
 
 ## Inquiry link
 
-- Link the localized call to action to `/callback?serviceId={id}&lang={lang}`, using the
+- Link the service callback button to `/callback?serviceId={id}&lang={lang}`, using the
   active language code (`hy`, `en`, or `ru`). The form GET resolves that published translation
   or returns 404. Show its title alongside the existing destination field. Keep the service ID
-  in the language-switch links and a hidden form field. Carry the form's language explicitly
+  in the locale-change action and a hidden form field. Carry the form's language explicitly
   on POST and retain it, the ID, and the signed submission key on validation redisplay.
 - Query-param prefill alone gives the traveler context without a migration. The service
   selection disappears at submission, so the agent cannot recover it reliably and a retry

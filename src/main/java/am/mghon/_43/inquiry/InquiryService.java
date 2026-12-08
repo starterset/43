@@ -1,9 +1,11 @@
 package am.mghon._43.inquiry;
 
+import am.mghon._43.foundation.PartySize;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Validator;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.util.NumberUtils;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
@@ -31,8 +33,25 @@ class InquiryService {
         return submit(form, challenge, locale, () -> null);
     }
 
+    private static Integer historicalPartySize(String input) {
+        if (input == null) {
+            return null;
+        }
+        try {
+            // Match the integer conversion used before the form retained the raw input.
+            return NumberUtils.parseNumber(input, Integer.class);
+        } catch (IllegalArgumentException invalid) {
+            return null;
+        }
+    }
+
     Confirmation submit(InquiryForm form, String challenge, Locale locale, Supplier<HttpSession> session) {
         var key = keys.read(form.submissionKey());
+        var original = details.findBySubmissionUuid(key.submissionUuid());
+        Integer partySize = original.isPresent() ? historicalPartySize(form.partySize()) : PartySize.parseNew(form.partySize());
+        if (partySize == null || partySize <= 0) {
+            throw new Rejected("inquiry.error.partySize");
+        }
         validator.validate(form).stream().findFirst().ifPresent(violation -> {
             String template = violation.getMessageTemplate();
             throw new Rejected(template.substring(1, template.length() - 1));
@@ -40,14 +59,13 @@ class InquiryService {
         if (key.assisted() && form.serviceId() != null) {
             throw new Rejected("inquiry.error.serviceSelection");
         }
-        InquirySnapshot snapshot = InquirySnapshot.from(form);
+        InquirySnapshot snapshot = InquirySnapshot.from(form, partySize);
         ContactMethod method = form.contactMethod();
         String contact = method.normalize(form.selectedContact());
         if (contact == null) {
             throw new Rejected("inquiry.error.contact");
         }
         String name = form.travelerName().strip();
-        var original = details.findBySubmissionUuid(key.submissionUuid());
         Inquiry committed;
         if (original.isPresent()) {
             committed = original.get();

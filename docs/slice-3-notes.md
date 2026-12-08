@@ -1,5 +1,9 @@
 # Slice 3 notes (decisions for this slice)
 
+> Snapshot v1–v4 write instructions below describe the original slices. Once the
+> [keyed destination increment](admin-callback-plan.md#4-select-a-callback-destination)
+> ships, new writes use v5 and prior versions remain readable and replayable.
+
 ## Pricing
 
 - Rates are whole-package amounts in whole AMD (bigint), one row per template and date range, both
@@ -47,7 +51,9 @@ or requested changes against its template ID. Staff return revised tours to Vahe
 ## Inquiry link
 
 - Add nullable inquiry.tour_template_id with an ON DELETE RESTRICT foreign key through a new versioned
-  migration after V3__add_inquiry_closed_at.sql. Templates are withdrawn, never deleted.
+  migration after V3__add_inquiry_closed_at.sql. Withdraw templates referenced by inquiries.
+  The [deletion increment](admin-callback-plan.md#7-record-creators-and-delete-content)
+  permits confirmed deletion of an unreferenced template.
 - The server computes the estimate at submission from template plus startDate or preferredMonth.
   The client supplies the template id alongside the existing inquiry fields. The server owns the
   translation and estimate fields. Catalog prices are previews that can change before submission.

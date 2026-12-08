@@ -22,7 +22,9 @@ The departure date determines the whole-package rate. Editors cannot publish ove
 
 ### Questionnaire
 
-Target a three-minute mobile flow of 6–8 questions. Capture weighted interests, pace, budget band, group type, region, and dates or preferred month. Travelers can go back and revise answers before viewing results. Test the completion-time target with representative travelers before launch.
+Target a three-minute mobile flow of 6–8 questions. Capture weighted interests, pace, budget band, and group type, plus
+one optional geographic preference and dates or a preferred month. Travelers can go back and revise answers before
+viewing results. Test the completion-time target with representative travelers before launch.
 
 ### Ranked recommendations · Level A
 
@@ -41,14 +43,20 @@ manual quote.
 
 ### Callback request
 
-Accept a destination or package, dates or preferred month, party size, name, and one contact method chosen by the traveler: email, Telegram account, WhatsApp number, or international phone number. Validate only the selected method. Require an initially unchecked consent box for follow-up through that channel.
+Accept a catalog country or the predefined “Destination to discuss” option where offered, a date range or
+preferred month, 1–999 whole travelers, a name, and one contact method. A package with one assigned country
+prefills it. A multi-country package limits the choice to its assigned countries.
+
+Offer email, Telegram username or international phone number, WhatsApp, and international phone. Validate and
+retain only the selected contact. Require an initially unchecked consent box for follow-up through that channel.
 
 ### Inquiry snapshot
 
 An inquiry from results preserves the profile, ranked tours, localized match reasons, and displayed base prices. Agents
 see the final itinerary, selected swaps and extras with their displayed labels and deltas, and both adjusted price
 figures or the quote request exactly as the traveler saw them. A zero-match referral preserves the profile and empty
-shortlist. Direct inquiries work without a questionnaire. Agents can read earlier snapshots after editorial changes.
+shortlist. New snapshots freeze destination identity and its localized display name. Direct inquiries work without a
+questionnaire. Agents can read earlier snapshots after editorial changes.
 
 ### Staff workspace
 
@@ -56,7 +64,17 @@ A designated agency operator uses a restricted command to create or disable staf
 
 Editors manage tours, translations, tags, questions, scoring weights, prices, itinerary options, and public content.
 They also manage translated region and country names, upload destination covers, and assign tours to countries.
-Catalog destinations are independent of the questionnaire's region tags.
+Questionnaire geography uses catalog regions, countries, and subregions. Require a country when publishing or
+saving edits to a published tour. Previously published tours awaiting assignment remain accessible. Show tag names
+and types separately, with tags grouped by type in the tour editor.
+
+Record the creating staff account on new tours, destinations, services, and articles. Any enabled editor can
+confirm deletion of eligible content, unused tags, and questionnaire definitions. Withdraw tours and services
+while inquiries reference them. Questionnaire deletion preserves measured journeys and inquiry attribution.
+The questionnaire may be unavailable during rebuilding.
+
+Support formatted copy for blog bodies, tour long-form fields, and service summary, description, and call to
+action. Sanitize the allowed formatting on save and display.
 
 Agents can claim an inquiry, review its snapshot, mark it contacted, and close it as booked or declined. The
 assigned agent verifies availability and supplier rates, prepares the final itinerary and quote manually, and
@@ -89,7 +107,7 @@ right on desktop. About Us and Contacts appear when published in the active lang
 icon and identifies the signed-in account. The header stays visible and becomes more compact on scroll.
 
 The footer links all live public sections and staff access. List Privacy, Cookie Policy, FAQ, and The Team as
-coming-soon notes.
+coming-soon notes. The footer meets the viewport bottom on short pages and follows the content on long pages.
 
 ## Languages and privacy
 

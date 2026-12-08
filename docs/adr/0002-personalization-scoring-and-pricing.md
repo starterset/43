@@ -9,8 +9,12 @@ The personalization domain requires robust, deterministic behavior for ranking t
 
 1. **Scoring Model (Level A):**
     - Match eligible templates by a normalized dot-product over interests, pace, budget bands, and
-      group types. Apply the requested region as a hard eligibility filter and exclude region
-      from scoring.
+      group types. Apply one requested geographic target as a hard eligibility filter before scoring.
+      A country target matches an assigned country. A region target matches the parent region of any
+      assigned country. A subregion target requires an explicit subregion assignment. “No preference”
+      skips the geographic filter. Exclude geography from the numerator, denominator, and reasons.
+      Apply catalog-based matching after the reconciliation and cutover in the
+      [admin and callback plan](../admin-callback-plan.md#6-migrate-geographic-eligibility).
     - For each scoring `(category, key)`, sum the nonnegative weights on the selected answer
       mappings. Missing mapping weights contribute zero and are flagged in the editor. Skipped
       optional answers supply no mappings. Explicit zero weights are valid.

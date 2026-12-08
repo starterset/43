@@ -9,6 +9,7 @@
       tabindex="-1"
       hx-select="#questionnaire-content" hx-swap="outerHTML show:top" hx-target="#questionnaire-content"
       id="questionnaire-content">
+    <script defer th:src="@{/assets/party-size.js}"></script>
     <h1 class="font-serif text-title font-semibold" tabindex="-1" th:text="#{questionnaire.results.title}"></h1>
     <p class="field-error" data-questionnaire-focus role="alert" tabindex="-1"
        th:if="${selectionError == true and errorTemplate == null}"
@@ -39,18 +40,39 @@
             <p class="font-semibold" th:if="${tour.baseAmd() != null}"
                th:text="${hasDepartureDate} ? #{catalog.price.dateAmount(${tour.baseAmd()})} : #{catalog.price.monthAmount(${tour.baseAmd()})}"></p>
             <p th:if="${!hasTravelDates}" th:text="#{questionnaire.results.chooseDates}"></p>
-            <th:block th:with="preview=${tour.preview()}, previewId=|itinerary-preview-${tour.id()}|">
+            <div class="space-y-3"
+                 hx-on::after-settle="if (event.target === this) this.querySelector('[data-preview-focus]').focus()"
+                 th:id="${editorId}"
+                 th:with="preview=${tour.preview()}, previewId=|itinerary-preview-${tour.id()}|,
+                          editorId=|itinerary-editor-${tour.id()}|, partyId=|party-size-${tour.id()}|,
+                          helpId=|party-size-help-${tour.id()}|, errorId=|party-size-error-${tour.id()}|,
+                          invalidPartySize=${partySizeError == true and errorTemplate == tour.id()}">
                 <form class="space-y-3" hx-push-url="false" hx-swap="outerHTML"
                       method="post" th:action="@{/questionnaire/results} + '#' + ${previewId}"
-                      th:attr="hx-post=@{/questionnaire/results},hx-select=|#${previewId}|,hx-target=|#${previewId}|">
+                      th:attr="hx-post=@{/questionnaire/results},hx-select=|#${editorId}|,hx-target=|#${editorId}|">
                     <input name="revision" th:value="${revision}" type="hidden">
                     <input name="templateId" th:value="${tour.id()}" type="hidden">
-                    <label class="block">
-                        <span th:text="#{inquiry.partySize}"></span>
-                        <input class="field max-w-32" min="1" name="partySize" required
-                               th:value="${preview.selection().partySize()}"
-                               type="number">
-                    </label>
+                    <div>
+                        <label th:for="${partyId}" th:text="#{inquiry.partySize}"></label>
+                        <div class="flex items-center gap-2" data-party-size>
+                            <button class="button-secondary min-h-11 min-w-11" data-party-step="-1" hidden th:aria-label="#{inquiry.partySize.decrease}"
+                                    type="button">−
+                            </button>
+                            <input class="field max-w-32" inputmode="numeric" max="999" min="1" name="partySize"
+                                   required
+                                   step="1" th:aria-describedby="${invalidPartySize ? errorId : helpId}"
+                                   th:aria-invalid="${invalidPartySize ? 'true' : null}"
+                                   th:id="${partyId}"
+                                   th:type="${invalidPartySize ? 'text' : 'number'}"
+                                   th:value="${invalidPartySize ? rawPartySize : preview.selection().partySize()}">
+                            <button class="button-secondary min-h-11 min-w-11" data-party-step="1" hidden th:aria-label="#{inquiry.partySize.increase}"
+                                    type="button">+
+                            </button>
+                        </div>
+                        <p class="text-small" th:id="${helpId}" th:text="#{inquiry.partySize.help}"></p>
+                        <p class="field-error" data-preview-focus role="alert" tabindex="-1"
+                           th:id="${errorId}" th:if="${invalidPartySize}" th:text="#{inquiry.error.partySize}"></p>
+                    </div>
                     <fieldset class="min-w-0 space-y-2" th:unless="${preview.swapGroups().isEmpty()}">
                         <legend class="font-semibold" th:text="#{questionnaire.results.swaps}"></legend>
                         <label class="block" th:each="group : ${preview.swapGroups()}">
@@ -80,10 +102,9 @@
                 </form>
                 <div aria-atomic="true" aria-live="polite">
                     <section class="space-y-2 rounded-control bg-mist p-4"
-                             hx-on::after-settle="if (event.target === this) this.querySelector('[data-preview-focus]').focus()"
                              th:id="${previewId}">
                         <p class="field-error" data-preview-focus role="alert" tabindex="-1"
-                           th:if="${selectionError == true and errorTemplate == tour.id()}"
+                           th:if="${selectionError == true and errorTemplate == tour.id() and !invalidPartySize}"
                            th:text="#{questionnaire.results.selectionError}"></p>
                         <h3 class="font-semibold" data-preview-focus tabindex="-1"
                             th:text="#{questionnaire.results.preview}"></h3>
@@ -99,7 +120,7 @@
                            th:text="${preview.total() == null} ? #{catalog.price.quote} : #{inquiry.itinerary.customize}"></a>
                     </section>
                 </div>
-            </th:block>
+            </div>
         </li>
     </ol>
 </main>

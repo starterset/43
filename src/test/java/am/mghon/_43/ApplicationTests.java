@@ -21,6 +21,7 @@ import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -143,11 +144,32 @@ class ApplicationTests {
                 .andExpect(content().string(containsString("lang=\"hy\"")));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"/", "/tours", "/staff/login", "/error"})
+    void shouldRenderOneSharedFooterAfterMain(String path) throws Exception {
+        var request = get(path).param("lang", "en").accept(MediaType.TEXT_HTML);
+        if (path.equals("/error")) {
+            request.requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 404);
+        }
+
+        mvc.perform(request)
+                .andExpect(status().is(path.equals("/error") ? 404 : 200))
+                .andExpect(content().string(matchesPattern(
+                        "(?s).*<body\\b[^>]*>(?:(?!<footer\\b).)*<main\\b[^>]*>"
+                                + "(?:(?!<footer\\b).)*</main>\\s*<footer\\b[^>]*>"
+                                + "(?:(?!<footer\\b).)*aria-label=\"Footer page navigation\""
+                                + "(?:(?!<footer\\b).)*</footer>\\s*</body>.*")));
+    }
+
     @Test
     void shouldServeLocalAssetsToAnonymousVisitors() throws Exception {
         mvc.perform(get("/assets/tailwind.css")).andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith("text/css"))
-                .andExpect(content().string(containsString(".shell-main")));
+                .andExpect(content().string(containsString(".shell-main")))
+                .andExpect(content().string(matchesPattern(
+                        "(?s).*body\\{[^}]*min-height:100vh[;}].*"
+                                + "@supports\\s*\\(min-height:100dvh\\)\\s*\\{\\s*body\\{min-height:100dvh[;}].*")))
+                .andExpect(content().string(containsString("body>main{flex-grow:1}")));
         mvc.perform(get("/assets/htmx.min.js")).andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.valueOf("text/javascript")))
                 .andExpect(content().string(containsString("2.0.11")));

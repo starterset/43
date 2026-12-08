@@ -15,7 +15,7 @@ record InquiryForm(
         String destination,
         @NotBlank(message = "{inquiry.error.name}") @Size(max = 200, message = "{inquiry.error.name}")
         String travelerName,
-        @NotNull(message = "{inquiry.error.partySize}") @Positive(message = "{inquiry.error.partySize}") Integer partySize,
+        @NotBlank(message = "{inquiry.error.partySize}") String partySize,
         @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
         @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
         @DateTimeFormat(pattern = "uuuu-MM") YearMonth preferredMonth,
@@ -38,7 +38,7 @@ record InquiryForm(
     InquiryForm(String submissionKey, String destination, String travelerName, Integer partySize,
                 LocalDate startDate, LocalDate endDate, YearMonth preferredMonth, ContactMethod contactMethod,
                 String email, String telegram, String whatsapp, String phone, Boolean consent, Long tourTemplateId) {
-        this(submissionKey, destination, travelerName, partySize, startDate, endDate, preferredMonth, contactMethod,
+        this(submissionKey, destination, travelerName, Integer.toString(partySize), startDate, endDate, preferredMonth, contactMethod,
                 email, telegram, whatsapp, phone, consent, tourTemplateId, null, List.of(), null);
     }
 
@@ -47,7 +47,7 @@ record InquiryForm(
         if (selection == null) {
             return empty(submissionKey, tourTemplateId, startDate, endDate, preferredMonth);
         }
-        return new InquiryForm(submissionKey, null, null, selection.partySize(), startDate, endDate, preferredMonth,
+        return new InquiryForm(submissionKey, null, null, Integer.toString(selection.partySize()), startDate, endDate, preferredMonth,
                 null, null, null, null, null, false, tourTemplateId, null, selection.optionKeys(), null);
     }
     static InquiryForm empty(String submissionKey, Long tourTemplateId, LocalDate startDate, LocalDate endDate, YearMonth preferredMonth) {

@@ -19,6 +19,14 @@ and dates, traveler name, selected contact method and value, consent notice vers
 template ID. Include the selected Level B swap key for each activity and the set of selected extra keys.
 Treat historical submissions without Level B selections as having no swaps or extras.
 
+After the [keyed destination increment](../admin-callback-plan.md#4-select-a-callback-destination), write v5
+snapshots for new inquiries, with canonical destination identity and the localized label displayed at
+submission. Compare identity for v5 and normalized free text for stored v1–v4. Read historic snapshots
+through their original version decoders. A stored country label survives later catalog renames and deletes.
+Compare Telegram username and Telegram phone as distinct selected methods and normalize their values by
+method. Apply current catalog and party-size rules only to new writes. An identical historical replay
+uses the committed submission's rules.
+
 Reordering extras returns the original confirmation. Adding or removing an extra, changing a swap,
 or changing any other compared field returns HTTP 409. Resolve the replay before live catalog or
 questionnaire lookups and before consuming Turnstile. Ignore unselected contacts, consent timestamp,

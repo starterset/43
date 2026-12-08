@@ -40,11 +40,16 @@ Review one increment at a time against the [design brief](README.md). Template p
   Preserve `/tours/{id}` and provide an **All tours** view that includes published tours awaiting assignment.
 - Let editors manage regions and their countries with Armenian, English, and Russian names and optional covers.
   Let editors assign each tour to multiple countries. Add the relationships in a Flyway migration with JPA mappings.
-  Keep the questionnaire region tags independent. Display branches only when they contain tours published in the
+  Derive questionnaire geographic matching from destination assignments after cutover. Display branches only when they
+  contain tours published in the
   active language.
 - Accept editor-only JPEG and PNG uploads. Validate file size and pixel dimensions before processing, then store
   bounded tile images in PostgreSQL so covers survive redeployment and are included in database backups.
   Display a branded text tile when no cover is available.
+
+On short pages the footer meets the viewport bottom. On long pages it follows the content.
+Check public, staff, and error pages, including HTMX swaps, at 320 CSS px, 200% text size, and with
+mobile dynamic toolbars. Rebuild Tailwind twice and compare bytes using [FOUNDATION](../FOUNDATION.md).
 
 ## Proposed launch checks
 

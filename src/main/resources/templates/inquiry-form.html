@@ -50,11 +50,19 @@
             </div>
             <div>
                 <label for="partySize" th:text="#{inquiry.partySize}"></label>
-                <input class="field" min="1" required
-                       th:aria-describedby="${#fields.hasErrors('partySize') ? 'partySize-error' : null}"
-                       th:aria-invalid="${#fields.hasErrors('partySize') ? 'true' : null}"
-                       inputmode="numeric" th:field="*{partySize}"
-                       th:type="${#fields.hasErrors('partySize') ? 'text' : 'number'}">
+                <div class="flex items-center gap-2" data-party-size>
+                    <button class="button-secondary min-h-11 min-w-11" data-party-step="-1" hidden th:aria-label="#{inquiry.partySize.decrease}"
+                            type="button">−
+                    </button>
+                    <input class="field min-w-0" inputmode="numeric" max="999" min="1" required step="1"
+                           th:aria-describedby="${#fields.hasErrors('partySize') ? 'partySize-error' : 'partySize-help'}"
+                           th:aria-invalid="${#fields.hasErrors('partySize') ? 'true' : null}"
+                           th:field="*{partySize}" th:type="${#fields.hasErrors('partySize') ? 'text' : 'number'}">
+                    <button class="button-secondary min-h-11 min-w-11" data-party-step="1" hidden th:aria-label="#{inquiry.partySize.increase}"
+                            type="button">+
+                    </button>
+                </div>
+                <p class="text-small" id="partySize-help" th:text="#{inquiry.partySize.help}"></p>
                 <p th:replace="~{:: fieldError('partySize')}"></p>
             </div>
             <fieldset class="min-w-0 space-y-4" id="travel-dates" tabindex="-1"
@@ -205,6 +213,7 @@
             <button class="button-primary"
                     th:text="${baseItinerary != null and itineraryReview == null} ? #{inquiry.itinerary.review} : #{inquiry.submit}"></button>
         </div>
+        <script defer th:src="@{/assets/party-size.js}"></script>
         <script defer th:if="${!invalidDates}" th:src="@{/assets/inquiry-dates.js}"></script>
     </form>
     <th:block th:remove="all">

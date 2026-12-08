@@ -9,6 +9,8 @@ import am.mghon._43.staff.StaffAccountRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -283,9 +285,13 @@ class QuestionnaireControllerTests {
     }
 
     private static MockHttpServletRequestBuilder selectItinerary(MockHttpSession session, long templateId) {
+        return selectItinerary(session, templateId, "4");
+    }
+
+    private static MockHttpServletRequestBuilder selectItinerary(MockHttpSession session, long templateId, String count) {
         return post(RESULTS).session(session).cookie(ENGLISH).with(csrf())
                 .param("revision", state(session).shortlist.revision().toString())
-                .param("templateId", Long.toString(templateId)).param("partySize", "4");
+                .param("templateId", Long.toString(templateId)).param("partySize", count);
     }
 
     @Test
@@ -335,6 +341,34 @@ class QuestionnaireControllerTests {
         mvc.perform(get(RESULTS)).andExpect(redirectedUrl(ENTRY));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"1", "999", "0001"})
+    void shouldAcceptValidTravelerCountsForItineraryPreviews(String raw) throws Exception {
+        var tour = publish("Heritage trip", "cultural-heritage", TourLanguage.EN);
+        var session = completeQuestionnaire();
+
+        mvc.perform(selectItinerary(session, tour.id(), raw))
+                .andExpect(status().isOk());
+        assertThat(state(session).selections.get(tour.id()).partySize()).isEqualTo(Integer.parseInt(raw));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1000", "", "0", "-1", "1.5", "many", "1e2", "2147483648", "١", "+1", " 1", "0x1"})
+    void shouldRejectInvalidTravelerCountsWithoutChangingThePreview(String raw) throws Exception {
+        var tour = publish("Heritage trip", "cultural-heritage", TourLanguage.EN);
+        var session = completeQuestionnaire();
+        var selections = Map.copyOf(state(session).selections);
+
+        for (String htmx : List.of("false", "true")) {
+            mvc.perform(selectItinerary(session, tour.id(), raw).header("HX-Request", htmx))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(containsString("aria-describedby=\"party-size-error-" + tour.id() + "\"")))
+                    .andExpect(content().string(containsString("value=\"" + raw + "\"")))
+                    .andExpect(content().string(containsString("type=\"text\"")));
+        }
+        assertThat(state(session).selections).isEqualTo(selections);
+    }
+
     @Test
     void shouldPreviewSubstitutionsAndExtrasAndRestoreTheEstimateWithoutJavaScript() throws Exception {
         var tour = publish("Heritage trip", "cultural-heritage", TourLanguage.EN);
@@ -348,6 +382,7 @@ class QuestionnaireControllerTests {
         mvc.perform(get(RESULTS).session(session).cookie(ENGLISH))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("hx-post=\"/questionnaire/results\"")))
+                .andExpect(content().string(containsString("inputmode=\"numeric\" min=\"1\" max=\"999\" step=\"1\"")))
                 .andExpect(content().string(containsString("hx-history=\"false\"")))
                 .andExpect(content().string(containsString("aria-live=\"polite\"")))
                 .andExpect(content().string(containsString("Update estimate")))

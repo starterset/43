@@ -2,6 +2,7 @@ package am.mghon._43.questionnaire;
 
 import am.mghon._43.catalog.CatalogPricing;
 import am.mghon._43.catalog.TourLanguage;
+import am.mghon._43.foundation.PartySize;
 import am.mghon._43.questionnaire.QuestionnaireEditorForms.Mapping;
 import am.mghon._43.questionnaire.QuestionnaireEditorForms.Option;
 import am.mghon._43.questionnaire.QuestionnaireEditorForms.Question;
@@ -180,12 +181,17 @@ class QuestionnaireController {
                 }
                 return "redirect:" + RESULTS;
             }
-            if (form != null && (invalid || !itinerary.update(state, shortlist, form))) {
+            Integer partySize = form == null ? null : PartySize.parseNew(form.partySize());
+            if (form != null && (invalid || partySize == null || !itinerary.update(state, shortlist, form, partySize))) {
                 model.addAttribute("selectionError", true);
                 boolean listed = shortlist.tours().stream().anyMatch(tour -> form.templateId() != null
                         && tour.templateId() == form.templateId());
                 if (listed) {
                     model.addAttribute("errorTemplate", form.templateId());
+                    if (partySize == null) {
+                        model.addAttribute("partySizeError", true);
+                        model.addAttribute("rawPartySize", form.partySize());
+                    }
                 } else if ("true".equals(request.getHeader("HX-Request"))) {
                     response.setHeader("HX-Retarget", "#questionnaire-content");
                     response.setHeader("HX-Reselect", "#questionnaire-content");

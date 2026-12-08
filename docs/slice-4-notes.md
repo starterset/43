@@ -4,10 +4,14 @@
 
 - Check the shared template and the selected translation together when publishing or republishing.
   Require one pace (RELAXED, MODERATE, or ACTIVE), at least one suitable month (1–12), at least
-  one interest tag, and at least one region tag. Budget band and group type tags are optional.
+  one interest tag, and at least one assigned country after
+  [geographic cutover](admin-callback-plan.md#6-migrate-geographic-eligibility). Budget band and group
+  type tags are optional. Grandfather visibility for existing published tours awaiting assignment.
 - Require title, summary, whom it suits, signature experience, and itinerary text in the selected
   language. Null, empty, and whitespace-only text (including spaces, tabs, and line breaks) is blank.
   A draft may contain empty text. Sibling translations may be incomplete or absent.
+  Apply the [rich-text publication rules](admin-callback-plan.md#9-add-rich-text-for-blog-bodies) to
+  summary, whom it suits, signature experience, and itinerary after their conversion.
 - Apply the same checks to edits of published copy. While any translation is published, reject a
   shared edit that would take the template below a publication minimum.
 - Seasonal rates are optional. A template with zero rates can publish. For an uncovered departure
@@ -23,8 +27,11 @@
 - Keep template pace as the single editor input for pace. Map RELAXED, MODERATE, and ACTIVE to
   the pace keys `relaxed`, `moderate`, and `active` respectively. Derive that one membership
   for scoring so a second pace cannot be assigned through the tag picker.
-- Slice 5 can filter by region key, match weighted preferences by category and key, and resolve
-  contributing keys to localized labels for match reasons. Questionnaire mappings, scoring weights,
+- Show the active-language name, type, and code separately. Group the tour picker by type.
+  After cutover, retain legacy region tags and assignments as migration history.
+- Slice 5 derives geographic eligibility from destination assignments. Match weighted preferences by
+  category and key and resolve contributing keys to localized labels for match reasons. Questionnaire mappings, scoring
+  weights,
   and normalization belong to Slice 5 under ADR 0002.
 
 ## Status and visibility

@@ -35,14 +35,15 @@
         </div>
     </header>
 </th:block>
-<footer class="border-t border-basalt/20 bg-tuff" th:fragment="publicFooter">
+<footer class="border-t border-basalt/20 bg-tuff" th:fragment="publicFooter"
+        th:with="footerPageKeys=${publishedPageKeys ?: @sitePageService.publishedKeys(#locale)}">
     <div class="mx-auto w-full max-w-page space-y-4 px-4 py-6 wrap-anywhere">
         <nav class="flex flex-wrap items-center gap-x-6 gap-y-2" th:aria-label="#{pages.nav.footer}">
             <a th:href="@{/(lang=${#locale.language})}" th:text="#{home.title}"></a>
             <th:block th:replace="~{layout :: destinationLinks(null)}"></th:block>
             <a th:href="@{/questionnaire(lang=${#locale.language})}" th:text="#{questionnaire.title}"></a>
             <a th:href="@{/callback(lang=${#locale.language})}" th:text="#{inquiry.title}"></a>
-            <th:block th:replace="~{layout :: pageLinks(${publishedPageKeys}, null)}"></th:block>
+            <th:block th:replace="~{layout :: pageLinks(${footerPageKeys}, null)}"></th:block>
             <a th:replace="~{layout :: staffAccess(null)}"></a>
         </nav>
         <div>
@@ -75,8 +76,7 @@
 <a class="site-staff-link" th:aria-current="${path == staffPath ? 'page' : (path != null and #strings.startsWith(path, staffPath + '/') ? 'location' : null)}"
    th:fragment="staffAccess(path)"
    th:href="@{${staffPath}(lang=${#locale.language})}"
-   th:title="${staffLabel}"
-   th:with="staffPath=${staffAccountName != null ? '/staff' : '/staff/login'},
+   th:title="${staffLabel}" th:with="staffPath=${staffAccountName != null ? '/staff' : '/staff/login'},
             staffLabel=${staffAccountName != null} ? #{staff.title} : #{pages.nav.staffLogin}">
     <svg aria-hidden="true" fill="none" focusable="false" height="20" stroke="currentColor" stroke-linecap="round"
          stroke-width="1.75" viewBox="0 0 24 24" width="20">

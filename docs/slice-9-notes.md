@@ -5,10 +5,11 @@
 - Seed two fixed page keys, `about` and `contacts`, in a new Flyway migration. Seed only
   the page identities. Editors supply the copy and the agency's actual contact details.
 - Keep at most one translation per page and language (HY, EN, RU). Publish each independently.
-  Follow [Slice 7](slice-7-notes.md#publishing) for incomplete drafts and siblings, and
-  [Slice 8](slice-8-notes.md#publishing) for blank text, escaping, and plain-text paragraphs.
+  Allow incomplete drafts and sibling translations. Required published text must contain a
+  non-whitespace character. Store page copy as plain text. Normalize line endings, split blocks
+  at blank lines, escape each paragraph, and preserve line breaks inside it.
 - About requires a localized title and two localized text blocks. One describes who curates
-  the tours. The other describes how the agency selects and adapts them. Apply the Slice 8
+  the tours. The other describes how the agency selects and adapts them. Apply the plain-text
   paragraph rule to both blocks.
 - Contacts requires a localized title and intro to publish. Localized address and hours are
   optional. Email, phone, Telegram, and WhatsApp are shared across languages. Publication
