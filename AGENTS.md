@@ -69,3 +69,17 @@ On Windows, replace `bash ./gradlew` with `gradlew.bat`.
 - Do not add dependencies (jOOQ, Querydsl) without approval.
 - Repositories contain data access only. Business rules (transitions,
   retry schedule, role checks) stay in services.
+
+## IDE tools (IntelliJ MCP)
+
+The IntelliJ MCP server is connected. Prefer it over shell commands when the IDE can do the job:
+
+- **Finding code:** use Search / Code Insight for symbols, usages, and type hierarchy instead of grep.
+- **Renames and moves:** use Refactoring tools, not manual edits or sed, so references update correctly.
+- **After editing:** run Code Analysis on changed files and fix errors and warnings before finishing.
+- **Build and test:** use Run Configurations to run existing configs (e.g. "<your test config>") instead of invoking
+  gradle/maven directly.
+- **Debugging:** use the Debugger tools when a failure isn't explained by logs or stack traces.
+- **Formatting:** use the Formatting tool rather than hand-formatting.
+- **Git:** use Version Control / Change List for status and diffs. Do not commit or push unless asked.
+- **Shell:** use the terminal only for things the IDE tools don't cover.

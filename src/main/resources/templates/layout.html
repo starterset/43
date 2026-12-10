@@ -93,11 +93,24 @@
         <img th:replace="~{layout :: languageFlag(${#locale.language})}">
     </summary>
     <nav class="site-language-options" id="language-switch" th:aria-label="#{language.label}">
-        <a th:aria-current="${#locale.language == tag ? 'true' : null}"
-           th:each="tag : ${publishedLanguageTags ?: {'hy', 'en', 'ru'}}" th:href="@{${path}(lang=${tag})}"
-           th:hreflang="${tag}" th:lang="${tag}" th:title="#{${'language.' + tag}}">
-            <img th:replace="~{layout :: languageFlag(${tag})}">
-        </a>
+        <th:block th:each="tag : ${publishedLanguageTags ?: {'hy', 'en', 'ru'}}">
+            <button class="grid min-h-11 min-w-11 place-items-center" formnovalidate
+                    name="switchLanguage"
+                    th:aria-current="${#locale.language == tag ? 'true' : null}"
+                    th:attr="form=${languagePostForm}"
+                    th:formaction="@{${languagePostPath ?: path}(lang=${tag})}"
+                    th:if="${languagePostForm != null}"
+                    th:lang="${tag}" th:title="#{${'language.' + tag}}"
+                    th:value="${tag}" type="submit">
+                <img th:replace="~{layout :: languageFlag(${tag})}">
+            </button>
+            <a th:aria-current="${#locale.language == tag ? 'true' : null}"
+               th:href="@{${path}(lang=${tag})}"
+               th:hreflang="${tag}" th:lang="${tag}" th:title="#{${'language.' + tag}}"
+               th:unless="${languagePostForm != null}">
+                <img th:replace="~{layout :: languageFlag(${tag})}">
+            </a>
+        </th:block>
     </nav>
 </details>
 <img class="site-flag" height="18" th:alt="#{${'language.' + tag}}" th:fragment="languageFlag(tag)"

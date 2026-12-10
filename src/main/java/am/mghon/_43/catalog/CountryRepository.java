@@ -42,4 +42,29 @@ public interface CountryRepository extends JpaRepository<Country, Long> {
             """)
     List<RegionRepository.Tile> findPublishedTiles(@Param("regionId") long regionId,
                                                    @Param("language") TourLanguage language, @Param("status") TranslationStatus status);
+
+    @Query("""
+            select r.id as regionId, r.names as regionNames, c.id as countryId, c.names as countryNames
+            from Country c join c.region r
+            order by r.displayOrder, r.id, c.displayOrder, c.id
+            """)
+    List<DestinationOptionRow> allDestinations();
+
+    @Query("""
+            select r.id as regionId, r.names as regionNames, c.id as countryId, c.names as countryNames
+            from Country c join c.region r join c.templates t
+            where t.id = :templateId
+            order by r.displayOrder, r.id, c.displayOrder, c.id
+            """)
+    List<DestinationOptionRow> assignedDestinations(@Param("templateId") long templateId);
+
+    interface DestinationOptionRow {
+        long getRegionId();
+
+        DestinationNames getRegionNames();
+
+        long getCountryId();
+
+        DestinationNames getCountryNames();
+    }
 }

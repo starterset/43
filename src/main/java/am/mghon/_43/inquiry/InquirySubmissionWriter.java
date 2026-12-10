@@ -43,14 +43,15 @@ class InquirySubmissionWriter {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.REPEATABLE_READ)
     InquiryService.Confirmation create(SubmissionKeys.Key key, InquiryForm form, InquirySnapshot snapshot,
-                                       String name, String contact, String challenge, Locale locale,
-                                       Supplier<HttpSession> session) {
+                                       String name, ContactMethod method, String contact, String challenge,
+                                       Locale locale, Supplier<HttpSession> session) {
         // Claim the signed UUID before reading the catalog or consuming a single-use challenge.
         var inquiry = inquiries.saveAndFlush(new Inquiry(key.submissionUuid(), name));
         UUID completionId = null;
         if (key.assisted()) {
             var currentSession = session.get();
             var context = assisted.context(currentSession, key, form.tourTemplateId());
+            snapshot = applyResolvedDestination(snapshot, form.destination(), key.templateId(), locale);
             snapshot = assisted.prepare(currentSession, context, key, form, snapshot);
             completionId = context.result().completionId();
         } else if (!form.selectedOptionKeys().isEmpty()) {
@@ -58,22 +59,38 @@ class InquirySubmissionWriter {
         } else if (form.serviceId() != null) {
             var service = showcase.detail(form.serviceId(), locale)
                     .orElseThrow(() -> new InquiryService.Rejected("inquiry.error.service"));
+            snapshot = applyResolvedDestination(snapshot, form.destination(), null, locale);
             snapshot = snapshot.withService(new InquirySnapshot.ServiceSelection(
                     service.id(), service.language(), service.title()));
         } else if (form.tourTemplateId() != null) {
             long templateId = form.tourTemplateId();
             var tour = catalog.publishedTour(templateId, locale)
                     .orElseThrow(() -> new InquiryService.Rejected("inquiry.error.tour"));
+            snapshot = applyResolvedDestination(snapshot, form.destination(), templateId, locale);
             var estimate = form.startDate() != null ? pricing.resolveForDate(templateId, form.startDate())
                     : pricing.resolveForMonth(templateId, form.preferredMonth());
             snapshot = snapshot.withTour(tour, estimate);
+        } else {
+            snapshot = applyResolvedDestination(snapshot, form.destination(), null, locale);
         }
         if (!turnstile.verify(challenge)) {
             throw new InquiryService.Rejected("inquiry.error.turnstile");
         }
         var recordedAt = clock.instant();
-        inquiry.completeSubmission(form.contactMethod(), contact, recordedAt, key.noticeVersion(), snapshot, completionId, json);
+        inquiry.completeSubmission(method, contact, recordedAt, key.noticeVersion(), snapshot, completionId, json);
         notifications.save(new LeadNotification(inquiry.id(), recordedAt));
         return new InquiryService.Confirmation(inquiry.id(), key.submissionUuid());
+    }
+
+    private InquirySnapshot applyResolvedDestination(InquirySnapshot snapshot, String rawDestination,
+                                                     Long tourTemplateId, Locale locale) {
+        return switch (catalog.resolveDestination(rawDestination, tourTemplateId, locale)) {
+            case CatalogService.DestinationResolution.Resolved resolved ->
+                    snapshot.withDestination(resolved.label(), resolved.key());
+            case CatalogService.DestinationResolution.Invalid ignored ->
+                    throw new InquiryService.Rejected("inquiry.destination.invalid");
+            case CatalogService.DestinationResolution.Unavailable ignored ->
+                    throw new InquiryService.Rejected("inquiry.destination.unavailable");
+        };
     }
 }

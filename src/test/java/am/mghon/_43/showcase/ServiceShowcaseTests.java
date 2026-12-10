@@ -211,7 +211,7 @@ class ServiceShowcaseTests {
         var page = mvc.perform(get(URI.create(callbackLink.group(1).replace("&amp;", "&"))))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Помощь с визой")))
-                .andExpect(content().string(containsString("/callback?serviceId=" + id + "&amp;lang=en")))
+                .andExpect(content().string(containsString("formaction=\"/callback?lang=en\"")))
                 .andExpect(content().string(containsString("name=\"serviceId\" value=\"" + id + "\"")))
                 .andExpect(content().string(containsString("name=\"lang\" value=\"ru\"")))
                 .andReturn().getResponse().getContentAsString();
@@ -219,12 +219,15 @@ class ServiceShowcaseTests {
                 .matcher(page);
         assertThat(switcher.find()).isTrue();
         String languageLinks = switcher.group(1);
-        assertThat(Pattern.compile("<a(?=[^>]*aria-current=\"true\")(?=[^>]*hreflang=\"ru\")"
-                        + "(?=[^>]*href=\"/callback\\?serviceId=" + id + "&amp;lang=ru\")[^>]*>")
+        assertThat(Pattern.compile("<button(?=[^>]*aria-current=\"true\")(?=[^>]*lang=\"ru\")"
+                        + "(?=[^>]*form=\"inquiry-form\")"
+                        + "(?=[^>]*formaction=\"/callback\\?lang=ru\")"
+                        + "(?=[^>]*name=\"switchLanguage\")(?=[^>]*value=\"ru\")[^>]*>")
                 .matcher(languageLinks).find()).isTrue();
         assertThat(Pattern.compile("aria-current=\"").matcher(languageLinks).results().count()).isOne();
         for (String language : List.of("hy", "en")) {
-            assertThat(languageLinks).contains("href=\"/callback?serviceId=" + id + "&amp;lang=" + language + "\"");
+            assertThat(languageLinks).contains("formaction=\"/callback?lang=" + language + "\"");
+            assertThat(languageLinks).contains("value=\"" + language + "\"");
         }
 
         var key = Pattern.compile("name=\"submissionKey\" value=\"([^\"]+)\"").matcher(page);

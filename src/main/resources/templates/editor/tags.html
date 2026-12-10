@@ -3,12 +3,25 @@
 <section class="space-y-4" hx-boost="true">
     <a class="button-primary" th:href="@{/staff/editor/tags/new}" th:text="#{editor.tag.new}"></a>
     <p th:if="${#lists.isEmpty(tags)}" th:text="#{editor.tags.empty}"></p>
-    <ul class="space-y-4">
+    <ul class="space-y-4" th:unless="${#lists.isEmpty(tags)}">
         <li class="editor-row" th:each="tag : ${tags}">
-            <a class="underline" th:href="@{/staff/editor/tags/{id}(id=${tag.id})}"
-               th:text="${tag.label(language)}"></a>
-            <span th:text="${tag.code}"></span>
-            <span th:text="#{${'editor.category.' + tag.category}}"></span>
+            <dl class="grid gap-2 sm:grid-cols-3">
+                <div>
+                    <dt class="font-semibold" th:text="#{editor.tag.name}"></dt>
+                    <dd>
+                        <a class="underline" th:href="@{/staff/editor/tags/{id}(id=${tag.id})}"
+                           th:text="${tag.label(language)}"></a>
+                    </dd>
+                </div>
+                <div>
+                    <dt class="font-semibold" th:text="#{editor.tag.type}"></dt>
+                    <dd th:text="#{${'editor.category.' + tag.category}}"></dd>
+                </div>
+                <div>
+                    <dt class="font-semibold" th:text="#{editor.field.code}"></dt>
+                    <dd th:text="${tag.code}"></dd>
+                </div>
+            </dl>
         </li>
     </ul>
 </section>

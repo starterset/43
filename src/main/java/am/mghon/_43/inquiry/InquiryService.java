@@ -60,8 +60,11 @@ class InquiryService {
             throw new Rejected("inquiry.error.serviceSelection");
         }
         InquirySnapshot snapshot = InquirySnapshot.from(form, partySize);
-        ContactMethod method = form.contactMethod();
-        String contact = method.normalize(form.selectedContact());
+        ContactMethod method = form.resolveContactMethod(original.isPresent());
+        if (method == null) {
+            throw new Rejected("inquiry.error.telegramSubtype");
+        }
+        String contact = method.normalize(form.selectedContact(method));
         if (contact == null) {
             throw new Rejected("inquiry.error.contact");
         }
@@ -71,7 +74,7 @@ class InquiryService {
             committed = original.get();
         } else {
             try {
-                return writer.create(key, form, snapshot, name, contact, challenge, locale, session);
+                return writer.create(key, form, snapshot, name, method, contact, challenge, locale, session);
             } catch (DataIntegrityViolationException failure) {
                 // A competing insert can win after our lookup. The writer has rolled back,
                 // so this lookup can see the winner. Propagate unrelated persistence failures.
@@ -83,7 +86,7 @@ class InquiryService {
                 || !stored.contactValue().equals(contact) || stored.noticeVersion() != key.noticeVersion()
                 || !Objects.equals(stored.tourTemplateId(), form.tourTemplateId())
                 || !Objects.equals(stored.serviceId(), form.serviceId())
-                || !stored.snapshot().submittedFields().equals(snapshot)
+                || !stored.snapshot().matchesSubmittedFields(stored.schemaVersion(), snapshot)
                 || !stored.snapshot().selectedOptionKeys().equals(form.selectedOptionKeys())) {
             throw new Rejected("inquiry.error.conflict");
         }

@@ -3,15 +3,25 @@ package am.mghon._43.inquiry;
 import jakarta.mail.internet.AddressException;
 import jakarta.mail.internet.InternetAddress;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
 enum ContactMethod {
-    EMAIL, TELEGRAM, WHATSAPP, PHONE;
+    EMAIL, TELEGRAM, TELEGRAM_PHONE, WHATSAPP, PHONE;
 
+    private static final List<ContactMethod> FORM_OPTIONS = List.of(EMAIL, TELEGRAM, WHATSAPP, PHONE);
     private static final Pattern TELEGRAM_USERNAME = Pattern.compile("@?[a-zA-Z0-9_]{5,32}");
     private static final Pattern INTERNATIONAL_NUMBER = Pattern.compile("\\+[1-9][0-9]{1,14}");
     private static final Pattern PHONE_SEPARATORS = Pattern.compile("[ ()-]");
+
+    static List<ContactMethod> formOptions() {
+        return FORM_OPTIONS;
+    }
+
+    boolean isFormOption() {
+        return this != TELEGRAM_PHONE;
+    }
 
     private static String singleEmail(String value) {
         if (value.length() > 254 || value.codePoints().anyMatch(Character::isISOControl)) {
@@ -39,8 +49,8 @@ enum ContactMethod {
             case EMAIL -> singleEmail(value);
             case TELEGRAM -> TELEGRAM_USERNAME.matcher(value).matches()
                     ? value.replaceFirst("^@", "").toLowerCase(Locale.ROOT) : null;
-            case WHATSAPP, PHONE -> {
-                String number = PHONE_SEPARATORS.matcher(input).replaceAll("");
+            case TELEGRAM_PHONE, WHATSAPP, PHONE -> {
+                String number = PHONE_SEPARATORS.matcher(value).replaceAll("");
                 yield INTERNATIONAL_NUMBER.matcher(number).matches() ? number : null;
             }
         };

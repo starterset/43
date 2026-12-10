@@ -4,6 +4,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -30,6 +31,16 @@ class CatalogEditorQueries {
 
     List<Tag> tags() {
         return tags.findAll(Sort.by("category", "code"));
+    }
+
+    List<TagGroup> tagGroups() {
+        var byCategory = tags().stream()
+                .filter(tag -> tag.category() != TagCategory.PACE)
+                .collect(Collectors.groupingBy(Tag::category));
+        return Arrays.stream(TagCategory.values())
+                .filter(category -> category != TagCategory.PACE && byCategory.containsKey(category))
+                .map(category -> new TagGroup(category, List.copyOf(byCategory.get(category))))
+                .toList();
     }
 
     Tag tag(long id) {
@@ -68,6 +79,9 @@ class CatalogEditorQueries {
         if (!templates.existsById(templateId)) {
             throw new CatalogEditException(NOT_FOUND);
         }
+    }
+
+    public record TagGroup(TagCategory category, List<Tag> tags) {
     }
 
     public record TemplateRow(long id, String title) {

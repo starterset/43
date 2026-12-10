@@ -56,6 +56,8 @@ class CatalogEditorTests {
     @Autowired
     SeasonalRateRepository rates;
     @Autowired
+    CatalogEditorQueries queries;
+    @Autowired
     CatalogService catalog;
 
     @DynamicPropertySource
@@ -206,7 +208,17 @@ class CatalogEditorTests {
     void shouldPreserveTagKeyAndCategoryAndRejectBlankLabelsOrAnAssignedPace() {
         String code = UUID.randomUUID().toString();
         long tagId = tagEditor.createTag(code, TagCategory.REGION, LABELS);
+        long interestId = createTag(TagCategory.INTEREST);
+        long budgetId = createTag(TagCategory.BUDGET_BAND);
+        long templateId = editor.createTemplate(DETAILS, Set.of(tagId, interestId, budgetId));
+
         assertEditError(DUPLICATE_TAG_CODE, () -> tagEditor.createTag(code, TagCategory.INTEREST, LABELS), "code");
+        assertEditError(INVALID_VALUE, () -> tagEditor.createTag("pace-custom", TagCategory.PACE, LABELS), "category");
+        assertEditError(INVALID_VALUE, () -> tagEditor.createTag("missing-category", null, LABELS), "category");
+        assertEditError(INVALID_VALUE,
+                () -> tagEditor.createTag("missing-labels", TagCategory.INTEREST, new TagLabels("Հայ", " ", null)),
+                "en", "ru");
+
         var revised = new TagLabels("Տավուշ", "Tavush", "Тавуш");
         tagEditor.updateTag(tagId, LABELS, revised);
         assertEditError(STALE_EDIT, () -> tagEditor.updateTag(tagId, LABELS, LABELS));
@@ -214,15 +226,32 @@ class CatalogEditorTests {
                 () -> tagEditor.updateTag(tagId, revised, new TagLabels(null, "\t", "")), "hy", "en", "ru");
 
         Tag tag = tags.findById(tagId).orElseThrow();
+        assertThat(tag.id()).isEqualTo(tagId);
         assertThat(tag.code()).isEqualTo(code);
         assertThat(tag.category()).isEqualTo(TagCategory.REGION);
         assertThat(TagLabels.from(tag)).isEqualTo(revised);
+        assertThat(tag.label(HY)).isEqualTo("Տավուշ");
+        assertThat(tag.label(EN)).isEqualTo("Tavush");
+        assertThat(tag.label(RU)).isEqualTo("Тавуш");
 
-        long templateId = editor.createTemplate(DETAILS);
+        var savedTemplate = queries.template(templateId);
+        assertThat(savedTemplate.details().pace()).isEqualTo(TourPace.MODERATE);
+        assertThat(savedTemplate.tagIds()).containsExactlyInAnyOrder(tagId, interestId, budgetId);
+
+        assertThat(queries.tagGroups())
+                .allSatisfy(group -> {
+                    assertThat(group.category()).isNotEqualTo(TagCategory.PACE);
+                    assertThat(group.tags()).allSatisfy(groupedTag ->
+                            assertThat(groupedTag.category()).isEqualTo(group.category()));
+                })
+                .extracting(CatalogEditorQueries.TagGroup::category)
+                .contains(TagCategory.INTEREST, TagCategory.BUDGET_BAND, TagCategory.REGION)
+                .doesNotContain(TagCategory.PACE);
+
         long paceId = tags.findAll().stream().filter(candidate -> candidate.category() == TagCategory.PACE)
                 .findFirst().orElseThrow().id();
         assertEditError(INVALID_VALUE,
-                () -> editor.assignTags(templateId, new TemplateValues(DETAILS, Set.of()), Set.of(paceId)), "tagIds");
+                () -> editor.assignTags(templateId, savedTemplate, Set.of(paceId)), "tagIds");
     }
 
     @Test

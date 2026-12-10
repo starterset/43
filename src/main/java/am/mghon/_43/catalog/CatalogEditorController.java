@@ -119,13 +119,13 @@ class CatalogEditorController {
     }
 
     @GetMapping("/tags/new")
-    String newTag(Model model) {
+    String newTag(Locale locale, Model model) {
         model.addAttribute("form", new TagForm(null, null, null, null, null, null));
-        return tagPage(null, model);
+        return tagPage(null, locale, model);
     }
 
     @PostMapping("/tags/new")
-    String createTag(@Valid @ModelAttribute("form") TagForm form, BindingResult binding, Model model) {
+    String createTag(@Valid @ModelAttribute("form") TagForm form, BindingResult binding, Locale locale, Model model) {
         if (!binding.hasErrors()) {
             try {
                 long id = tags.createTag(form.code(), form.category(), form.labels());
@@ -134,25 +134,31 @@ class CatalogEditorController {
                 showError(error, model);
             }
         }
-        return tagPage(null, model);
+        return tagPage(null, locale, model);
     }
 
     @GetMapping("/tags/{id}")
-    String editTag(@PathVariable long id, Model model) {
+    String editTag(@PathVariable long id, Locale locale, Model model) {
         Tag tag = queries.tag(id);
         TagLabels labels = TagLabels.from(tag);
         model.addAttribute("form", new TagForm(tag.code(), tag.category(), labels.hy(), labels.en(), labels.ru(),
                 revision(labels.hy(), labels.en(), labels.ru())));
-        return tagPage(tag, model);
+        return tagPage(tag, locale, model);
     }
 
     @PostMapping("/tags/{id}")
     String updateTag(@PathVariable long id,
                      @Validated({Default.class, Edit.class}) @ModelAttribute("form") TagForm form,
-                     BindingResult binding, Model model) {
+                     BindingResult binding, Locale locale, Model model) {
         Tag tag = queries.tag(id);
         if (!binding.hasErrors()) {
             try {
+                if (!tag.code().equals(form.code())) {
+                    throw new CatalogEditException(INVALID_VALUE, "code");
+                }
+                if (tag.category() != form.category()) {
+                    throw new CatalogEditException(INVALID_VALUE, "category");
+                }
                 TagLabels original = TagLabels.from(tag);
                 requireRevision(form.revision(), revision(original.hy(), original.en(), original.ru()));
                 tags.updateTag(id, original, form.labels());
@@ -161,11 +167,12 @@ class CatalogEditorController {
                 showError(error, model);
             }
         }
-        return tagPage(tag, model);
+        return tagPage(tag, locale, model);
     }
 
-    private String tagPage(Tag tag, Model model) {
+    private String tagPage(Tag tag, Locale locale, Model model) {
         model.addAttribute("tag", tag);
+        model.addAttribute("language", editorLanguage(locale));
         model.addAttribute("categories", Arrays.stream(TagCategory.values())
                 .filter(category -> category != TagCategory.PACE).toList());
         model.addAttribute("path", TAG_URL + "/" + (tag == null ? "new" : tag.id()));
@@ -231,7 +238,7 @@ class CatalogEditorController {
         model.addAttribute("months", Month.values());
         model.addAttribute("languages", TourLanguage.values());
         model.addAttribute("language", editorLanguage(locale));
-        model.addAttribute("tags", queries.tags().stream().filter(tag -> tag.category() != TagCategory.PACE).toList());
+        model.addAttribute("tagGroups", queries.tagGroups());
         return "editor/tour";
     }
 

@@ -11,7 +11,7 @@ import java.util.Set;
 
 record InquiryForm(
         @NotBlank(message = "{inquiry.error.refresh}") String submissionKey,
-        @NotBlank(message = "{inquiry.error.destination}") @Size(max = 200, message = "{inquiry.error.destination}")
+        @NotBlank(message = "{inquiry.error.destination}") @Size(max = 200, message = "{inquiry.destination.invalid}")
         String destination,
         @NotBlank(message = "{inquiry.error.name}") @Size(max = 200, message = "{inquiry.error.name}")
         String travelerName,
@@ -20,8 +20,10 @@ record InquiryForm(
         @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
         @DateTimeFormat(pattern = "uuuu-MM") YearMonth preferredMonth,
         @NotNull(message = "{inquiry.error.method}") ContactMethod contactMethod,
+        String telegramSubtype,
         String email,
         String telegram,
+        String telegramPhone,
         String whatsapp,
         String phone,
         @NotNull(message = "{inquiry.error.consent}") @AssertTrue(message = "{inquiry.error.consent}") Boolean consent,
@@ -30,7 +32,11 @@ record InquiryForm(
         List<String> optionKeys,
         String itineraryReview
 ) {
+    static final String TELEGRAM_USERNAME = "USERNAME";
+    static final String TELEGRAM_PHONE = "PHONE";
+
     InquiryForm {
+        telegramSubtype = telegramSubtype == null || telegramSubtype.isBlank() ? null : telegramSubtype.strip();
         optionKeys = optionKeys == null ? List.of()
                 : optionKeys.stream().filter(key -> key != null && !key.isEmpty()).toList();
     }
@@ -38,8 +44,17 @@ record InquiryForm(
     InquiryForm(String submissionKey, String destination, String travelerName, Integer partySize,
                 LocalDate startDate, LocalDate endDate, YearMonth preferredMonth, ContactMethod contactMethod,
                 String email, String telegram, String whatsapp, String phone, Boolean consent, Long tourTemplateId) {
-        this(submissionKey, destination, travelerName, Integer.toString(partySize), startDate, endDate, preferredMonth, contactMethod,
-                email, telegram, whatsapp, phone, consent, tourTemplateId, null, List.of(), null);
+        this(submissionKey, destination, travelerName, Integer.toString(partySize), startDate, endDate, preferredMonth,
+                contactMethod, null, email, telegram, null, whatsapp, phone, consent, tourTemplateId, null, List.of(), null);
+    }
+
+    InquiryForm(String submissionKey, String destination, String travelerName, Integer partySize,
+                LocalDate startDate, LocalDate endDate, YearMonth preferredMonth, ContactMethod contactMethod,
+                String telegramSubtype, String email, String telegram, String telegramPhone,
+                String whatsapp, String phone, Boolean consent, Long tourTemplateId) {
+        this(submissionKey, destination, travelerName, Integer.toString(partySize), startDate, endDate, preferredMonth,
+                contactMethod, telegramSubtype, email, telegram, telegramPhone, whatsapp, phone, consent,
+                tourTemplateId, null, List.of(), null);
     }
 
     static InquiryForm empty(String submissionKey, Long tourTemplateId, LocalDate startDate, LocalDate endDate,
@@ -47,17 +62,25 @@ record InquiryForm(
         if (selection == null) {
             return empty(submissionKey, tourTemplateId, startDate, endDate, preferredMonth);
         }
-        return new InquiryForm(submissionKey, null, null, Integer.toString(selection.partySize()), startDate, endDate, preferredMonth,
-                null, null, null, null, null, false, tourTemplateId, null, selection.optionKeys(), null);
-    }
-    static InquiryForm empty(String submissionKey, Long tourTemplateId, LocalDate startDate, LocalDate endDate, YearMonth preferredMonth) {
-        return emptyDirect(submissionKey, tourTemplateId, null, startDate, endDate, preferredMonth);
+        return new InquiryForm(submissionKey, null, null, Integer.toString(selection.partySize()), startDate, endDate,
+                preferredMonth, null, null, null, null, null, null, null, false, tourTemplateId, null,
+                selection.optionKeys(), null);
     }
 
     static InquiryForm emptyDirect(String submissionKey, Long tourTemplateId, Long serviceId, LocalDate startDate,
                                    LocalDate endDate, YearMonth preferredMonth) {
         return new InquiryForm(submissionKey, null, null, null, startDate, endDate, preferredMonth,
-                null, null, null, null, null, false, tourTemplateId, serviceId, List.of(), null);
+                null, null, null, null, null, null, null, false, tourTemplateId, serviceId, List.of(), null);
+    }
+
+    static InquiryForm empty(String submissionKey, Long tourTemplateId, LocalDate startDate, LocalDate endDate, YearMonth preferredMonth) {
+        return emptyDirect(submissionKey, tourTemplateId, null, startDate, endDate, preferredMonth);
+    }
+
+    InquiryForm withDestination(String prefilledDestination) {
+        return new InquiryForm(submissionKey, prefilledDestination, travelerName, partySize, startDate, endDate,
+                preferredMonth, contactMethod, telegramSubtype, email, telegram, telegramPhone, whatsapp, phone,
+                consent, tourTemplateId, serviceId, optionKeys, itineraryReview);
     }
 
     @AssertTrue(message = "{inquiry.error.serviceSelection}")
@@ -65,14 +88,37 @@ record InquiryForm(
         return serviceId == null || tourTemplateId == null;
     }
 
+    @AssertTrue(message = "{inquiry.error.method}")
+    public boolean isContactMethodSelectable() {
+        return contactMethod == null || contactMethod.isFormOption();
+    }
+
     Set<String> selectedOptionKeys() {
         return Set.copyOf(optionKeys);
     }
 
-    String selectedContact() {
-        return switch (contactMethod) {
+    ContactMethod resolveContactMethod(boolean allowLegacyTelegram) {
+        if (contactMethod == null || !contactMethod.isFormOption()) {
+            return null;
+        }
+        if (contactMethod != ContactMethod.TELEGRAM) {
+            return contactMethod;
+        }
+        if (telegramSubtype == null) {
+            return allowLegacyTelegram ? ContactMethod.TELEGRAM : null;
+        }
+        return switch (telegramSubtype) {
+            case TELEGRAM_USERNAME -> ContactMethod.TELEGRAM;
+            case TELEGRAM_PHONE -> ContactMethod.TELEGRAM_PHONE;
+            default -> null;
+        };
+    }
+
+    String selectedContact(ContactMethod resolved) {
+        return switch (resolved) {
             case EMAIL -> email;
             case TELEGRAM -> telegram;
+            case TELEGRAM_PHONE -> telegramPhone;
             case WHATSAPP -> whatsapp;
             case PHONE -> phone;
         };

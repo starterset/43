@@ -6,7 +6,8 @@
 <th:block th:replace="~{layout :: header(${languagePath}, 'main-content')}"></th:block>
 <main class="shell-main space-y-8" id="main-content" tabindex="-1">
     <h1 class="text-title font-semibold" th:text="#{inquiry.title}"></h1>
-    <form class="max-w-reading space-y-8" method="post" th:action="@{/callback}" th:object="${inquiryForm}"
+    <form class="max-w-reading space-y-8" id="inquiry-form" method="post" th:action="@{/callback}"
+          th:object="${inquiryForm}"
           th:with="dateError=${inquiryError == 'inquiry.error.dates' or inquiryError == 'inquiry.error.profileDates'},
                    invalidDates=${dateError or #fields.hasErrors('startDate') or #fields.hasErrors('endDate')
                                   or #fields.hasErrors('preferredMonth')}">
@@ -42,10 +43,20 @@
             <div>
                 <p class="font-semibold" th:if="${selectedService}" th:text="${selectedService.title}"></p>
                 <label for="destination" th:text="#{inquiry.destination}"></label>
-                <input class="field" maxlength="200" required
-                       th:aria-describedby="${#fields.hasErrors('destination') ? 'destination-error' : null}"
-                       th:aria-invalid="${#fields.hasErrors('destination') ? 'true' : null}"
-                       th:field="*{destination}">
+                <select class="field" required
+                        th:aria-describedby="${#fields.hasErrors('destination') ? 'destination-error' : null}"
+                        th:aria-invalid="${#fields.hasErrors('destination') ? 'true' : null}"
+                        th:field="*{destination}">
+                    <option th:if="${!destinationOptions.singleCountryOnly() or #fields.hasErrors('destination')}"
+                            th:text="#{inquiry.destination.choose}" value=""></option>
+                    <option th:if="${destinationOptions.allowDiscuss}"
+                            th:text="#{inquiry.destination.discuss}" value="discuss"></option>
+                    <optgroup th:each="region : ${destinationOptions.regions}" th:label="${region.label}">
+                        <option th:each="country : ${region.countries}"
+                                th:text="${country.label}"
+                                th:value="${country.key}"></option>
+                    </optgroup>
+                </select>
                 <p th:replace="~{:: fieldError('destination')}"></p>
             </div>
             <div>
@@ -161,9 +172,10 @@
                 </label>
             </fieldset>
         </th:block>
-        <fieldset class="min-w-0 space-y-4" id="contactMethod" tabindex="-1"
-                  th:aria-describedby="${#fields.hasErrors('contactMethod') ? 'contact-help contactMethod-error' : 'contact-help'}">
-            <legend class="text-subheading font-semibold" th:text="#{inquiry.contact}"></legend>
+        <div class="min-w-0 space-y-4" data-contact-selector
+             th:with="selectedMethod=${selectedContactMethod != null ? selectedContactMethod.name() : null},
+                      selectedSubtype=${selectedTelegramSubtype},
+                      invalidContact=${inquiryError == 'inquiry.error.contact'}">
             <div>
                 <label for="travelerName" th:text="#{inquiry.name}"></label>
                 <input autocomplete="name" class="field" maxlength="200" required
@@ -172,23 +184,137 @@
                        th:field="*{travelerName}">
                 <p th:replace="~{:: fieldError('travelerName')}"></p>
             </div>
-            <p th:replace="~{:: fieldError('contactMethod')}"></p>
-            <p id="contact-help" th:text="#{inquiry.contact.help}"></p>
-            <div th:each="method : ${contactMethods}"
-                 th:with="field=${method.name().toLowerCase()}, label=${'inquiry.contact.' + method.name()},
-                          invalidContact=${inquiryError == 'inquiry.error.contact' and inquiryForm != null and inquiryForm.contactMethod == method}">
-                <input required th:aria-invalid="${#fields.hasErrors('contactMethod') ? 'true' : null}"
-                       th:field="*{contactMethod}" th:value="${method}" type="radio">
-                <label th:for="${#ids.prev('contactMethod')}" th:text="#{${label}}"></label>
-                <input class="field" th:aria-describedby="${invalidContact ? 'contact-error' : null}"
-                       th:aria-invalid="${invalidContact ? 'true' : null}" th:aria-label="#{${label}}"
-                       th:attr="inputmode=${field == 'email' ? 'email' : (field == 'telegram' ? 'text' : 'tel')}"
-                       th:field="*{__${field}__}">
-                <p class="field-error" id="contact-error" role="alert" th:if="${invalidContact}">
-                    <a class="underline" th:href="|#${field}|" th:text="#{${inquiryError}}"></a>
+            <fieldset class="min-w-0 space-y-4" id="contactMethod" tabindex="-1"
+                      th:aria-describedby="${#fields.hasErrors('contactMethod') ? 'contact-help contactMethod-error' : 'contact-help'}">
+                <legend class="text-subheading font-semibold" th:text="#{inquiry.contact}"></legend>
+                <p th:replace="~{:: fieldError('contactMethod')}"></p>
+                <p id="contact-help" th:text="#{inquiry.contact.help}"></p>
+                <div class="grid gap-2 sm:grid-cols-2">
+                    <label class="flex min-h-11 items-center gap-3 rounded-control border border-basalt bg-white px-3 py-2"
+                           th:each="method : ${contactMethods}"
+                           th:for="|contactMethod-${method.name()}|"
+                           th:with="methodLabel=${method.name() == 'TELEGRAM' ? 'inquiry.contact.telegram' : 'inquiry.contact.' + method.name()}">
+                        <input name="contactMethod" required
+                               th:aria-invalid="${#fields.hasErrors('contactMethod') ? 'true' : null}"
+                               th:checked="${selectedMethod == method.name()}"
+                               th:id="|contactMethod-${method.name()}|"
+                               th:value="${method.name()}" type="radio">
+                        <span th:text="#{${methodLabel}}"></span>
+                    </label>
+                </div>
+            </fieldset>
+            <fieldset class="min-w-0 space-y-3 rounded-control border border-basalt p-4"
+                      data-telegram-subtype id="telegramSubtype" tabindex="-1"
+                      th:aria-describedby="${#fields.hasErrors('telegramSubtype') ? 'telegramSubtype-error' : null}"
+                      th:hidden="${selectedMethod != 'TELEGRAM'}">
+                <legend class="font-semibold" th:text="#{inquiry.contact.subtype}"></legend>
+                <p th:replace="~{:: fieldError('telegramSubtype')}"></p>
+                <div class="grid gap-2 sm:grid-cols-2">
+                    <label class="flex min-h-11 items-center gap-3 rounded-control border border-basalt bg-white px-3 py-2"
+                           for="telegramSubtype-USERNAME">
+                        <input id="telegramSubtype-USERNAME" name="telegramSubtype"
+                               th:aria-invalid="${#fields.hasErrors('telegramSubtype') ? 'true' : null}"
+                               th:autofocus="${contactFocus == 'telegramSubtype-USERNAME'}"
+                               th:checked="${selectedSubtype == 'USERNAME'}"
+                               th:required="${selectedMethod == 'TELEGRAM'}"
+                               type="radio" value="USERNAME">
+                        <span th:text="#{inquiry.contact.username}"></span>
+                    </label>
+                    <label class="flex min-h-11 items-center gap-3 rounded-control border border-basalt bg-white px-3 py-2"
+                           for="telegramSubtype-PHONE">
+                        <input id="telegramSubtype-PHONE" name="telegramSubtype"
+                               th:aria-invalid="${#fields.hasErrors('telegramSubtype') ? 'true' : null}"
+                               th:checked="${selectedSubtype == 'PHONE'}"
+                               th:required="${selectedMethod == 'TELEGRAM'}"
+                               type="radio" value="PHONE">
+                        <span th:text="#{inquiry.contact.telegramPhone}"></span>
+                    </label>
+                </div>
+            </fieldset>
+            <div>
+                <button class="button-secondary" data-contact-update formnovalidate name="updateContact"
+                        th:text="#{inquiry.contact.update}" type="submit" value="true"></button>
+            </div>
+            <p aria-atomic="true" aria-live="polite" class="sr-only" data-contact-status role="status"
+               th:attr="data-changed-template=#{inquiry.contact.changed('{label}')},
+                        data-subtype-label=#{inquiry.contact.subtype}"
+               th:text="${contactAnnouncementKey != null ? #messages.msg('inquiry.contact.changed', #messages.msg(contactAnnouncementKey)) : ''}"></p>
+            <div data-contact-panel="EMAIL"
+                 th:hidden="${selectedMethod != 'EMAIL'}"
+                 th:with="active=${selectedMethod == 'EMAIL'}, hasErr=${invalidContact and active}">
+                <label for="email" th:text="#{inquiry.contact.EMAIL}"></label>
+                <input autocomplete="email" class="field" id="email" inputmode="email"
+                       name="email"
+                       th:aria-describedby="${hasErr ? 'contact-error' : null}"
+                       th:aria-invalid="${hasErr ? 'true' : null}"
+                       th:autofocus="${contactFocus == 'email'}"
+                       th:required="${active}"
+                       th:value="${inquiryForm != null ? inquiryForm.email : (param.email != null ? param.email[0] : '')}">
+                <p class="field-error" id="contact-error" role="alert" th:if="${hasErr}">
+                    <a class="underline" href="#email" th:text="#{${inquiryError}}"></a>
                 </p>
             </div>
-        </fieldset>
+            <div data-contact-panel="TELEGRAM"
+                 th:hidden="${selectedMethod != 'TELEGRAM' or selectedSubtype != 'USERNAME'}"
+                 th:with="active=${selectedMethod == 'TELEGRAM' and selectedSubtype == 'USERNAME'}, hasErr=${invalidContact and active}">
+                <label for="telegram" th:text="#{inquiry.contact.username}"></label>
+                <input autocomplete="username" class="field" id="telegram" inputmode="text"
+                       name="telegram"
+                       th:aria-describedby="${hasErr ? 'contact-error' : null}"
+                       th:aria-invalid="${hasErr ? 'true' : null}"
+                       th:autofocus="${contactFocus == 'telegram'}"
+                       th:required="${active}"
+                       th:value="${inquiryForm != null ? inquiryForm.telegram : (param.telegram != null ? param.telegram[0] : '')}">
+                <p class="field-error" id="contact-error" role="alert" th:if="${hasErr}">
+                    <a class="underline" href="#telegram" th:text="#{${inquiryError}}"></a>
+                </p>
+            </div>
+            <div data-contact-panel="TELEGRAM_PHONE"
+                 th:hidden="${selectedMethod != 'TELEGRAM' or selectedSubtype != 'PHONE'}"
+                 th:with="active=${selectedMethod == 'TELEGRAM' and selectedSubtype == 'PHONE'}, hasErr=${invalidContact and active}">
+                <label for="telegramPhone" th:text="#{inquiry.contact.telegramPhone}"></label>
+                <input autocomplete="tel" class="field" id="telegramPhone" inputmode="tel"
+                       name="telegramPhone"
+                       th:aria-describedby="${hasErr ? 'contact-error' : null}"
+                       th:aria-invalid="${hasErr ? 'true' : null}"
+                       th:autofocus="${contactFocus == 'telegramPhone'}"
+                       th:required="${active}"
+                       th:value="${inquiryForm != null ? inquiryForm.telegramPhone : (param.telegramPhone != null ? param.telegramPhone[0] : '')}">
+                <p class="field-error" id="contact-error" role="alert" th:if="${hasErr}">
+                    <a class="underline" href="#telegramPhone" th:text="#{${inquiryError}}"></a>
+                </p>
+            </div>
+            <div data-contact-panel="WHATSAPP"
+                 th:hidden="${selectedMethod != 'WHATSAPP'}"
+                 th:with="active=${selectedMethod == 'WHATSAPP'}, hasErr=${invalidContact and active}">
+                <label for="whatsapp" th:text="#{inquiry.contact.WHATSAPP}"></label>
+                <input autocomplete="tel" class="field" id="whatsapp" inputmode="tel"
+                       name="whatsapp"
+                       th:aria-describedby="${hasErr ? 'contact-error' : null}"
+                       th:aria-invalid="${hasErr ? 'true' : null}"
+                       th:autofocus="${contactFocus == 'whatsapp'}"
+                       th:required="${active}"
+                       th:value="${inquiryForm != null ? inquiryForm.whatsapp : (param.whatsapp != null ? param.whatsapp[0] : '')}">
+                <p class="field-error" id="contact-error" role="alert" th:if="${hasErr}">
+                    <a class="underline" href="#whatsapp" th:text="#{${inquiryError}}"></a>
+                </p>
+            </div>
+            <div data-contact-panel="PHONE"
+                 th:hidden="${selectedMethod != 'PHONE'}"
+                 th:with="active=${selectedMethod == 'PHONE'}, hasErr=${invalidContact and active}">
+                <label for="phone" th:text="#{inquiry.contact.PHONE}"></label>
+                <input autocomplete="tel" class="field" id="phone" inputmode="tel"
+                       name="phone"
+                       th:aria-describedby="${hasErr ? 'contact-error' : null}"
+                       th:aria-invalid="${hasErr ? 'true' : null}"
+                       th:autofocus="${contactFocus == 'phone'}"
+                       th:required="${active}"
+                       th:value="${inquiryForm != null ? inquiryForm.phone : (param.phone != null ? param.phone[0] : '')}">
+                <p class="field-error" id="contact-error" role="alert" th:if="${hasErr}">
+                    <a class="underline" href="#phone" th:text="#{${inquiryError}}"></a>
+                </p>
+            </div>
+        </div>
         <label>
             <input required th:aria-describedby="${#fields.hasErrors('consent') ? 'consent-error' : null}"
                    th:aria-invalid="${#fields.hasErrors('consent') ? 'true' : null}"
@@ -214,6 +340,7 @@
                     th:text="${baseItinerary != null and itineraryReview == null} ? #{inquiry.itinerary.review} : #{inquiry.submit}"></button>
         </div>
         <script defer th:src="@{/assets/party-size.js}"></script>
+        <script defer th:src="@{/assets/inquiry-contact.js}"></script>
         <script defer th:if="${!invalidDates}" th:src="@{/assets/inquiry-dates.js}"></script>
     </form>
     <th:block th:remove="all">

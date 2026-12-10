@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.Base64;
+import java.util.Optional;
 import java.util.UUID;
 
 @Component
@@ -34,14 +35,18 @@ class SubmissionKeys {
     }
 
     String issue() {
-        return issue(null, null);
+        return issue(null, null, CURRENT_NOTICE_VERSION);
     }
 
     String issue(UUID shortlistRevision, Long tourTemplateId) {
+        return issue(shortlistRevision, tourTemplateId, CURRENT_NOTICE_VERSION);
+    }
+
+    String issue(UUID shortlistRevision, Long tourTemplateId, int noticeVersion) {
         if (secret.length < 32) {
             throw new InquiryService.Rejected("inquiry.error.unavailable");
         }
-        String payload = UUID.randomUUID() + "~" + clock.instant() + "~" + CURRENT_NOTICE_VERSION;
+        String payload = UUID.randomUUID() + "~" + clock.instant() + "~" + noticeVersion;
         if (shortlistRevision != null) {
             payload += "~" + shortlistRevision + "~" + (tourTemplateId == null ? 0 : tourTemplateId);
         }
@@ -49,34 +54,46 @@ class SubmissionKeys {
     }
 
     Key read(String token) {
+        var key = readSigned(token).orElseThrow(SubmissionKeys::refresh);
+        if (!clock.instant().isBefore(key.expiresAt())) {
+            throw refresh();
+        }
+        return key;
+    }
+
+    Optional<Key> readSigned(String token) {
         if (secret.length < 32) {
             throw new InquiryService.Rejected("inquiry.error.unavailable");
         }
         if (token == null || token.length() > 200) {
-            throw refresh();
+            return Optional.empty();
         }
         String[] parts = token.split("~", -1);
         if (parts.length != 4 && parts.length != 6) {
-            throw refresh();
+            return Optional.empty();
         }
         try {
             String payload = token.substring(0, token.lastIndexOf('~'));
             byte[] suppliedSignature = Base64.getUrlDecoder().decode(parts[parts.length - 1]);
             if (!MessageDigest.isEqual(sign(payload), suppliedSignature)) {
-                throw refresh();
+                return Optional.empty();
             }
             Instant issuedAt = Instant.parse(parts[1]);
             Instant now = clock.instant();
-            Instant expiresAt = issuedAt.plus(LIFETIME);
-            if (issuedAt.isAfter(now) || !now.isBefore(expiresAt)) {
-                throw refresh();
+            if (issuedAt.isAfter(now)) {
+                return Optional.empty();
             }
+            int noticeVersion = Integer.parseInt(parts[2]);
+            if (noticeVersion <= 0) {
+                return Optional.empty();
+            }
+            Instant expiresAt = issuedAt.plus(LIFETIME);
             UUID shortlistRevision = parts.length == 6 ? UUID.fromString(parts[3]) : null;
             long templateId = parts.length == 6 ? Long.parseLong(parts[4]) : 0;
-            return new Key(UUID.fromString(parts[0]), Integer.parseInt(parts[2]), expiresAt, shortlistRevision,
-                    templateId == 0 ? null : templateId);
+            return Optional.of(new Key(UUID.fromString(parts[0]), noticeVersion, expiresAt, shortlistRevision,
+                    templateId == 0 ? null : templateId));
         } catch (IllegalArgumentException | DateTimeParseException badToken) {
-            throw refresh();
+            return Optional.empty();
         }
     }
 

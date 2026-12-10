@@ -68,7 +68,7 @@
         </dl>
     </section>
     <section class="panel space-y-4"
-             th:if="${(inquiry.schemaVersion == 2 or inquiry.schemaVersion == 3) and snapshot.tour != null}"
+             th:if="${(inquiry.schemaVersion == 2 or inquiry.schemaVersion == 3 or inquiry.schemaVersion == 5) and snapshot.tour != null}"
              th:with="tour=${snapshot.tour}, estimate=${snapshot.estimate}">
         <h2 class="text-subheading font-semibold" th:text="#{inquiry.tour}"></h2>
         <p class="font-semibold" th:text="|${tour.title} (#${tour.templateId}, ${tour.language})|"></p>
@@ -82,11 +82,13 @@
                 th:text="#{inquiry.estimate.rate(${estimate.rateId.toString()})}"></dd>
         </dl>
     </section>
-    <section class="panel space-y-4" th:if="${inquiry.schemaVersion == 4}" th:with="service=${snapshot.service}">
+    <section class="panel space-y-4"
+             th:if="${(inquiry.schemaVersion == 4 or inquiry.schemaVersion == 5) and snapshot.service != null}"
+             th:with="service=${snapshot.service}">
         <h2 class="text-subheading font-semibold" th:text="#{inquiry.service}"></h2>
         <p class="font-semibold" th:text="|${service.title} (#${service.serviceId}, ${service.language})|"></p>
     </section>
-    <th:block th:if="${inquiry.schemaVersion == 3}"
+    <th:block th:if="${(inquiry.schemaVersion == 3 or inquiry.schemaVersion == 5) and snapshot.profile != null}"
               th:with="profile=${snapshot.profile}">
         <section class="panel space-y-4">
             <h2 class="text-subheading font-semibold" th:text="#{inquiry.detail.profile}"></h2>

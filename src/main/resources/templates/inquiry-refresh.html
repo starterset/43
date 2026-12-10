@@ -4,16 +4,54 @@
 <head th:replace="~{layout :: head(#{${title}})}"></head>
 <body hx-history="false" th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
 <th:block th:replace="~{layout :: header(${null}, 'main-content')}"></th:block>
-<main class="shell-main space-y-8" id="main-content" tabindex="-1">
+<main class="shell-main space-y-8" id="main-content" tabindex="-1"
+      th:with="assisted=${questionnaireInquiry == true or (questionnaireRefresh == true and inquiryError == 'inquiry.error.refresh')},
+               postRefresh=${inquiryError == 'inquiry.error.refresh' and refreshState != null and !(questionnaireRefresh == true and !refreshState.assisted)}">
     <h1 class="text-title font-semibold" th:text="#{${title}}"></h1>
     <p role="alert" th:text="#{${inquiryError}}"></p>
     <a class="button-primary" th:href="@{/callback(lang=${#locale.language})}"
        th:if="${inquiryError == 'inquiry.error.conflict'}" th:text="#{inquiry.conflict.restart}"></a>
+    <form method="post" th:action="@{/callback}" th:if="${postRefresh}">
+        <input name="refreshToken" type="hidden" value="true">
+        <input name="lang" th:value="${#locale.language}" type="hidden">
+        <input name="submissionKey" th:if="${refreshState.submissionKey != null}" th:value="${refreshState.submissionKey}"
+               type="hidden">
+        <input name="destination" th:if="${refreshState.destination != null}" th:value="${refreshState.destination}"
+               type="hidden">
+        <input name="travelerName" th:if="${refreshState.travelerName != null}" th:value="${refreshState.travelerName}"
+               type="hidden">
+        <input name="partySize" th:if="${refreshState.partySize != null}" th:value="${refreshState.partySize}"
+               type="hidden">
+        <input name="startDate" th:if="${refreshState.startDate != null}" th:value="${refreshState.startDate}"
+               type="hidden">
+        <input name="endDate" th:if="${refreshState.endDate != null}" th:value="${refreshState.endDate}" type="hidden">
+        <input name="preferredMonth" th:if="${refreshState.preferredMonth != null}" th:value="${refreshState.preferredMonth}"
+               type="hidden">
+        <input name="contactMethod" th:if="${refreshState.contactMethod != null}" th:value="${refreshState.contactMethod}"
+               type="hidden">
+        <input name="telegramSubtype" th:if="${refreshState.telegramSubtype != null}" th:value="${refreshState.telegramSubtype}"
+               type="hidden">
+        <input name="email" th:if="${refreshState.email != null}" th:value="${refreshState.email}" type="hidden">
+        <input name="telegram" th:if="${refreshState.telegram != null}" th:value="${refreshState.telegram}"
+               type="hidden">
+        <input name="telegramPhone" th:if="${refreshState.telegramPhone != null}" th:value="${refreshState.telegramPhone}"
+               type="hidden">
+        <input name="whatsapp" th:if="${refreshState.whatsapp != null}" th:value="${refreshState.whatsapp}"
+               type="hidden">
+        <input name="phone" th:if="${refreshState.phone != null}" th:value="${refreshState.phone}" type="hidden">
+        <input name="consent" th:if="${refreshState.consent}" type="hidden" value="true">
+        <input name="tourTemplateId" th:if="${refreshState.tourTemplateId != null}" th:value="${refreshState.tourTemplateId}"
+               type="hidden">
+        <input name="serviceId" th:if="${refreshState.serviceId != null}" th:value="${refreshState.serviceId}"
+               type="hidden">
+        <input name="optionKeys" th:each="optionKey : ${refreshState.optionKeys}" th:value="${optionKey}" type="hidden">
+        <input name="questionnaire" th:if="${refreshState.assisted}" type="hidden" value="true">
+        <button class="button-primary" th:text="#{inquiry.refresh}" type="submit"></button>
+    </form>
     <a class="button-primary" th:href="${assisted} ? @{/questionnaire/results(lang=${#locale.language})}
                 : @{${callbackPath ?: '/callback'}(lang=${#locale.language})}"
-       th:if="${inquiryError != 'inquiry.error.conflict'}"
-       th:text="${assisted} ? #{inquiry.refresh.results} : #{inquiry.refresh}"
-       th:with="assisted=${questionnaireInquiry == true or (questionnaireRefresh == true and inquiryError == 'inquiry.error.refresh')}"></a>
+       th:if="${inquiryError != 'inquiry.error.conflict' and !postRefresh}"
+       th:text="${assisted} ? #{inquiry.refresh.results} : #{inquiry.refresh}"></a>
 </main>
 <footer th:replace="~{layout :: publicFooter}"></footer>
 </body>

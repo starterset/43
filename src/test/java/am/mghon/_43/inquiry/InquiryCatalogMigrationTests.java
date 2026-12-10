@@ -76,4 +76,93 @@ class InquiryCatalogMigrationTests {
                 .hasMessageContaining("inquiry_service_id_fkey");
     }
 
+    @Test
+    void shouldAllowTelegramPhoneWhilePreservingLegacyContactMethodsAndRejectingUnknownOnes(@Autowired JdbcClient jdbc) {
+        long legacyTelegramId = jdbc.sql("""
+                INSERT INTO inquiry (submission_uuid, traveler_name)
+                VALUES (:uuid, 'Legacy Telegram traveler') RETURNING id
+                """).param("uuid", UUID.randomUUID()).query(Long.class).single();
+        jdbc.sql("""
+                INSERT INTO inquiry_contact (inquiry_id, method, contact_value)
+                VALUES (:id, 'TELEGRAM', 'legacy_user')
+                """).param("id", legacyTelegramId).update();
+
+        long telegramPhoneId = jdbc.sql("""
+                INSERT INTO inquiry (submission_uuid, traveler_name)
+                VALUES (:uuid, 'Telegram phone traveler') RETURNING id
+                """).param("uuid", UUID.randomUUID()).query(Long.class).single();
+        jdbc.sql("""
+                INSERT INTO inquiry_contact (inquiry_id, method, contact_value)
+                VALUES (:id, 'TELEGRAM_PHONE', '+37499123456')
+                """).param("id", telegramPhoneId).update();
+
+        assertThat(jdbc.sql("SELECT method FROM inquiry_contact WHERE inquiry_id = :id")
+                .param("id", telegramPhoneId).query(String.class).single()).isEqualTo("TELEGRAM_PHONE");
+
+        long invalidMethodId = jdbc.sql("""
+                INSERT INTO inquiry (submission_uuid, traveler_name)
+                VALUES (:uuid, 'Invalid method traveler') RETURNING id
+                """).param("uuid", UUID.randomUUID()).query(Long.class).single();
+        assertThatThrownBy(() -> jdbc.sql("""
+                INSERT INTO inquiry_contact (inquiry_id, method, contact_value)
+                VALUES (:id, 'SMS', '+37499123456')
+                """).param("id", invalidMethodId).update())
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("inquiry_contact_method_check");
+    }
+
+    @Test
+    void shouldDecodeVersionFiveSnapshotsAlongsideLegacyVersionsAndRejectInvalidPayloads(
+            @Autowired InquiryDetailsRepository inquiries, @Autowired JsonMapper json, @Autowired JdbcClient jdbc) {
+        UUID v5Uuid = UUID.randomUUID();
+        long v5Id = jdbc.sql("""
+                INSERT INTO inquiry (submission_uuid, traveler_name)
+                VALUES (:uuid, 'V5 Traveler') RETURNING id
+                """).param("uuid", v5Uuid).query(Long.class).single();
+        jdbc.sql("""
+                INSERT INTO inquiry_snapshot (inquiry_id, schema_version, payload)
+                VALUES (:id, 5, CAST(:payload AS jsonb))
+                """).param("id", v5Id).param("payload", """
+                {"destination":"Armenia","destinationKey":"country/17","partySize":2,"preferredMonth":"2027-05"}
+                """).update();
+        jdbc.sql("""
+                INSERT INTO inquiry_contact (inquiry_id, method, contact_value)
+                VALUES (:id, 'EMAIL', 'v5@example.com')
+                """).param("id", v5Id).update();
+        jdbc.sql("""
+                INSERT INTO inquiry_consent (inquiry_id, consented_at, notice_version)
+                VALUES (:id, now(), 1)
+                """).param("id", v5Id).update();
+
+        var detail = inquiries.findBySubmissionUuid(v5Uuid).orElseThrow().detail(json);
+        assertThat(detail.schemaVersion()).isEqualTo(5);
+        assertThat(detail.snapshot().destination()).isEqualTo("Armenia");
+        assertThat(detail.snapshot().destinationKey()).isEqualTo("country/17");
+
+        for (String invalidPayload : java.util.List.of(
+                """
+                        {"destinationKey":"discuss","partySize":2,"preferredMonth":"2027-05"}
+                        """,
+                """
+                        {"destination":"   ","destinationKey":"discuss","partySize":2,"preferredMonth":"2027-05"}
+                        """,
+                """
+                        {"destination":"Armenia","partySize":2,"preferredMonth":"2027-05"}
+                        """,
+                """
+                        {"destination":"Armenia","destinationKey":"Armenia","partySize":2,"preferredMonth":"2027-05"}
+                        """,
+                """
+                        {"destination":"Armenia","destinationKey":"country/0","partySize":2,"preferredMonth":"2027-05"}
+                        """,
+                """
+                        {"destination":"Armenia","destinationKey":"country/abc","partySize":2,"preferredMonth":"2027-05"}
+                        """
+        )) {
+            assertThatThrownBy(() -> InquirySnapshot.decode(5, invalidPayload, json))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("Inquiry Snapshot version 5 requires a destination and canonical destination key");
+        }
+    }
+
 }

@@ -106,6 +106,119 @@ public class CatalogService {
                 TranslationStatus.PUBLISHED);
     }
 
+    public static final String DISCUSS_DESTINATION_KEY = "discuss";
+    private static final String COUNTRY_KEY_PREFIX = "country/";
+
+    public static String countryDestinationKey(long countryId) {
+        return COUNTRY_KEY_PREFIX + countryId;
+    }
+
+    public static Long parseCountryId(String raw) {
+        if (raw == null || !raw.startsWith(COUNTRY_KEY_PREFIX)) {
+            return null;
+        }
+        String suffix = raw.substring(COUNTRY_KEY_PREFIX.length());
+        if (suffix.isEmpty() || suffix.charAt(0) < '1' || suffix.charAt(0) > '9') {
+            return null;
+        }
+        for (int i = 1; i < suffix.length(); i++) {
+            if (suffix.charAt(i) < '0' || suffix.charAt(i) > '9') {
+                return null;
+            }
+        }
+        try {
+            return Long.parseLong(suffix);
+        } catch (NumberFormatException overflow) {
+            return null;
+        }
+    }
+
+    public DestinationOptions destinationOptions(Long tourTemplateId, Locale locale) {
+        var language = TourLanguage.fromLocale(locale);
+        List<CountryRepository.DestinationOptionRow> assigned = tourTemplateId != null
+                ? countries.assignedDestinations(tourTemplateId)
+                : List.of();
+        boolean restrictedToAssigned = !assigned.isEmpty();
+        List<CountryRepository.DestinationOptionRow> rows = restrictedToAssigned
+                ? assigned
+                : countries.allDestinations();
+        var byRegion = new LinkedHashMap<Long, List<CountryRepository.DestinationOptionRow>>();
+        var regionLabels = new LinkedHashMap<Long, String>();
+        for (var row : rows) {
+            byRegion.computeIfAbsent(row.getRegionId(), ignored -> new ArrayList<>()).add(row);
+            regionLabels.putIfAbsent(row.getRegionId(), row.getRegionNames().in(language));
+        }
+        var groups = byRegion.entrySet().stream()
+                .map(entry -> new RegionDestinationGroup(
+                        entry.getKey(),
+                        regionLabels.get(entry.getKey()),
+                        entry.getValue().stream()
+                                .map(row -> new DestinationChoice(countryDestinationKey(row.getCountryId()),
+                                        row.getCountryNames().in(language)))
+                                .toList()))
+                .toList();
+        boolean allowDiscuss = !restrictedToAssigned;
+        String prefilledKey = restrictedToAssigned && rows.size() == 1
+                ? countryDestinationKey(rows.getFirst().getCountryId())
+                : null;
+        return new DestinationOptions(allowDiscuss, prefilledKey, groups);
+    }
+
+    public DestinationResolution resolveDestination(String rawDestination, Long tourTemplateId, Locale locale) {
+        String key = rawDestination == null ? "" : rawDestination.strip();
+        var language = TourLanguage.fromLocale(locale);
+        List<CountryRepository.DestinationOptionRow> assigned = tourTemplateId != null
+                ? countries.assignedDestinations(tourTemplateId)
+                : List.of();
+        if (DISCUSS_DESTINATION_KEY.equals(key)) {
+            if (!assigned.isEmpty()) {
+                return new DestinationResolution.Invalid();
+            }
+            return new DestinationResolution.Resolved(DISCUSS_DESTINATION_KEY,
+                    messages.getMessage("inquiry.destination.discuss", null, locale));
+        }
+        Long countryId = parseCountryId(key);
+        if (countryId == null) {
+            return new DestinationResolution.Invalid();
+        }
+        var country = countries.findById(countryId).orElse(null);
+        if (country == null) {
+            return new DestinationResolution.Unavailable();
+        }
+        if (!assigned.isEmpty() && assigned.stream().noneMatch(row -> row.getCountryId() == countryId)) {
+            return new DestinationResolution.Invalid();
+        }
+        return new DestinationResolution.Resolved(countryDestinationKey(countryId), country.names().in(language));
+    }
+
+    public sealed interface DestinationResolution
+            permits DestinationResolution.Resolved, DestinationResolution.Invalid, DestinationResolution.Unavailable {
+        record Resolved(String key, String label) implements DestinationResolution {
+        }
+
+        record Invalid() implements DestinationResolution {
+        }
+
+        record Unavailable() implements DestinationResolution {
+        }
+    }
+
+    public record DestinationChoice(String key, String label) {
+    }
+
+    public record RegionDestinationGroup(long regionId, String label, List<DestinationChoice> countries) {
+    }
+
+    public record DestinationOptions(boolean allowDiscuss, String prefilledKey, List<RegionDestinationGroup> regions) {
+        public int totalCountries() {
+            return regions.stream().mapToInt(group -> group.countries().size()).sum();
+        }
+
+        public boolean singleCountryOnly() {
+            return !allowDiscuss && totalCountries() == 1;
+        }
+    }
+
     public record PublishedTour(long templateId, TourLanguage language, String title) {
     }
 

@@ -159,6 +159,7 @@ class CatalogEditorControllerTests {
         var tag = new Tag("walk", TagCategory.INTEREST, "Քայլք", "Walking", "Прогулки");
         ReflectionTestUtils.setField(tag, "id", 7L);
         when(queries.tags()).thenReturn(List.of(tag));
+        when(queries.tagGroups()).thenReturn(List.of(new CatalogEditorQueries.TagGroup(TagCategory.INTEREST, List.of(tag))));
         when(queries.tag(7)).thenReturn(tag);
         when(queries.templates(TourLanguage.HY)).thenReturn(List.of(new CatalogEditorQueries.TemplateRow(3L, "Քայլարշավ")));
         when(queries.template(3)).thenReturn(TEMPLATE);
@@ -279,9 +280,38 @@ class CatalogEditorControllerTests {
 
     @Test
     void shouldListLocalizedTagsAndRenderCsrfOnCreate() throws Exception {
+        mvc.perform(get(TAGS).cookie(new Cookie("language", "hy")).with(user("editor")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Քայլք")))
+                .andExpect(content().string(containsString("Պիտակի անվանում")))
+                .andExpect(content().string(containsString("Պիտակի տեսակ")))
+                .andExpect(content().string(containsString("Պիտակի կոդ")));
+        mvc.perform(get(TAGS).cookie(new Cookie("language", "en")).with(user("editor")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Walking")))
+                .andExpect(content().string(containsString("Tag name")))
+                .andExpect(content().string(containsString("Tag type")))
+                .andExpect(content().string(containsString("Tag code")));
         mvc.perform(get(TAGS).cookie(new Cookie("language", "ru")).with(user("editor")))
-                .andExpect(status().isOk()).andExpect(content().string(containsString("Прогулки")));
-        formHtml(TAGS + "/new");
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Прогулки")))
+                .andExpect(content().string(containsString("Название тега")))
+                .andExpect(content().string(containsString("Тип тега")))
+                .andExpect(content().string(containsString("Код тега")));
+        String createHtml = formHtml(TAGS + "/new");
+        assertTrue(createHtml.contains("Tag type"));
+        assertTrue(createHtml.contains("Tag code"));
+        assertTrue(createHtml.contains("Name in Armenian"));
+        assertTrue(createHtml.contains("Name in English"));
+        assertTrue(createHtml.contains("Name in Russian"));
+        String editHtml = formHtml(TAGS + "/7");
+        assertTrue(editHtml.contains("Tag name"));
+        assertTrue(editHtml.contains("Walking"));
+        assertTrue(editHtml.contains("Tag type"));
+        assertTrue(editHtml.contains("Tag code"));
+        assertTrue(editHtml.contains("Name in Armenian"));
+        assertTrue(editHtml.contains("Name in English"));
+        assertTrue(editHtml.contains("Name in Russian"));
         mvc.perform(get(TOURS).with(user("both")))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(TOURS + "/3")))
@@ -289,24 +319,99 @@ class CatalogEditorControllerTests {
     }
 
     @Test
-    void shouldCreateAndEditTagLabelsAndRejectBlankLabels() throws Exception {
+    void shouldCreateAndEditTagLabelsAndRejectBlankOrForgedInputs() throws Exception {
         var newLabels = new TagLabels("Արահետ", "Trail", "Тропа");
         when(tags.createTag("trail", TagCategory.REGION, newLabels)).thenReturn(7L);
         mvc.perform(submit(TAGS + "/new").param("code", "trail").param("category", "REGION")
                         .param("hy", newLabels.hy()).param("en", newLabels.en()).param("ru", newLabels.ru()))
                 .andExpect(redirectedUrl(TAGS + "/7"));
+        verify(tags).createTag("trail", TagCategory.REGION, newLabels);
         String revision = revision(TAGS + "/7");
         mvc.perform(submit(TAGS + "/7").param("code", "walk").param("category", "INTEREST")
                         .param("revision", revision).param("hy", newLabels.hy()).param("en", newLabels.en())
                         .param("ru", newLabels.ru()))
                 .andExpect(redirectedUrl(TAGS + "/7"));
         verify(tags).updateTag(7, TagLabels.from(queries.tag(7)), newLabels);
+
+        // Missing or blank translations must be rejected on create and edit.
         mvc.perform(submit(TAGS + "/new").param("code", "trail").param("category", "REGION"))
                 .andExpect(status().isOk()).andExpect(content().string(containsString("This field is required.")));
+        mvc.perform(submit(TAGS + "/7").param("code", "walk").param("category", "INTEREST")
+                        .param("revision", revision).param("hy", " ").param("en", "Trail").param("ru", ""))
+                .andExpect(status().isOk()).andExpect(content().string(containsString("This field is required.")));
+
+        // Forged categories and codes must be rejected on create and edit.
+        when(tags.createTag("pace-hack", TagCategory.PACE, newLabels))
+                .thenThrow(new CatalogEditException(CatalogEditException.Code.INVALID_VALUE, "category"));
+        mvc.perform(submit(TAGS + "/new").param("code", "pace-hack").param("category", "PACE")
+                        .param("hy", newLabels.hy()).param("en", newLabels.en()).param("ru", newLabels.ru()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Check the values for the following fields.")));
+        verify(tags).createTag("pace-hack", TagCategory.PACE, newLabels);
+        mvc.perform(submit(TAGS + "/new").param("code", "bogus").param("category", "FORGED")
+                        .param("hy", newLabels.hy()).param("en", newLabels.en()).param("ru", newLabels.ru()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Enter a valid value.")));
+        mvc.perform(submit(TAGS + "/7").param("code", "walk").param("category", "REGION")
+                        .param("revision", revision).param("hy", newLabels.hy()).param("en", newLabels.en())
+                        .param("ru", newLabels.ru()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Check the values for the following fields.")));
+        mvc.perform(submit(TAGS + "/7").param("code", "walk").param("category", "PACE")
+                        .param("revision", revision).param("hy", newLabels.hy()).param("en", newLabels.en())
+                        .param("ru", newLabels.ru()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Check the values for the following fields.")));
+        mvc.perform(submit(TAGS + "/7").param("code", "walk").param("category", "FORGED")
+                        .param("revision", revision).param("hy", newLabels.hy()).param("en", newLabels.en())
+                        .param("ru", newLabels.ru()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Enter a valid value.")));
+        mvc.perform(submit(TAGS + "/7").param("code", "hacked").param("category", "INTEREST")
+                        .param("revision", revision).param("hy", newLabels.hy()).param("en", newLabels.en())
+                        .param("ru", newLabels.ru()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Check the values for the following fields.")));
+
+        // Stale-edit conflict behavior remains unchanged and preserves submitted labels.
+        mvc.perform(submit(TAGS + "/7").param("code", "walk").param("category", "INTEREST")
+                        .param("revision", "stale").param("hy", "Նոր").param("en", "New name").param("ru", "Новое"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Reload the page before trying again.")))
+                .andExpect(content().string(containsString("href=\"" + TAGS + "/7\">Reload editor</a>")))
+                .andExpect(content().string(containsString("value=\"New name\"")));
+
+        verifyNoMoreInteractions(tags);
     }
 
     @Test
-    void shouldSaveTemplateFieldsAndTagsTogetherAndRejectInvalidMonths() throws Exception {
+    void shouldGroupTourTagPickerByTypeExcludePaceAndShowLocalizedNames() throws Exception {
+        var interest = new Tag("walk", TagCategory.INTEREST, "Քայլք", "Walking", "Прогулки");
+        ReflectionTestUtils.setField(interest, "id", 7L);
+        var budget = new Tag("midrange", TagCategory.BUDGET_BAND, "Միջին", "Midrange", "Средний");
+        ReflectionTestUtils.setField(budget, "id", 8L);
+        when(queries.tagGroups()).thenReturn(List.of(
+                new CatalogEditorQueries.TagGroup(TagCategory.INTEREST, List.of(interest)),
+                new CatalogEditorQueries.TagGroup(TagCategory.BUDGET_BAND, List.of(budget))));
+
+        String html = mvc.perform(get(TOURS + "/new").with(user("editor")).cookie(new Cookie("language", "en")))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertTrue(Pattern.compile("<fieldset[^>]*>\\s*<legend[^>]*>Interest</legend>.*?Walking.*?</fieldset>",
+                Pattern.DOTALL).matcher(html).find(), "Expected Interest fieldset containing Walking");
+        assertTrue(Pattern.compile("<fieldset[^>]*>\\s*<legend[^>]*>Budget range</legend>.*?Midrange.*?</fieldset>",
+                Pattern.DOTALL).matcher(html).find(), "Expected Budget range fieldset containing Midrange");
+        assertTrue(!html.contains(">Pace</legend>") && !html.contains("name=\"tagIds\" value=\"9\""),
+                "Pace must not appear in the tour tag picker");
+
+        String ruHtml = mvc.perform(get(TOURS + "/3").with(user("editor")).cookie(new Cookie("language", "ru")))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertTrue(ruHtml.contains("Прогулки") && ruHtml.contains("Средний"));
+    }
+
+    @Test
+    void shouldSaveTemplateFieldsAndTagsTogetherAndRejectInvalidMonthsOrForgedTags() throws Exception {
         formHtml(TOURS + "/new");
         var values = new TemplateValues(new TemplateDetails(TourPace.ACTIVE, Set.of(5, 6)), Set.of(7L));
         when(tours.createTemplate(values.details(), values.tagIds())).thenReturn(3L);
@@ -319,6 +424,15 @@ class CatalogEditorControllerTests {
         verify(tours).updateTemplate(3, TEMPLATE, values);
         mvc.perform(submit(TOURS + "/new").param("suitableMonths", "13"))
                 .andExpect(status().isOk()).andExpect(content().string(containsString("Choose a valid option.")));
+
+        var forgedValues = new TemplateValues(new TemplateDetails(TourPace.RELAXED, Set.of(5)), Set.of(999L));
+        when(tours.createTemplate(forgedValues.details(), forgedValues.tagIds()))
+                .thenThrow(new CatalogEditException(CatalogEditException.Code.INVALID_VALUE, "tagIds"));
+        mvc.perform(submit(TOURS + "/new").param("pace", "RELAXED").param("suitableMonths", "5")
+                        .param("tagIds", "999"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Check the values for the following fields.")))
+                .andExpect(content().string(containsString("Assigned tags")));
     }
 
     @Test

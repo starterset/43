@@ -173,6 +173,67 @@ class DestinationCatalogControllerTests {
                 .andExpect(status().isNotFound());
     }
 
+    @Test
+    void shouldFollowTourDetailPackageLinksAndExposeCatalogDestinationsWithoutPublishedTours() throws Exception {
+        var caucasus = region(null);
+        var middleEast = regions.save(new Region("middle-east",
+                new DestinationNames("Մերձավոր Արևելք", "Middle East", "Ближний Восток"), 2, null));
+        var armenia = country(caucasus, "Armenia", 1, null);
+        var georgia = country(caucasus, "Georgia", 2, null);
+        var coastNorth = countries.save(new Country(caucasus, "coast",
+                new DestinationNames("Սև ծով", "Black Sea Coast", "Черное море"), 3, null));
+        var coastSouth = countries.save(new Country(middleEast, "coast",
+                new DestinationNames("Կարմիր ծով", "Red Sea Coast", "Красное море"), 1, null));
+
+        var singleTour = publish("Single country trip", armenia);
+        var multiTour = publish("Multi country trip", armenia, georgia);
+        var unassignedTour = publish("Unassigned trip");
+
+        String singleKey = CatalogService.countryDestinationKey(armenia.id());
+        String georgiaKey = CatalogService.countryDestinationKey(georgia.id());
+        String coastNorthKey = CatalogService.countryDestinationKey(coastNorth.id());
+        String coastSouthKey = CatalogService.countryDestinationKey(coastSouth.id());
+
+        // Package link from /tours/{id} -> /callback?tourTemplateId=... for single-country tour prefills it.
+        mvc.perform(get("/tours/{id}", singleTour.id()).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(link("/callback?tourTemplateId=" + singleTour.id()))));
+        mvc.perform(get("/callback").param("lang", "en").param("tourTemplateId", Long.toString(singleTour.id())))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(
+                        "<option value=\"" + singleKey + "\" selected=\"selected\">Armenia</option>")))
+                .andExpect(content().string(not(containsString("value=\"discuss\""))))
+                .andExpect(content().string(not(containsString(georgiaKey))));
+
+        // Multi-country package link opens callback requiring choice among assigned countries only.
+        mvc.perform(get("/tours/{id}", multiTour.id()).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(link("/callback?tourTemplateId=" + multiTour.id()))));
+        mvc.perform(get("/callback").param("lang", "en").param("tourTemplateId", Long.toString(multiTour.id())))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("value=\"\">Choose a destination</option>")))
+                .andExpect(content().string(containsString("<option value=\"" + singleKey + "\">Armenia</option>")))
+                .andExpect(content().string(containsString("<option value=\"" + georgiaKey + "\">Georgia</option>")))
+                .andExpect(content().string(not(containsString("selected=\"selected\""))))
+                .andExpect(content().string(not(containsString("value=\"discuss\""))))
+                .andExpect(content().string(not(containsString(coastNorthKey))))
+                .andExpect(content().string(not(containsString(coastSouthKey))));
+
+        // Unassigned tour and general /callback include discuss and catalog countries without published tours,
+        // disambiguating duplicate slugs across regions by row ID.
+        for (var req : Set.of(
+                get("/callback").param("lang", "en"),
+                get("/callback").param("lang", "en").param("tourTemplateId", Long.toString(unassignedTour.id())))) {
+            mvc.perform(req)
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(containsString("value=\"discuss\">Destination to discuss</option>")))
+                    .andExpect(content().string(containsString("<optgroup label=\"Caucasus\">")))
+                    .andExpect(content().string(containsString("<optgroup label=\"Middle East\">")))
+                    .andExpect(content().string(containsString("<option value=\"" + coastNorthKey + "\">Black Sea Coast</option>")))
+                    .andExpect(content().string(containsString("<option value=\"" + coastSouthKey + "\">Red Sea Coast</option>")));
+        }
+    }
+
     private Region region(DestinationCover cover) {
         return regions.save(new Region("caucasus", new DestinationNames("Կովկաս", "Caucasus", "Кавказ"), 1, cover));
     }

@@ -40,20 +40,20 @@
             </div>
             <th:block th:replace="~{editor/layout :: fieldError('suitableMonths')}"></th:block>
         </fieldset>
-        <fieldset>
+        <fieldset class="space-y-4">
             <legend class="font-semibold" th:text="#{editor.tags}"></legend>
-            <p th:if="${#lists.isEmpty(tags)}" th:text="#{editor.tags.empty}"></p>
-            <div class="space-y-4">
-                <div th:each="tag : ${tags}">
+            <p th:if="${#lists.isEmpty(tagGroups)}" th:text="#{editor.tags.empty}"></p>
+            <fieldset class="space-y-2" th:each="group : ${tagGroups}">
+                <legend class="font-semibold" th:text="#{${'editor.category.' + group.category}}"></legend>
+                <div th:each="tag : ${group.tags}">
                     <label>
                         <input th:attr="aria-invalid=${#fields.hasErrors('tagIds') or (errorFields != null and errorFields.contains('tagIds')) ? true : null},
-                                    aria-describedby=${#fields.hasErrors('tagIds') ? 'editor-error-tagIds' : ((errorFields != null and errorFields.contains('tagIds')) ? 'editor-domain-error' : null)}" th:field="*{tagIds}" th:value="${tag.id}"
-                               type="checkbox">
+                                    aria-describedby=${#fields.hasErrors('tagIds') ? 'editor-error-tagIds' : ((errorFields != null and errorFields.contains('tagIds')) ? 'editor-domain-error' : null)}"
+                               th:field="*{tagIds}" th:value="${tag.id}" type="checkbox">
                         <span th:text="${tag.label(language)}"></span>
-                        <span th:text="#{${'editor.category.' + tag.category}}"></span>
                     </label>
                 </div>
-            </div>
+            </fieldset>
             <th:block th:replace="~{editor/layout :: fieldError('tagIds')}"></th:block>
         </fieldset>
         <button class="button-primary" th:text="#{editor.save}"></button>

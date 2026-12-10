@@ -13,7 +13,7 @@
             <th:block th:replace="~{editor/layout :: fieldError('code')}"></th:block>
         </div>
         <div th:if="${tag == null}">
-            <label for="category" th:text="#{editor.field.category}"></label>
+            <label for="category" th:text="#{editor.tag.type}"></label>
             <select class="field" required th:attr="aria-invalid=${#fields.hasErrors('category') or (errorFields != null and errorFields.contains('category')) ? true : null},
                             aria-describedby=${#fields.hasErrors('category') ? 'editor-error-category' : ((errorFields != null and errorFields.contains('category')) ? 'editor-domain-error' : null)}"
                     th:field="*{category}">
@@ -27,19 +27,41 @@
             <input name="code" th:value="${tag.code}" type="hidden">
             <input name="category" th:value="${tag.category}" type="hidden">
             <input th:field="*{revision}" type="hidden">
-            <dl>
-                <dt th:text="#{editor.field.code}"></dt>
-                <dd th:text="${tag.code}"></dd>
-                <dt th:text="#{editor.field.category}"></dt>
-                <dd th:text="#{${'editor.category.' + tag.category}}"></dd>
+            <dl class="grid gap-2 sm:grid-cols-3">
+                <div>
+                    <dt class="font-semibold" th:text="#{editor.tag.name}"></dt>
+                    <dd th:text="${tag.label(language)}"></dd>
+                </div>
+                <div>
+                    <dt class="font-semibold" th:text="#{editor.tag.type}"></dt>
+                    <dd th:text="#{${'editor.category.' + tag.category}}"></dd>
+                </div>
+                <div>
+                    <dt class="font-semibold" th:text="#{editor.field.code}"></dt>
+                    <dd th:text="${tag.code}"></dd>
+                </div>
             </dl>
         </div>
-        <div th:each="field : ${ {'hy', 'en', 'ru'} }">
-            <label th:for="${field}" th:text="#{${'editor.field.' + field}}"></label>
-            <input class="field" required th:attr="aria-invalid=${#fields.hasErrors(field) or (errorFields != null and errorFields.contains(field)) ? true : null},
-                            aria-describedby=${#fields.hasErrors(field) ? 'editor-error-' + field : ((errorFields != null and errorFields.contains(field)) ? 'editor-domain-error' : null)}"
-                   th:field="*{__${field}__}">
-            <th:block th:replace="~{editor/layout :: fieldError(${field})}"></th:block>
+        <div>
+            <label for="hy" th:text="#{editor.tag.nameHy}"></label>
+            <input class="field" required th:attr="aria-invalid=${#fields.hasErrors('hy') or (errorFields != null and errorFields.contains('hy')) ? true : null},
+                            aria-describedby=${#fields.hasErrors('hy') ? 'editor-error-hy' : ((errorFields != null and errorFields.contains('hy')) ? 'editor-domain-error' : null)}"
+                   th:field="*{hy}">
+            <th:block th:replace="~{editor/layout :: fieldError('hy')}"></th:block>
+        </div>
+        <div>
+            <label for="en" th:text="#{editor.tag.nameEn}"></label>
+            <input class="field" required th:attr="aria-invalid=${#fields.hasErrors('en') or (errorFields != null and errorFields.contains('en')) ? true : null},
+                            aria-describedby=${#fields.hasErrors('en') ? 'editor-error-en' : ((errorFields != null and errorFields.contains('en')) ? 'editor-domain-error' : null)}"
+                   th:field="*{en}">
+            <th:block th:replace="~{editor/layout :: fieldError('en')}"></th:block>
+        </div>
+        <div>
+            <label for="ru" th:text="#{editor.tag.nameRu}"></label>
+            <input class="field" required th:attr="aria-invalid=${#fields.hasErrors('ru') or (errorFields != null and errorFields.contains('ru')) ? true : null},
+                            aria-describedby=${#fields.hasErrors('ru') ? 'editor-error-ru' : ((errorFields != null and errorFields.contains('ru')) ? 'editor-domain-error' : null)}"
+                   th:field="*{ru}">
+            <th:block th:replace="~{editor/layout :: fieldError('ru')}"></th:block>
         </div>
         <button class="button-primary" th:text="#{editor.save}"></button>
     </form>
