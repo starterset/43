@@ -107,8 +107,17 @@ public class QuestionnaireQuestion {
                 .toList();
     }
 
+    public List<QuestionnaireOption> activeOptions() {
+        return options().stream().filter(QuestionnaireOption::active).toList();
+    }
+
     public QuestionnaireOption addOption(String key, int displayOrder, String labelHy, String labelEn, String labelRu) {
-        var option = new QuestionnaireOption(this, key, displayOrder, labelHy, labelEn, labelRu);
+        return addOption(key, displayOrder, true, labelHy, labelEn, labelRu);
+    }
+
+    public QuestionnaireOption addOption(String key, int displayOrder, boolean active,
+                                         String labelHy, String labelEn, String labelRu) {
+        var option = new QuestionnaireOption(this, key, displayOrder, active, labelHy, labelEn, labelRu);
         options.add(option);
         return option;
     }

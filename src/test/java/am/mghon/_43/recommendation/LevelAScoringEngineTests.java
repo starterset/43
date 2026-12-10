@@ -163,11 +163,17 @@ class LevelAScoringEngineTests {
 
     @Test
     void shouldUseRegionForEligibilityWithoutScoringIt() {
+        long loriId = 10L;
+        long tavushId = 20L;
         var regionAndHistory = new TravelerProfile(
-                List.of(mapping(LORI, "100"), mapping(HISTORY, "1")), Optional.of("lori"));
+                List.of(mapping(LORI, "100"), mapping(HISTORY, "1")),
+                Optional.of(new TravelerProfile.SubregionTarget(loriId)));
         var weights = Map.of(LORI, weight("100"), HISTORY, weight("3"));
-        var candidates = List.of(candidate(1, TourPace.ACTIVE, TAVUSH, HISTORY),
-                candidate(2, TourPace.ACTIVE, LORI), candidate(3, TourPace.ACTIVE, LORI, TAVUSH, HISTORY));
+        var candidates = List.of(
+                new Candidate(1, Set.of(TAVUSH, HISTORY), TourPace.ACTIVE, Set.of(1L), Set.of(2L), Set.of(tavushId)),
+                new Candidate(2, Set.of(LORI), TourPace.ACTIVE, Set.of(1L), Set.of(2L), Set.of(loriId)),
+                new Candidate(3, Set.of(LORI, TAVUSH, HISTORY), TourPace.ACTIVE,
+                        Set.of(1L), Set.of(2L), Set.of(loriId, tavushId)));
 
         assertThat(engine.rank(regionAndHistory, candidates, weights))
                 .containsExactly(new RankedResult(3, score(3, 3), List.of(HISTORY)));

@@ -53,6 +53,10 @@ class CatalogControllerTests {
     @Autowired
     TagRepository tags;
     @Autowired
+    RegionRepository regions;
+    @Autowired
+    CountryRepository countries;
+    @Autowired
     StaffAccountRepository staff;
     private CatalogFixtures fixtures;
 
@@ -239,11 +243,36 @@ class CatalogControllerTests {
     }
 
     @Test
+    void shouldKeepGrandfatheredPublishedUnassignedTourInAllToursWithWorkingDetailAndCallbackLinks() throws Exception {
+        var tour = templates.save(new TourTemplate(TourPace.RELAXED, Set.of(), Set.of(5)));
+        translations.save(CatalogFixtures.translation(tour, TourLanguage.EN, TranslationStatus.PUBLISHED,
+                "Grandfathered Tour"));
+
+        mvc.perform(get("/tours/all").param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Grandfathered Tour")))
+                .andExpect(content().string(containsString(tourLink(tour.id()))));
+        mvc.perform(get("/tours/{id}", tour.id()).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Grandfathered Tour")))
+                .andExpect(content().string(containsString(inquiryLink(tour.id(), ""))));
+        mvc.perform(get("/callback").param("tourTemplateId", Long.toString(tour.id()))
+                        .cookie(new Cookie("language", "en")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Grandfathered Tour")));
+    }
+
+    @Test
     void shouldUpdatePublicVisibilityOnlyInTheLanguagePublishedOrWithdrawnByAnEditor() throws Exception {
         staff.save(StaffAccountFixtures.editor());
         var interest = tags.save(new Tag("wildlife", TagCategory.INTEREST, "Կենդանիներ", "Wildlife", "Животные"));
-        var region = tags.save(new Tag("lorri", TagCategory.REGION, "Լոռի", "Lorri", "Лори"));
-        var tour = templates.save(new TourTemplate(TourPace.MODERATE, Set.of(interest, region), Set.of(5)));
+        var region = regions.saveAndFlush(new Region("caucasus",
+                new DestinationNames("Կովկաս", "Caucasus", "Кавказ"), 10, null));
+        var country = countries.saveAndFlush(new Country(region, "armenia",
+                new DestinationNames("Հայաստան", "Armenia", "Армения"), 10, null));
+        var tour = templates.save(new TourTemplate(TourPace.MODERATE, Set.of(interest), Set.of(5)));
+        tour.assignCountries(Set.of(country));
+        templates.saveAndFlush(tour);
         String armenianTitle = "Անտառի արահետը";
         String englishTitle = "Woodland trail";
         translations.save(CatalogFixtures.translation(tour, TourLanguage.HY, TranslationStatus.DRAFT, armenianTitle));

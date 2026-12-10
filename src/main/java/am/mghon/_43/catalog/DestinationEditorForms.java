@@ -33,10 +33,17 @@ final class DestinationEditorForms {
 
     record AssignmentForm(
             Set<@Positive(message = "{editor.destination.invalidCountry}") Long> countryIds,
+            Set<@Positive(message = "{editor.destination.invalidSubregion}") Long> subregionIds,
             @NotBlank(message = "{editor.error.STALE_EDIT}") String revision) {
 
         AssignmentForm {
             countryIds = countryIds == null ? Set.of() : countryIds;
+            subregionIds = subregionIds == null ? Set.of() : subregionIds;
         }
+    }
+
+    record ReconciliationForm(
+            @NotBlank(message = "{editor.destination.reconciliation.targetRequired}") String target,
+            @NotBlank(message = "{editor.error.STALE_EDIT}") String revision) {
     }
 }

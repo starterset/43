@@ -40,9 +40,28 @@ public class RecommendationService {
     private static Candidate candidate(TourTranslation translation) {
         var template = translation.template();
         var keys = template.tags().stream()
+                .filter(tag -> tag.category() != TagCategory.REGION)
                 .map(tag -> new TagKey(tag.category(), tag.code()))
                 .collect(Collectors.toSet());
-        return new Candidate(template.id(), keys, template.pace());
+        var countryIds = template.countries().stream().map(Country::id).collect(Collectors.toSet());
+        var regionIds = template.countries().stream().map(country -> country.region().id()).collect(Collectors.toSet());
+        var subregionIds = template.subregions().stream().map(Subregion::id).collect(Collectors.toSet());
+        return new Candidate(template.id(), keys, template.pace(), regionIds, countryIds, subregionIds);
+    }
+
+    private static boolean matchesGeography(TourTemplate template,
+                                            Optional<TravelerProfile.GeographicTarget> requestedTarget) {
+        if (requestedTarget.isEmpty()) {
+            return true;
+        }
+        return switch (requestedTarget.get()) {
+            case TravelerProfile.RegionTarget(long regionId) ->
+                    template.countries().stream().anyMatch(country -> country.region().id().equals(regionId));
+            case TravelerProfile.CountryTarget(long countryId) ->
+                    template.countries().stream().anyMatch(country -> country.id().equals(countryId));
+            case TravelerProfile.SubregionTarget(long subregionId) ->
+                    template.subregions().stream().anyMatch(subregion -> subregion.id().equals(subregionId));
+        };
     }
 
     /**
@@ -55,7 +74,9 @@ public class RecommendationService {
 
     public Match match(TravelerProfile profile, Locale locale, LocalDate departureDate, YearMonth preferredMonth) {
         var language = TourLanguage.fromLocale(locale);
-        var published = translations.findByLanguageAndStatus(language, TranslationStatus.PUBLISHED);
+        var published = translations.findByLanguageAndStatus(language, TranslationStatus.PUBLISHED).stream()
+                .filter(translation -> matchesGeography(translation.template(), profile.requestedTarget()))
+                .toList();
         var translationsById = published.stream()
                 .collect(Collectors.toMap(tour -> tour.template().id(), Function.identity()));
         var candidates = published.stream().map(RecommendationService::candidate).toList();
@@ -97,10 +118,7 @@ public class RecommendationService {
     public boolean remainEligible(TravelerProfile profile, TourLanguage language, List<Recommendation> shortlist) {
         return shortlist.stream().allMatch(result -> translations
                 .findByTemplateIdAndLanguageAndStatus(result.templateId(), language, TranslationStatus.PUBLISHED)
-                .filter(translation -> profile.requestedRegionKey().isEmpty()
-                        || translation.template().tags().stream().anyMatch(tag ->
-                        tag.category() == TagCategory.REGION
-                                && tag.code().equals(profile.requestedRegionKey().orElseThrow())))
+                .filter(translation -> matchesGeography(translation.template(), profile.requestedTarget()))
                 .isPresent());
     }
 

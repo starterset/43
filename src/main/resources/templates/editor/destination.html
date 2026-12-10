@@ -36,7 +36,7 @@
                    type="number">
             <th:block th:replace="~{editor/layout :: fieldError('displayOrder')}"></th:block>
         </div>
-        <div>
+        <div th:if="${isSubregion != true}">
             <label for="cover" th:text="#{editor.destination.cover}"></label>
             <input accept="image/jpeg,image/png" class="field" id="cover" name="cover" th:attr="aria-invalid=${#fields.hasErrors('cover') ? true : null},
                             aria-describedby=${#fields.hasErrors('cover') ? 'cover-hint editor-error-cover' : 'cover-hint'}"
@@ -45,13 +45,13 @@
             <p id="cover-hint" th:text="#{editor.destination.cover.hint}"></p>
             <p th:if="${reselectCover == true}" th:text="#{editor.destination.cover.reselect}"></p>
         </div>
-        <label th:if="${hasCover == true or form?.remove == true}">
+        <label th:if="${isSubregion != true and (hasCover == true or form?.remove == true)}">
             <input th:field="*{remove}" type="checkbox">
             <span th:text="#{editor.destination.cover.remove}"></span>
         </label>
         <button class="button-primary" th:text="#{editor.save}"></button>
     </form>
-    <div class="space-y-2" th:if="${regionId != null}">
+    <div class="space-y-2" th:if="${regionId != null and countryId == null}">
         <a class="button-secondary" th:href="@{/staff/editor/destinations/{id}/countries/new(id=${regionId})}"
            th:text="#{editor.destination.newCountry}"></a>
         <p th:if="${countries != null and countries.isEmpty()}" th:text="#{editor.destination.countries.empty}"></p>
@@ -60,6 +60,19 @@
                 <a class="underline"
                    th:href="@{/staff/editor/destinations/{regionId}/countries/{id}(regionId=${regionId},id=${country.id})}"
                    th:text="${country.names.in(language)}"></a>
+            </li>
+        </ul>
+    </div>
+    <div class="space-y-2" th:if="${countryId != null and isSubregion != true}">
+        <a class="button-secondary"
+           th:href="@{/staff/editor/destinations/{regionId}/countries/{countryId}/subregions/new(regionId=${regionId},countryId=${countryId})}"
+           th:text="#{editor.destination.newSubregion}"></a>
+        <p th:if="${subregions != null and subregions.isEmpty()}" th:text="#{editor.destination.subregions.empty}"></p>
+        <ul class="space-y-2">
+            <li class="editor-row" th:each="subregion : ${subregions}">
+                <a class="underline"
+                   th:href="@{/staff/editor/destinations/{regionId}/countries/{countryId}/subregions/{id}(regionId=${regionId},countryId=${countryId},id=${subregion.id})}"
+                   th:text="${subregion.names.in(language)}"></a>
             </li>
         </ul>
     </div>

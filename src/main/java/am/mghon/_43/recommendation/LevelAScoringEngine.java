@@ -51,7 +51,8 @@ public final class LevelAScoringEngine {
 
     private static RankedResult score(Candidate candidate, Map<TagKey, BigInteger> profileWeights,
                                       BigInteger denominator) {
-        var nonPaceTags = candidate.tagKeys().stream().filter(key -> key.category() != TagCategory.PACE);
+        var nonPaceTags = candidate.tagKeys().stream()
+                .filter(key -> key.category() != TagCategory.PACE && key.category() != TagCategory.REGION);
         var pace = new TagKey(TagCategory.PACE, candidate.pace().tagCode());
         var reasons = Stream.concat(nonPaceTags, Stream.of(pace))
                 .filter(profileWeights::containsKey)
@@ -76,9 +77,9 @@ public final class LevelAScoringEngine {
         }
 
         var denominator = profileWeights.values().stream().reduce(BigInteger.ZERO, BigInteger::add);
-        var requestedRegion = profile.requestedRegionKey().map(key -> new TagKey(TagCategory.REGION, key));
+        var target = profile.requestedTarget().orElse(null);
         return candidates.stream()
-                .filter(candidate -> requestedRegion.isEmpty() || candidate.tagKeys().contains(requestedRegion.get()))
+                .filter(candidate -> candidate.matches(target))
                 .map(candidate -> score(candidate, profileWeights, denominator))
                 .filter(result -> result.score().numerator().signum() > 0)
                 .sorted(RANK_ORDER)
@@ -86,11 +87,28 @@ public final class LevelAScoringEngine {
                 .toList();
     }
 
-    public record Candidate(long templateId, Set<TagKey> tagKeys, TourPace pace) {
+    public record Candidate(long templateId, Set<TagKey> tagKeys, TourPace pace,
+                            Set<Long> regionIds, Set<Long> countryIds, Set<Long> subregionIds) {
 
         public Candidate {
             tagKeys = Set.copyOf(tagKeys);
             Objects.requireNonNull(pace);
+            regionIds = Set.copyOf(regionIds);
+            countryIds = Set.copyOf(countryIds);
+            subregionIds = Set.copyOf(subregionIds);
+        }
+
+        public Candidate(long templateId, Set<TagKey> tagKeys, TourPace pace) {
+            this(templateId, tagKeys, pace, Set.of(), Set.of(), Set.of());
+        }
+
+        boolean matches(TravelerProfile.GeographicTarget target) {
+            return switch (target) {
+                case null -> true;
+                case TravelerProfile.RegionTarget(long regionId) -> regionIds.contains(regionId);
+                case TravelerProfile.CountryTarget(long countryId) -> countryIds.contains(countryId);
+                case TravelerProfile.SubregionTarget(long subregionId) -> subregionIds.contains(subregionId);
+            };
         }
     }
 

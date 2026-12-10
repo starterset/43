@@ -18,21 +18,32 @@
                 <li th:each="option : ${question.options()}"
                     th:with="optionPath=${questionPath + '/options/' + option.id()}">
                     <a class="underline" th:href="@{${optionPath}}" th:text="${option.label(language)}"></a>
-                    <p th:if="${option.mappings().isEmpty()}" th:text="#{editor.questionnaire.mappings.empty}"></p>
-                    <ul class="ps-4">
-                        <li th:each="mapping : ${option.mappings()}" th:with="key=${mapping.tagKey()}">
-                            <a class="underline" th:href="@{${optionPath + '/mappings/' + mapping.id()}}"
-                               th:if="${question.key() != 'traveler-region'}" th:text="${key.key()}"></a>
-                            <span th:if="${question.key() == 'traveler-region'}" th:text="${key.key()}"></span>
-                            <span th:text="${mapping.weight()}"></span>
-                            <span th:if="${mapping.weight() == null}"
-                                  th:text="#{editor.questionnaire.validation.missingMappingWeight}"></span>
-                            <span th:if="${key.category().name() != 'REGION' and !weights.containsKey(key)}"
-                                  th:text="#{editor.questionnaire.validation.missingScoringWeight}"></span>
-                        </li>
-                    </ul>
-                    <a class="button-primary" th:href="@{${optionPath + '/mappings/0'}}"
-                       th:if="${question.key() != 'traveler-region'}" th:text="#{editor.questionnaire.mapping.new}"></a>
+                    <span th:unless="${option.active()}">(<th:block
+                            th:text="#{editor.questionnaire.option.inactive}"></th:block>)</span>
+                    <th:block th:if="${question.key() == 'traveler-region'}">
+                        <p th:if="${option.targetType() != ''}">
+                            <span th:text="#{${'editor.questionnaire.target.' + option.targetType()}}"></span>:
+                            <span th:text="${option.targetName(language)}"></span>
+                        </p>
+                        <p th:if="${option.targetType() == ''}"
+                           th:text="#{editor.questionnaire.target.none}"></p>
+                    </th:block>
+                    <th:block th:if="${question.key() != 'traveler-region'}">
+                        <p th:if="${option.mappings().isEmpty()}" th:text="#{editor.questionnaire.mappings.empty}"></p>
+                        <ul class="ps-4">
+                            <li th:each="mapping : ${option.mappings()}" th:with="key=${mapping.tagKey()}">
+                                <a class="underline" th:href="@{${optionPath + '/mappings/' + mapping.id()}}"
+                                   th:text="${key.key()}"></a>
+                                <span th:text="${mapping.weight()}"></span>
+                                <span th:if="${mapping.weight() == null}"
+                                      th:text="#{editor.questionnaire.validation.missingMappingWeight}"></span>
+                                <span th:if="${key.category().name() != 'REGION' and !weights.containsKey(key)}"
+                                      th:text="#{editor.questionnaire.validation.missingScoringWeight}"></span>
+                            </li>
+                        </ul>
+                        <a class="button-primary" th:href="@{${optionPath + '/mappings/0'}}"
+                           th:text="#{editor.questionnaire.mapping.new}"></a>
+                    </th:block>
                 </li>
             </ul>
         </th:block>

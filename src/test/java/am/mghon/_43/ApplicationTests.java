@@ -88,6 +88,10 @@ class ApplicationTests {
     @MockitoBean
     private CountryRepository countries;
     @MockitoBean
+    private SubregionRepository subregions;
+    @MockitoBean
+    private LegacyRegionMappingRepository legacyRegionMappings;
+    @MockitoBean
     private QuestionnaireScoringWeightRepository scoringWeights;
     @MockitoBean
     private QuestionnaireJourneyRepository journeys;

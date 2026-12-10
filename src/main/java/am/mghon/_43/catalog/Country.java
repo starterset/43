@@ -31,6 +31,9 @@ public class Country {
     @ManyToMany(mappedBy = "countries")
     private Set<TourTemplate> templates = new HashSet<>();
 
+    @OneToMany(mappedBy = "country")
+    private Set<Subregion> subregions = new HashSet<>();
+
     protected Country() {
     }
 
@@ -70,5 +73,9 @@ public class Country {
 
     public Region region() {
         return region;
+    }
+
+    public Set<Subregion> subregions() {
+        return Set.copyOf(subregions);
     }
 }

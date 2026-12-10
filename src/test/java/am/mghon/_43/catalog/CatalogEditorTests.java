@@ -59,6 +59,14 @@ class CatalogEditorTests {
     CatalogEditorQueries queries;
     @Autowired
     CatalogService catalog;
+    @Autowired
+    TourTemplateRepository templates;
+    @Autowired
+    RegionRepository regions;
+    @Autowired
+    CountryRepository countries;
+    @Autowired
+    org.springframework.transaction.support.TransactionTemplate tx;
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry properties) {
@@ -97,7 +105,7 @@ class CatalogEditorTests {
         var draft = editor.saveTranslation(templateId, EN, Optional.empty(), COPY);
 
         assertEditError(REQUIRED_FOR_PUBLICATION, () -> editor.publishTranslation(templateId, EN, draft),
-                "pace", "suitableMonths", "interestTags", "regionTags");
+                "pace", "suitableMonths", "interestTags", "countries");
         assertTranslationStatus(templateId, EN, DRAFT);
         assertEditError(INVALID_VALUE,
                 () -> editor.createTemplate(new TemplateDetails(TourPace.RELAXED, Set.of(0, 13))), "suitableMonths");
@@ -187,8 +195,9 @@ class CatalogEditorTests {
     @Test
     void shouldRejectInvalidatingPublishedCopyOrSharedFields() {
         long templateId = editor.createTemplate(DETAILS);
-        var assigned = Set.of(createTag(TagCategory.INTEREST), createTag(TagCategory.REGION));
+        var assigned = Set.of(createTag(TagCategory.INTEREST));
         editor.assignTags(templateId, new TemplateValues(DETAILS, Set.of()), assigned);
+        assignAnyCountry(templateId);
         var original = new TemplateValues(DETAILS, assigned);
         var published = publish(templateId, EN);
 
@@ -199,17 +208,55 @@ class CatalogEditorTests {
                 () -> editor.updateTemplate(templateId, original, new TemplateDetails(null, Set.of())),
                 "pace", "suitableMonths");
         assertEditError(REQUIRED_FOR_PUBLICATION, () -> editor.assignTags(templateId, original, Set.of()),
-                "interestTags", "regionTags");
+                "interestTags");
         assertTranslationStatus(templateId, EN, PUBLISHED);
         assertThat(catalog.publishedTour(templateId, Locale.ENGLISH)).isPresent();
     }
 
     @Test
+    void shouldAllowUnassignedDraftsButRequireCountriesToPublishRepublishOrEditPublishedCopy() {
+        long draftId = editor.createTemplate(DETAILS);
+        long interestId = createTag(TagCategory.INTEREST);
+        editor.assignTags(draftId, new TemplateValues(DETAILS, Set.of()), Set.of(interestId));
+        var draft = editor.saveTranslation(draftId, EN, Optional.empty(), COPY);
+
+        assertEditError(REQUIRED_FOR_PUBLICATION, () -> editor.publishTranslation(draftId, EN, draft), "countries");
+        assertTranslationStatus(draftId, EN, DRAFT);
+
+        // Grandfathered published unassigned tour allows withdrawal, but blocks editing published copy and republishing without a country.
+        var grandfathered = templates.save(new TourTemplate(TourPace.MODERATE,
+                Set.of(tags.findById(interestId).orElseThrow()), Set.of(5, 6)));
+        var existingPublished = translations.save(CatalogFixtures.translation(
+                grandfathered, EN, PUBLISHED, COPY.title()));
+        var publishedValues = TranslationValues.from(existingPublished);
+
+        assertEditError(REQUIRED_FOR_PUBLICATION,
+                () -> editor.saveTranslation(grandfathered.id(), EN, Optional.of(publishedValues),
+                        new TranslationCopy("Updated title", COPY.summary(), COPY.whomItSuits(),
+                                COPY.signatureExperience(), COPY.itinerary())),
+                "countries");
+
+        var withdrawn = editor.withdrawTranslation(grandfathered.id(), EN, publishedValues);
+        assertThat(withdrawn.status()).isEqualTo(WITHDRAWN);
+        assertEditError(REQUIRED_FOR_PUBLICATION,
+                () -> editor.publishTranslation(grandfathered.id(), EN, withdrawn),
+                "countries");
+
+        assignAnyCountry(grandfathered.id());
+        var republished = editor.publishTranslation(grandfathered.id(), EN, withdrawn);
+        assertThat(republished.status()).isEqualTo(PUBLISHED);
+    }
+
+    @Test
     void shouldPreserveTagKeyAndCategoryAndRejectBlankLabelsOrAnAssignedPace() {
         String code = UUID.randomUUID().toString();
-        long tagId = tagEditor.createTag(code, TagCategory.REGION, LABELS);
+        long tagId = tagEditor.createTag(code, TagCategory.GROUP_TYPE, LABELS);
         long interestId = createTag(TagCategory.INTEREST);
         long budgetId = createTag(TagCategory.BUDGET_BAND);
+        long regionTagId = createTag(TagCategory.REGION);
+        assertEditError(INVALID_VALUE,
+                () -> editor.createTemplate(DETAILS, Set.of(regionTagId)), "tagIds");
+
         long templateId = editor.createTemplate(DETAILS, Set.of(tagId, interestId, budgetId));
 
         assertEditError(DUPLICATE_TAG_CODE, () -> tagEditor.createTag(code, TagCategory.INTEREST, LABELS), "code");
@@ -228,7 +275,7 @@ class CatalogEditorTests {
         Tag tag = tags.findById(tagId).orElseThrow();
         assertThat(tag.id()).isEqualTo(tagId);
         assertThat(tag.code()).isEqualTo(code);
-        assertThat(tag.category()).isEqualTo(TagCategory.REGION);
+        assertThat(tag.category()).isEqualTo(TagCategory.GROUP_TYPE);
         assertThat(TagLabels.from(tag)).isEqualTo(revised);
         assertThat(tag.label(HY)).isEqualTo("Տավուշ");
         assertThat(tag.label(EN)).isEqualTo("Tavush");
@@ -240,18 +287,30 @@ class CatalogEditorTests {
 
         assertThat(queries.tagGroups())
                 .allSatisfy(group -> {
-                    assertThat(group.category()).isNotEqualTo(TagCategory.PACE);
+                    assertThat(group.category()).isNotIn(TagCategory.PACE, TagCategory.REGION);
                     assertThat(group.tags()).allSatisfy(groupedTag ->
                             assertThat(groupedTag.category()).isEqualTo(group.category()));
                 })
                 .extracting(CatalogEditorQueries.TagGroup::category)
-                .contains(TagCategory.INTEREST, TagCategory.BUDGET_BAND, TagCategory.REGION)
-                .doesNotContain(TagCategory.PACE);
+                .contains(TagCategory.INTEREST, TagCategory.BUDGET_BAND, TagCategory.GROUP_TYPE)
+                .doesNotContain(TagCategory.PACE, TagCategory.REGION);
 
         long paceId = tags.findAll().stream().filter(candidate -> candidate.category() == TagCategory.PACE)
                 .findFirst().orElseThrow().id();
         assertEditError(INVALID_VALUE,
                 () -> editor.assignTags(templateId, savedTemplate, Set.of(paceId)), "tagIds");
+        assertEditError(INVALID_VALUE,
+                () -> editor.assignTags(templateId, savedTemplate, Set.of(regionTagId)), "tagIds");
+
+        // Editing tags preserves historical REGION tags already stored on the tour.
+        var historicalTour = templates.save(new TourTemplate(TourPace.MODERATE,
+                Set.of(tags.findById(regionTagId).orElseThrow(), tags.findById(interestId).orElseThrow()),
+                Set.of(5)));
+        var historicalValues = queries.template(historicalTour.id());
+        assertThat(historicalValues.tagIds()).containsExactly(interestId);
+        editor.assignTags(historicalTour.id(), historicalValues, Set.of(interestId, budgetId));
+        tx.executeWithoutResult(status -> assertThat(templates.findById(historicalTour.id()).orElseThrow().tags())
+                .extracting(Tag::id).containsExactlyInAnyOrder(regionTagId, interestId, budgetId));
     }
 
     @Test
@@ -328,8 +387,21 @@ class CatalogEditorTests {
     private long readyTemplate() {
         long templateId = editor.createTemplate(DETAILS);
         editor.assignTags(templateId, new TemplateValues(DETAILS, Set.of()),
-                Set.of(createTag(TagCategory.INTEREST), createTag(TagCategory.REGION)));
+                Set.of(createTag(TagCategory.INTEREST)));
+        assignAnyCountry(templateId);
         return templateId;
+    }
+
+    private void assignAnyCountry(long templateId) {
+        tx.executeWithoutResult(status -> {
+            var region = regions.saveAndFlush(new Region(UUID.randomUUID().toString(),
+                    new DestinationNames("Կովկաս", "Caucasus", "Кавказ"), 10, null));
+            var country = countries.saveAndFlush(new Country(region, UUID.randomUUID().toString(),
+                    new DestinationNames("Հայաստան", "Armenia", "Армения"), 10, null));
+            var template = templates.findById(templateId).orElseThrow();
+            template.assignCountries(Set.of(country));
+            templates.saveAndFlush(template);
+        });
     }
 
     private long createTag(TagCategory category) {

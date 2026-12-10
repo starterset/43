@@ -36,10 +36,15 @@ class QuestionnaireService {
     private final TagRepository tags;
     private final QuestionnaireScoringWeightRepository weights;
     private final TourOptionRepository tourOptions;
+    private final RegionRepository regions;
+    private final CountryRepository countries;
+    private final SubregionRepository subregions;
 
     QuestionnaireService(QuestionnaireQuestionRepository questions, QuestionnaireJourneyRepository journeys,
                          RecommendationService recommendations, Validator validator, Clock clock,
-                         TagRepository tags, QuestionnaireScoringWeightRepository weights, TourOptionRepository tourOptions) {
+                         TagRepository tags, QuestionnaireScoringWeightRepository weights,
+                         TourOptionRepository tourOptions, RegionRepository regions,
+                         CountryRepository countries, SubregionRepository subregions) {
         this.questions = questions;
         this.journeys = journeys;
         this.recommendations = recommendations;
@@ -48,6 +53,9 @@ class QuestionnaireService {
         this.tags = tags;
         this.weights = weights;
         this.tourOptions = tourOptions;
+        this.regions = regions;
+        this.countries = countries;
+        this.subregions = subregions;
     }
 
     private static Question questionForm(QuestionnaireQuestion question) {
@@ -72,11 +80,6 @@ class QuestionnaireService {
     private static QuestionnaireProfileMapping mapping(QuestionnaireOption option, long id) {
         return option.mappings().stream().filter(candidate -> candidate.id() == id).findFirst()
                 .orElseThrow(EditorError::missing);
-    }
-
-    private static QuestionnaireProfileMapping regionMapping(QuestionnaireOption option) {
-        return option.mappings().stream().filter(mapping -> mapping.tagKey().category() == TagCategory.REGION)
-                .findFirst().orElse(null);
     }
 
     private static String mappingRevision(QuestionnaireProfileMapping mapping) {
@@ -111,6 +114,31 @@ class QuestionnaireService {
         return questions.size() + 1;
     }
 
+    private static long parseTargetId(String raw) {
+        try {
+            long id = Long.parseLong(raw);
+            if (id <= 0) {
+                throw new EditorError("region");
+            }
+            return id;
+        } catch (NumberFormatException error) {
+            throw new EditorError("region");
+        }
+    }
+
+    void saveAnswer(QuestionnaireSession state, int step, QuestionnaireForm form) {
+        if (step == 1 && state.opaqueId == null) {
+            var id = UUID.randomUUID();
+            journeys.save(new QuestionnaireJourney(id, clock.instant()));
+            state.opaqueId = id;
+        }
+        if (!Objects.equals(state.answers.put(form.questionKey(), form), form)) {
+            state.selections.clear();
+            state.shortlist = null;
+            state.displayed = null;
+        }
+    }
+
     List<String> errors(QuestionnaireQuestion question, QuestionnaireForm form) {
         if (!question.key().equals(form.questionKey())) {
             return List.of("questionnaire.error.changed");
@@ -129,84 +157,13 @@ class QuestionnaireService {
         if (dates) {
             return form.choices().isEmpty() ? List.of() : List.of("questionnaire.error.choice");
         }
-        var allowed = question.options().stream().map(QuestionnaireOption::key).toList();
+        var allowed = question.activeOptions().stream().map(QuestionnaireOption::key).toList();
         if (form.isDateSelected() || !allowed.containsAll(form.choices())
                 || form.choices().stream().distinct().count() != form.choices().size()
                 || question.answerType() == QuestionnaireAnswerType.SINGLE_CHOICE && form.choices().size() > 1) {
             return List.of("questionnaire.error.choice");
         }
         return List.of();
-    }
-
-    void saveAnswer(QuestionnaireSession state, int step, QuestionnaireForm form) {
-        if (step == 1 && state.opaqueId == null) {
-            var id = UUID.randomUUID();
-            journeys.save(new QuestionnaireJourney(id, clock.instant()));
-            state.opaqueId = id;
-        }
-        if (!Objects.equals(state.answers.put(form.questionKey(), form), form)) {
-            state.selections.clear();
-            state.shortlist = null;
-            state.displayed = null;
-        }
-    }
-
-    QuestionnaireSession.Shortlist shortlist(List<QuestionnaireQuestion> questions,
-                                             QuestionnaireSession state, Locale locale) {
-        var language = TourLanguage.fromLocale(locale);
-        var stored = state.shortlist;
-        if (stored != null && stored.language() == language
-                && recommendations.remainEligible(stored.profile(), language, stored.tours())) {
-            return stored;
-        }
-
-        var mappings = new ArrayList<AnswerMapping>();
-        var answers = new ArrayList<QuestionnaireSession.Answer>();
-        String region = null;
-        LocalDate date = null;
-        YearMonth month = null;
-        for (var question : questions) {
-            var answer = state.answers.get(question.key());
-            if (answer == null || !errors(question, answer).isEmpty()) {
-                continue;
-            }
-            if (question.answerType() == QuestionnaireAnswerType.DATE_OR_MONTH && answer.isDateSelected()) {
-                date = answer.date();
-                month = answer.month();
-            }
-            var selections = new ArrayList<QuestionnaireSession.Selection>();
-            boolean regionQuestion = question.isRegionChoice();
-            for (var option : question.options()) {
-                if (!answer.choices().contains(option.key())) {
-                    continue;
-                }
-                selections.add(new QuestionnaireSession.Selection(option.key(), option.label(language)));
-                for (var mapping : option.mappings()) {
-                    var key = mapping.tagKey();
-                    if (key.category() != TagCategory.REGION) {
-                        mappings.add(new AnswerMapping(new TagKey(key.category(), key.key()), mapping.weight()));
-                    } else if (regionQuestion && !option.key().equals("no-preference")) {
-                        region = key.key();
-                    }
-                }
-            }
-            answers.add(new QuestionnaireSession.Answer(question.key(), question.prompt(language), List.copyOf(selections)));
-        }
-        var profile = new TravelerProfile(mappings, Optional.ofNullable(region));
-        var match = recommendations.match(profile, locale, date, month);
-        var options = match.tours().stream().collect(Collectors.toUnmodifiableMap(
-                RecommendationService.Recommendation::templateId, tour -> {
-                    var activities = TourItinerary.activities(tour.itinerary());
-                    return tourOptions.findAllByTemplateIdOrderById(tour.templateId()).stream().map(option -> {
-                        var values = option.values();
-                        return new QuestionnaireSession.ItineraryOption(option.optionKey(), values.kind(),
-                                values.activityKey(), activities.get(values.activityKey()), option.label(language),
-                                values.deltaAmd());
-                    }).filter(option -> option.activityKey() == null || option.activityLabel() != null).toList();
-                }));
-        state.shortlist = new QuestionnaireSession.Shortlist(UUID.randomUUID(), language, profile, date, month,
-                List.copyOf(answers), match.weights(), match.tours(), options);
-        return state.shortlist;
     }
 
     void lockJourney(UUID opaqueId) {
@@ -239,6 +196,82 @@ class QuestionnaireService {
         return questions.findAllByOrderByDisplayOrderAscIdAsc();
     }
 
+    QuestionnaireSession.Shortlist shortlist(List<QuestionnaireQuestion> questions,
+                                             QuestionnaireSession state, Locale locale) {
+        var language = TourLanguage.fromLocale(locale);
+        var mappings = new ArrayList<AnswerMapping>();
+        var answers = new ArrayList<QuestionnaireSession.Answer>();
+        TravelerProfile.GeographicTarget target = null;
+        LocalDate date = null;
+        YearMonth month = null;
+        for (var question : questions) {
+            var answer = state.answers.get(question.key());
+            if (answer == null || !errors(question, answer).isEmpty()) {
+                continue;
+            }
+            if (question.answerType() == QuestionnaireAnswerType.DATE_OR_MONTH && answer.isDateSelected()) {
+                date = answer.date();
+                month = answer.month();
+            }
+            var selections = new ArrayList<QuestionnaireSession.Selection>();
+            boolean regionQuestion = question.isRegionChoice();
+            for (var option : question.activeOptions()) {
+                if (!answer.choices().contains(option.key())) {
+                    continue;
+                }
+                selections.add(new QuestionnaireSession.Selection(option.key(), option.label(language)));
+                for (var mapping : option.mappings()) {
+                    var key = mapping.tagKey();
+                    if (key.category() != TagCategory.REGION) {
+                        mappings.add(new AnswerMapping(new TagKey(key.category(), key.key()), mapping.weight()));
+                    }
+                }
+                if (regionQuestion && !option.key().equals("no-preference")) {
+                    target = option.geographicTarget().orElse(null);
+                }
+            }
+            answers.add(new QuestionnaireSession.Answer(question.key(), question.prompt(language), List.copyOf(selections)));
+        }
+        var answersSnapshot = List.copyOf(answers);
+        var profile = new TravelerProfile(mappings, Optional.ofNullable(target));
+        var stored = state.shortlist;
+        if (stored != null && stored.language() == language
+                && stored.profile().equals(profile)
+                && stored.answers().equals(answersSnapshot)
+                && Objects.equals(stored.date(), date)
+                && Objects.equals(stored.month(), month)
+                && recommendations.remainEligible(profile, language, stored.tours())) {
+            return stored;
+        }
+
+        if (stored == null || stored.language() == language || !stored.profile().equals(profile)) {
+            state.selections.clear();
+        }
+        var match = recommendations.match(profile, locale, date, month);
+        var options = match.tours().stream().collect(Collectors.toUnmodifiableMap(
+                RecommendationService.Recommendation::templateId, tour -> {
+                    var activities = TourItinerary.activities(tour.itinerary());
+                    return tourOptions.findAllByTemplateIdOrderById(tour.templateId()).stream().map(option -> {
+                        var values = option.values();
+                        return new QuestionnaireSession.ItineraryOption(option.optionKey(), values.kind(),
+                                values.activityKey(), activities.get(values.activityKey()), option.label(language),
+                                values.deltaAmd());
+                    }).filter(option -> option.activityKey() == null || option.activityLabel() != null).toList();
+                }));
+        state.selections.keySet().retainAll(options.keySet());
+        state.shortlist = new QuestionnaireSession.Shortlist(UUID.randomUUID(), language, profile, date, month,
+                answersSnapshot, match.weights(), match.tours(), options);
+        return state.shortlist;
+    }
+
+    List<DestinationEditorService.DestinationRow> editorRegions() {
+        return regions.editorRegions();
+    }
+
+    List<DestinationEditorService.CountryChoice> editorCountries() {
+        return countries.assignmentChoices();
+    }
+
     List<Tag> editorTags() {
         return tags.findAll().stream().sorted(Comparator.comparing(Tag::category).thenComparing(Tag::code)).toList();
     }
@@ -254,6 +287,10 @@ class QuestionnaireService {
             return new Question("", null, null, 0, false, false, "", "", "", null);
         }
         return questionForm(questions.findById(id).orElseThrow(EditorError::missing));
+    }
+
+    List<DestinationEditorService.SubregionChoice> editorSubregions() {
+        return subregions.assignmentChoices();
     }
 
     @Transactional
@@ -273,7 +310,7 @@ class QuestionnaireService {
             throw new EditorError("dateOptions");
         }
         if (form.active() && form.required() && form.answerType() != QuestionnaireAnswerType.DATE_OR_MONTH
-                && (current == null || current.options().isEmpty())) {
+                && (current == null || current.activeOptions().isEmpty())) {
             throw new EditorError("requiredChoiceOptions");
         }
         if (current != null) {
@@ -294,28 +331,26 @@ class QuestionnaireService {
     }
 
     @Transactional(readOnly = true)
-    Option optionForm(long questionId, long id) {
-        var question = questions.findById(questionId).orElseThrow(EditorError::missing);
-        if (id == 0) {
-            return new Option("", 0, "", "", "", null, BigDecimal.ONE, null);
-        }
-        return optionForm(option(question, id));
-    }
-
-    @Transactional(readOnly = true)
     boolean isRegionQuestion(long id) {
         return questions.findById(id).orElseThrow(EditorError::missing).isRegionChoice();
     }
 
+    @Transactional(readOnly = true)
+    Option optionForm(long questionId, long id) {
+        var question = questions.findById(questionId).orElseThrow(EditorError::missing);
+        if (id == 0) {
+            return new Option("", 0, true, "", "", "", "", null);
+        }
+        return optionForm(option(question, id));
+    }
+
     private Option optionForm(QuestionnaireOption option) {
-        var region = regionMapping(option);
-        Long tagId = region == null ? null : tags.findByCodeIn(List.of(region.tagKey().key())).getFirst().id();
         String hy = option.label(TourLanguage.HY);
         String en = option.label(TourLanguage.EN);
         String ru = option.label(TourLanguage.RU);
-        BigDecimal weight = region == null ? null : region.weight();
-        return new Option(option.key(), option.displayOrder(), hy, en, ru, tagId, weight,
-                revision(option.id(), option.key(), option.displayOrder(), hy, en, ru, tagId, decimal(weight)));
+        String target = option.targetKey();
+        return new Option(option.key(), option.displayOrder(), option.active(), hy, en, ru, target,
+                revision(option.id(), option.key(), option.displayOrder(), option.active(), hy, en, ru, target));
     }
 
     @Transactional
@@ -332,26 +367,51 @@ class QuestionnaireService {
         if (current == null && question.options().stream().anyMatch(option -> option.key().equals(key))) {
             throw new EditorError("duplicateKey");
         }
-        boolean needsRegion = question.isRegionChoice() && !key.equals("no-preference");
-        Tag region = form.regionTagId() == null ? null : selectedTag(form.regionTagId());
-        if (needsRegion != (region != null) || region != null && region.category() != TagCategory.REGION) {
+        String rawTarget = form.target();
+        if (!question.isRegionChoice() && !rawTarget.isEmpty()) {
             throw new EditorError("region");
         }
-        var option = current == null
-                ? question.addOption(key, form.order(), form.hy(), form.en(), form.ru()) : current;
-        if (current != null) {
-            current.update(form.order(), form.hy(), form.en(), form.ru());
-        }
         if (question.isRegionChoice()) {
-            var mapping = regionMapping(option);
-            if (mapping != null && region == null) {
-                option.removeMapping(mapping);
-            } else if (mapping == null && region != null) {
-                option.addMapping(tagKey(region), form.regionWeight());
-            } else if (mapping != null) {
-                mapping.update(tagKey(region), form.regionWeight());
+            if ("no-preference".equals(key) && !rawTarget.isEmpty()) {
+                throw new EditorError("region");
+            }
+            if (form.active() && !"no-preference".equals(key) && rawTarget.isEmpty()) {
+                throw new EditorError("region");
             }
         }
+        Object resolvedTarget = rawTarget.isEmpty() ? null : resolveGeographicTarget(rawTarget);
+        var option = current == null
+                ? question.addOption(key, form.order(), form.active(), form.hy(), form.en(), form.ru())
+                : current;
+        if (current != null) {
+            current.update(form.order(), form.active(), form.hy(), form.en(), form.ru());
+        }
+        switch (resolvedTarget) {
+            case Region region -> option.assignRegionTarget(region);
+            case Country country -> option.assignCountryTarget(country);
+            case Subregion subregion -> option.assignSubregionTarget(subregion);
+            case null -> option.clearTarget();
+            default -> throw new IllegalStateException("Unexpected target type");
+        }
+        if (question.active() && question.required() && question.activeOptions().isEmpty()) {
+            throw new EditorError("requiredChoiceOptions");
+        }
+    }
+
+    private Object resolveGeographicTarget(String rawTarget) {
+        if (rawTarget.startsWith("region:")) {
+            return regions.findById(parseTargetId(rawTarget.substring("region:".length())))
+                    .orElseThrow(() -> new EditorError("region"));
+        }
+        if (rawTarget.startsWith("country:")) {
+            return countries.findById(parseTargetId(rawTarget.substring("country:".length())))
+                    .orElseThrow(() -> new EditorError("region"));
+        }
+        if (rawTarget.startsWith("subregion:")) {
+            return subregions.findById(parseTargetId(rawTarget.substring("subregion:".length())))
+                    .orElseThrow(() -> new EditorError("region"));
+        }
+        throw new EditorError("region");
     }
 
     @Transactional(readOnly = true)

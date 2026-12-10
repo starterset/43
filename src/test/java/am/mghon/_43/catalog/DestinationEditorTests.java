@@ -55,6 +55,10 @@ class DestinationEditorTests {
     @Autowired
     TourTranslationRepository translations;
     @Autowired
+    TagRepository tags;
+    @Autowired
+    LegacyRegionMappingRepository legacyMappings;
+    @Autowired
     DestinationEditorService editor;
     @MockitoBean
     StaffAccountRepository accounts;
@@ -90,15 +94,17 @@ class DestinationEditorTests {
     void shouldEnforceRolesAndCsrfOnDestinationAndAssignmentRoutes() throws Exception {
         String region = create(DESTINATIONS, "Caucasus");
         String country = create(region + "/countries", "Armenia");
+        String subregion = create(country + "/subregions", "Lori");
         String assignment = assignmentPath(publish("Lake tour"));
-        for (String path : Set.of(DESTINATIONS, DESTINATIONS + "/new", region,
-                region + "/countries/new", country, assignment)) {
+        for (String path : Set.of(DESTINATIONS, DESTINATIONS + "/new", DESTINATIONS + "/reconciliation", region,
+                region + "/countries/new", country, country + "/subregions/new", subregion, assignment)) {
             mvc.perform(get(path)).andExpect(status().is3xxRedirection());
             mvc.perform(get(path).with(user("agent").roles("AGENT"))).andExpect(status().isForbidden());
             mvc.perform(get(path).with(user("editor").roles("EDITOR"))).andExpect(status().isOk());
             mvc.perform(get(path).with(user("both").roles("EDITOR", "AGENT"))).andExpect(status().isOk());
         }
-        for (String path : Set.of(DESTINATIONS + "/new", region, region + "/countries/new", country, assignment)) {
+        for (String path : Set.of(DESTINATIONS + "/new", region, region + "/countries/new", country,
+                country + "/subregions/new", subregion, assignment)) {
             mvc.perform(post(path).with(user("agent").roles("AGENT")).with(csrf()))
                     .andExpect(status().isForbidden());
             mvc.perform(post(path).with(user("editor").roles("EDITOR"))).andExpect(status().isForbidden());
@@ -206,6 +212,116 @@ class DestinationEditorTests {
                 .andExpect(status().is3xxRedirection());
         mvc.perform(get(publicGeorgia).param("lang", "en"))
                 .andExpect(content().string(not(containsString("Lake tour"))));
+    }
+
+    @Test
+    void shouldManageSubregionsAndRequireParentCountryOnTourAssignments() throws Exception {
+        String region = create(DESTINATIONS, "Caucasus");
+        String armenia = create(region + "/countries", "Armenia");
+        String georgia = create(region + "/countries", "Georgia");
+        String lori = create(armenia + "/subregions", "Lori");
+        mvc.perform(get(armenia).param("lang", "en").with(user("editor").roles("EDITOR")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Lori")));
+        String rev = revision(lori);
+        mvc.perform(destination(lori, "Lori Province").param("revision", rev)
+                        .with(user("editor").roles("EDITOR")).with(csrf()))
+                .andExpect(status().is3xxRedirection());
+        mvc.perform(destination(lori, "Stale Lori").param("revision", rev)
+                        .with(user("editor").roles("EDITOR")).with(csrf()))
+                .andExpect(status().isConflict());
+        assertThat(editor.subregion(id(region), id(armenia), id(lori)).names().en()).isEqualTo("Lori Province");
+
+        long tourId = publish("Northern tour");
+        String assignment = assignmentPath(tourId);
+        mvc.perform(post(assignment).param("revision", revision(assignment))
+                        .param("countryIds", Long.toString(id(georgia)))
+                        .param("subregionIds", Long.toString(id(lori)))
+                        .cookie(new Cookie("language", "en"))
+                        .with(user("editor").roles("EDITOR")).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Select existing subregions belonging to the selected countries.")));
+
+        mvc.perform(post(assignment).param("revision", revision(assignment))
+                        .param("countryIds", Long.toString(id(armenia)), Long.toString(id(georgia)))
+                        .param("subregionIds", Long.toString(id(lori)))
+                        .with(user("editor").roles("EDITOR")).with(csrf()))
+                .andExpect(status().is3xxRedirection());
+        assertThat(editor.assignment(tourId).subregionIds()).containsExactly(id(lori));
+
+        // Dropping Armenia alongside Lori succeeds via safe flush ordering when Georgia remains.
+        mvc.perform(post(assignment).param("revision", revision(assignment))
+                        .param("countryIds", Long.toString(id(georgia)))
+                        .with(user("editor").roles("EDITOR")).with(csrf()))
+                .andExpect(status().is3xxRedirection());
+        assertThat(editor.assignment(tourId).subregionIds()).isEmpty();
+
+        // Removing the last country of a published tour is rejected.
+        mvc.perform(post(assignment).param("revision", revision(assignment))
+                        .cookie(new Cookie("language", "en"))
+                        .with(user("editor").roles("EDITOR")).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("A published tour must remain assigned to at least one country.")));
+        assertThat(editor.assignment(tourId).countryIds()).containsExactly(id(georgia));
+
+        // Drafts may clear their last assigned country.
+        var draftTour = tours.save(new TourTemplate(TourPace.RELAXED, Set.of(), Set.of()));
+        translations.save(CatalogFixtures.translation(draftTour, TourLanguage.EN, TranslationStatus.DRAFT, "Draft Tour"));
+        String draftAssign = assignmentPath(draftTour.id());
+        mvc.perform(post(draftAssign).param("revision", revision(draftAssign))
+                        .param("countryIds", Long.toString(id(armenia)))
+                        .with(user("editor").roles("EDITOR")).with(csrf()))
+                .andExpect(status().is3xxRedirection());
+        mvc.perform(post(draftAssign).param("revision", revision(draftAssign))
+                        .with(user("editor").roles("EDITOR")).with(csrf()))
+                .andExpect(status().is3xxRedirection());
+        assertThat(editor.assignment(draftTour.id()).countryIds()).isEmpty();
+    }
+
+    @Test
+    void shouldRenderAndSaveLegacyRegionReconciliationRequiringCountriesForBroadTags() throws Exception {
+        String region = create(DESTINATIONS, "South Caucasus");
+        String armenia = create(region + "/countries", "Armenia");
+        String lori = create(armenia + "/subregions", "Lori");
+        var legacyTag = tags.save(new Tag("caucasus-broad", TagCategory.REGION, "Կովկաս", "Caucasus Wide", "Весь Кавказ"));
+        legacyMappings.save(new LegacyRegionMapping(legacyTag));
+        var tour = tours.save(new TourTemplate(TourPace.RELAXED, Set.of(legacyTag), Set.of()));
+        translations.save(CatalogFixtures.translation(tour, TourLanguage.EN, TranslationStatus.DRAFT, "Broad Legacy Tour"));
+
+        mvc.perform(get(DESTINATIONS + "/reconciliation").param("lang", "en").with(user("editor").roles("EDITOR")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("lori-region")))
+                .andExpect(content().string(containsString("Caucasus Wide")))
+                .andExpect(content().string(containsString("Broad Legacy Tour")))
+                .andExpect(content().string(containsString("Unresolved")));
+
+        var row = editor.reconciliation(TourLanguage.EN).rows().stream()
+                .filter(candidate -> candidate.tagId() == legacyTag.id())
+                .findFirst().orElseThrow();
+        String postPath = DESTINATIONS + "/reconciliation/" + legacyTag.id();
+        mvc.perform(post(postPath).param("revision", row.revision()).param("target", "region:" + id(region))
+                        .with(user("editor").roles("EDITOR")).with(csrf()))
+                .andExpect(status().is3xxRedirection());
+        // Stale revision yields 409 Conflict.
+        mvc.perform(post(postPath).param("revision", row.revision()).param("target", "country:" + id(armenia))
+                        .with(user("editor").roles("EDITOR")).with(csrf()))
+                .andExpect(status().isConflict());
+
+        // Still unresolved for the broad tour until its countries are identified.
+        mvc.perform(get(DESTINATIONS + "/reconciliation").param("lang", "en").with(user("editor").roles("EDITOR")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Assign country")))
+                .andExpect(content().string(containsString(assignmentPath(tour.id()))));
+
+        String assignPath = assignmentPath(tour.id());
+        mvc.perform(post(assignPath).param("revision", revision(assignPath))
+                        .param("countryIds", Long.toString(id(armenia)))
+                        .with(user("editor").roles("EDITOR")).with(csrf()))
+                .andExpect(status().is3xxRedirection());
+        var updatedRow = editor.reconciliation(TourLanguage.EN).rows().stream()
+                .filter(candidate -> candidate.tagId() == legacyTag.id())
+                .findFirst().orElseThrow();
+        assertThat(updatedRow.ready()).isTrue();
     }
 
     private int raceEdit(CountDownLatch start, String path, String revision, String name) throws Exception {

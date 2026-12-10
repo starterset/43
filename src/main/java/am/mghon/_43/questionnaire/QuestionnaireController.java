@@ -300,6 +300,9 @@ class QuestionnaireController {
 
     private void tagFields(Locale locale, Model model) {
         model.addAttribute("tags", service.editorTags());
+        model.addAttribute("regions", service.editorRegions());
+        model.addAttribute("countries", service.editorCountries());
+        model.addAttribute("subregions", service.editorSubregions());
         model.addAttribute("language", TourLanguage.fromLocale(locale));
     }
 

@@ -76,6 +76,12 @@ class QuestionnaireControllerTests {
     EntityManager entities;
     @Autowired
     TourOptionEditorService tourOptions;
+    @Autowired
+    RegionRepository regions;
+    @Autowired
+    CountryRepository countries;
+    @Autowired
+    SubregionRepository subregions;
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry properties) {
@@ -99,7 +105,7 @@ class QuestionnaireControllerTests {
     }
 
     private static MockHttpServletRequestBuilder optionPost(String path) {
-        return editorPost(path).param("key", "test-option").param("order", "42")
+        return editorPost(path).param("key", "test-option").param("order", "42").param("active", "true")
                 .param("hy", "HY").param("en", "Test").param("ru", "RU");
     }
 
@@ -751,8 +757,18 @@ class QuestionnaireControllerTests {
     }
 
     @Test
-    void shouldUseOnlyTheDesignatedRegionAnswerAfterEachRevision(
-            @Autowired QuestionnaireQuestionRepository questions) throws Exception {
+    void shouldUseOnlyTheDesignatedRegionAnswerAfterEachRevision() throws Exception {
+        var regionEntity = regions.saveAndFlush(new Region("caucasus",
+                new DestinationNames("Կովկաս", "Caucasus", "Кавказ"), 10, null));
+        var armenia = countries.saveAndFlush(new Country(regionEntity, "armenia",
+                new DestinationNames("Հայաստան", "Armenia", "Армения"), 10, null));
+        var lori = subregions.saveAndFlush(new Subregion(armenia, "lori",
+                new DestinationNames("Լոռի", "Lori", "Лори"), 10));
+        var tavush = subregions.saveAndFlush(new Subregion(armenia, "tavush",
+                new DestinationNames("Տավուշ", "Tavush", "Тавуш"), 20));
+        activateRegionOption("lori-region", lori);
+        activateRegionOption("tavush-region", tavush);
+
         var extra = new QuestionnaireQuestion("traveler-extra", QuestionnaireQuestion.Category.INTEREST,
                 QuestionnaireAnswerType.MULTIPLE_CHOICE, 70, true, false, "Extra", "Extra", "Extra");
         extra.addOption("excursion", 1, "Excursion", "Excursion", "Excursion")
@@ -768,14 +784,85 @@ class QuestionnaireControllerTests {
         mvc.perform(answer(session, 7, "extra").param("choices", "excursion"))
                 .andExpect(redirectedUrl(RESULTS));
 
-        var filters = new ArrayList<Optional<String>>();
+        var filters = new ArrayList<Optional<TravelerProfile.GeographicTarget>>();
         for (var choice : List.of("lori-region", "no-preference", "tavush-region")) {
             mvc.perform(answer(session, 5, "region").param("choices", choice))
                     .andExpect(redirectedUrl(step(6)));
             mvc.perform(get(RESULTS).session(session)).andExpect(status().isOk());
-            filters.add(state(session).shortlist.profile().requestedRegionKey());
+            filters.add(state(session).shortlist.profile().requestedTarget());
         }
-        assertThat(filters).containsExactly(Optional.of("lori-region"), Optional.empty(), Optional.of("tavush-region"));
+        assertThat(filters).containsExactly(
+                Optional.of(new TravelerProfile.SubregionTarget(lori.id())),
+                Optional.empty(),
+                Optional.of(new TravelerProfile.SubregionTarget(tavush.id())));
+    }
+
+    @Test
+    void shouldInvalidateShortlistWhenTourDestinationsOrOptionTargetsChange() throws Exception {
+        accounts.save(StaffAccountFixtures.editor());
+        var regionEntity = regions.saveAndFlush(new Region("caucasus",
+                new DestinationNames("Կովկաս", "Caucasus", "Кавказ"), 10, null));
+        var armenia = countries.saveAndFlush(new Country(regionEntity, "armenia",
+                new DestinationNames("Հայաստան", "Armenia", "Армения"), 10, null));
+        var lori = subregions.saveAndFlush(new Subregion(armenia, "lori",
+                new DestinationNames("Լոռի", "Lori", "Лори"), 10));
+        var tavush = subregions.saveAndFlush(new Subregion(armenia, "tavush",
+                new DestinationNames("Տավուշ", "Tavush", "Тавуш"), 20));
+        activateRegionOption("lori-region", lori);
+        activateRegionOption("tavush-region", tavush);
+
+        var tour = publish("Lori walk", "cultural-heritage", TourLanguage.EN);
+        tour.assignCountries(Set.of(armenia));
+        tour.assignSubregions(Set.of(lori));
+        templates.saveAndFlush(tour);
+
+        var session = enter();
+        for (int number = 1; number <= 4; number++) {
+            submitDefault(session, number);
+        }
+        mvc.perform(answer(session, 5, "region").param("choices", "lori-region"))
+                .andExpect(redirectedUrl(step(6)));
+        mvc.perform(answer(session, 6, "dates").param("preferredMonth", "2028-05"))
+                .andExpect(redirectedUrl(RESULTS));
+        mvc.perform(get(RESULTS).session(session).cookie(ENGLISH))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Lori walk")));
+        UUID firstShortlistRevision = state(session).shortlist.revision();
+
+        // Removing Lori from the tour invalidates the cached shortlist and excludes the tour.
+        tour.assignSubregions(Set.of(tavush));
+        templates.saveAndFlush(tour);
+        entities.flush();
+        entities.clear();
+
+        mvc.perform(get(RESULTS).session(session).cookie(ENGLISH))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("Lori walk"))));
+        UUID secondShortlistRevision = state(session).shortlist.revision();
+        assertThat(secondShortlistRevision).isNotEqualTo(firstShortlistRevision);
+
+        // Retargeting lori-region from Subregion(lori) to Country(armenia) invalidates shortlist and matches the tour.
+        var regionQuestion = questions.findByKey("traveler-region").orElseThrow();
+        var loriOption = regionQuestion.options().stream()
+                .filter(option -> "lori-region".equals(option.key())).findFirst().orElseThrow();
+        String optionPath = editorQuestionPath(regionQuestion) + "/options/" + loriOption.id();
+        mvc.perform(editorPost(optionPath)
+                        .param("key", loriOption.key())
+                        .param("order", Integer.toString(loriOption.displayOrder()))
+                        .param("active", "true")
+                        .param("hy", loriOption.label(TourLanguage.HY))
+                        .param("en", loriOption.label(TourLanguage.EN))
+                        .param("ru", loriOption.label(TourLanguage.RU))
+                        .param("target", "country:" + armenia.id())
+                        .param("revision", editorRevision(optionPath)))
+                .andExpect(redirectedUrl("/staff/editor/questionnaire"));
+
+        mvc.perform(get(RESULTS).session(session).cookie(ENGLISH))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Lori walk")));
+        assertThat(state(session).shortlist.revision()).isNotEqualTo(secondShortlistRevision);
+        assertThat(state(session).shortlist.profile().requestedTarget())
+                .contains(new TravelerProfile.CountryTarget(armenia.id()));
     }
 
     @Test
@@ -816,24 +903,38 @@ class QuestionnaireControllerTests {
     @Test
     void shouldValidateOptionsAndMappingsAndFlagMissingWeights() throws Exception {
         accounts.save(StaffAccountFixtures.editor());
+        var regionEntity = regions.saveAndFlush(new Region("caucasus",
+                new DestinationNames("Կովկաս", "Caucasus", "Кавказ"), 10, null));
+        var armenia = countries.saveAndFlush(new Country(regionEntity, "armenia",
+                new DestinationNames("Հայաստան", "Armenia", "Армения"), 10, null));
+        var loriSub = subregions.saveAndFlush(new Subregion(armenia, "lori",
+                new DestinationNames("Լոռի", "Lori", "Лори"), 10));
         var interests = questions.findByKey("traveler-interests").orElseThrow();
         var region = questions.findByKey("traveler-region").orElseThrow();
         var lori = tags.findByCodeIn(Set.of("lori-region")).getFirst();
-        var heritage = tags.findByCodeIn(Set.of("cultural-heritage")).getFirst();
         var unmapped = tags.save(new Tag("editor-fixture"));
         String options = editorQuestionPath(interests) + "/options";
         String mappings = options + "/" + interests.options().getFirst().id() + "/mappings";
         String regionOption = editorQuestionPath(region) + "/options/0";
+        var noPreference = region.options().stream().filter(o -> "no-preference".equals(o.key())).findFirst().orElseThrow();
+        String noPrefPath = editorQuestionPath(region) + "/options/" + noPreference.id();
 
-        mvc.perform(editorPost(options + "/0").param("key", "test-option").param("order", "42")
+        mvc.perform(editorPost(options + "/0").param("key", "test-option").param("order", "42").param("active", "true")
                         .param("hy", " ").param("en", "Test").param("ru", "Test"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Complete this field with a valid value.")));
-        mvc.perform(optionPost(regionOption).param("regionTagId", heritage.id().toString()))
+        mvc.perform(optionPost(options + "/0").param("target", "country:" + armenia.id()))
                 .andExpect(content().string(containsString("Only the designated single-choice region question")));
+        mvc.perform(optionPost(regionOption).param("target", "region:9999999"))
+                .andExpect(content().string(containsString("Each choice needs a region")));
         mvc.perform(optionPost(regionOption))
                 .andExpect(content().string(containsString("Each choice needs a region")));
-        mvc.perform(optionPost(regionOption).param("regionTagId", lori.id().toString()))
+        mvc.perform(editorPost(noPrefPath).param("key", "no-preference").param("order", "50").param("active", "true")
+                        .param("hy", "ՀՀ").param("en", "No preference").param("ru", "Нет")
+                        .param("target", "country:" + armenia.id())
+                        .param("revision", editorRevision(noPrefPath)))
+                .andExpect(content().string(containsString("Only the designated single-choice region question")));
+        mvc.perform(optionPost(regionOption).param("target", "subregion:" + loriSub.id()))
                 .andExpect(redirectedUrl("/staff/editor/questionnaire"));
 
         mvc.perform(editorPost(mappings + "/0").param("tagId", lori.id().toString()).param("weight", "1"))
@@ -904,7 +1005,7 @@ class QuestionnaireControllerTests {
                         .param("required", "true").param("hy", "Նոր հարց").param("en", "New question")
                         .param("ru", "Новый вопрос").param("revision", editorRevision(path)).header("HX-Request", "true"))
                 .andExpect(redirectedUrl("/staff/editor/questionnaire"));
-        mvc.perform(editorPost(optionPath).param("key", option.key()).param("order", "10")
+        mvc.perform(editorPost(optionPath).param("key", option.key()).param("order", "10").param("active", "true")
                         .param("hy", "Նոր տարբերակ").param("en", "New option").param("ru", "Новый вариант")
                         .param("revision", editorRevision(optionPath)))
                 .andExpect(redirectedUrl("/staff/editor/questionnaire"));
@@ -920,6 +1021,17 @@ class QuestionnaireControllerTests {
         assertThat(saved.options().getFirst().label(TourLanguage.HY)).isEqualTo("Նոր տարբերակ");
         assertThat(saved.options().getFirst().label(TourLanguage.EN)).isEqualTo("New option");
         assertThat(saved.options().getFirst().label(TourLanguage.RU)).isEqualTo("Новый вариант");
+    }
+
+    private void activateRegionOption(String optionKey, Subregion subregion) {
+        var regionQuestion = questions.findByKey("traveler-region").orElseThrow();
+        var option = regionQuestion.options().stream()
+                .filter(candidate -> optionKey.equals(candidate.key()))
+                .findFirst().orElseThrow();
+        option.update(option.displayOrder(), true, option.label(TourLanguage.HY),
+                option.label(TourLanguage.EN), option.label(TourLanguage.RU));
+        option.assignSubregionTarget(subregion);
+        questions.saveAndFlush(regionQuestion);
     }
 
     @Test

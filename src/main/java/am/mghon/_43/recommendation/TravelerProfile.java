@@ -8,13 +8,25 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * The current selections used for scoring and the independently requested region.
+ * The current selections used for scoring and the independently requested destination target.
  */
-public record TravelerProfile(List<AnswerMapping> selectedMappings, Optional<String> requestedRegionKey) {
+public record TravelerProfile(List<AnswerMapping> selectedMappings, Optional<GeographicTarget> requestedTarget) {
 
     public TravelerProfile {
         selectedMappings = List.copyOf(selectedMappings);
-        Objects.requireNonNull(requestedRegionKey);
+        Objects.requireNonNull(requestedTarget);
+    }
+
+    public sealed interface GeographicTarget permits RegionTarget, CountryTarget, SubregionTarget {
+    }
+
+    public record RegionTarget(long regionId) implements GeographicTarget {
+    }
+
+    public record CountryTarget(long countryId) implements GeographicTarget {
+    }
+
+    public record SubregionTarget(long subregionId) implements GeographicTarget {
     }
 
     public record TagKey(TagCategory category, String key) {

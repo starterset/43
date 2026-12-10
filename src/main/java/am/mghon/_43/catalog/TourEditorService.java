@@ -30,7 +30,7 @@ public class TourEditorService {
     }
 
     private static void validatePublication(TourTemplate template, TranslationCopy copy) {
-        List<String> missing = missingSharedFields(TemplateDetails.from(template), template.tags());
+        List<String> missing = missingSharedFields(template, TemplateDetails.from(template), template.tags());
         if (copy.title().isBlank()) {
             missing.add("title");
         }
@@ -49,7 +49,7 @@ public class TourEditorService {
         rejectMissingFields(missing);
     }
 
-    private static List<String> missingSharedFields(TemplateDetails details, Set<Tag> assigned) {
+    private static List<String> missingSharedFields(TourTemplate template, TemplateDetails details, Set<Tag> assigned) {
         List<String> missing = new ArrayList<>();
         if (details.pace() == null) {
             missing.add("pace");
@@ -60,8 +60,8 @@ public class TourEditorService {
         if (assigned.stream().noneMatch(tag -> tag.category() == TagCategory.INTEREST)) {
             missing.add("interestTags");
         }
-        if (assigned.stream().noneMatch(tag -> tag.category() == TagCategory.REGION)) {
-            missing.add("regionTags");
+        if (template.countries().isEmpty()) {
+            missing.add("countries");
         }
         return missing;
     }
@@ -70,6 +70,14 @@ public class TourEditorService {
         if (!missing.isEmpty()) {
             throw new CatalogEditException(REQUIRED_FOR_PUBLICATION, missing);
         }
+    }
+
+    private static Set<Tag> mergeHistoricalRegionTags(TourTemplate template, Set<Tag> editableTags) {
+        Set<Tag> combined = new HashSet<>(editableTags);
+        template.tags().stream()
+                .filter(tag -> tag.category() == TagCategory.REGION)
+                .forEach(combined::add);
+        return combined;
     }
 
     public long createTemplate(TemplateDetails details) {
@@ -85,8 +93,8 @@ public class TourEditorService {
         TourTemplate template = lockCurrentTemplate(templateId, original);
         TemplateDetails details = values.details();
         validateMonths(details);
-        Set<Tag> assigned = resolveTags(values.tagIds());
-        validateSharedEdit(templateId, details, assigned);
+        Set<Tag> assigned = mergeHistoricalRegionTags(template, resolveTags(values.tagIds()));
+        validateSharedEdit(template, details, assigned);
         template.changeDetails(details.pace(), details.suitableMonths());
         template.assignTags(assigned);
     }
@@ -94,20 +102,21 @@ public class TourEditorService {
     public void updateTemplate(long templateId, TemplateValues original, TemplateDetails details) {
         TourTemplate template = lockCurrentTemplate(templateId, original);
         validateMonths(details);
-        validateSharedEdit(templateId, details, template.tags());
+        validateSharedEdit(template, details, template.tags());
         template.changeDetails(details.pace(), details.suitableMonths());
     }
 
     public void assignTags(long templateId, TemplateValues original, Set<Long> tagIds) {
         TourTemplate template = lockCurrentTemplate(templateId, original);
-        Set<Tag> assigned = resolveTags(tagIds);
-        validateSharedEdit(templateId, original.details(), assigned);
+        Set<Tag> assigned = mergeHistoricalRegionTags(template, resolveTags(tagIds));
+        validateSharedEdit(template, original.details(), assigned);
         template.assignTags(assigned);
     }
 
     private Set<Tag> resolveTags(Set<Long> tagIds) {
         Set<Tag> assigned = new HashSet<>(tags.findAllById(tagIds));
-        if (assigned.size() != tagIds.size() || assigned.stream().anyMatch(tag -> tag.category() == TagCategory.PACE)) {
+        if (assigned.size() != tagIds.size()
+                || assigned.stream().anyMatch(tag -> tag.category() == TagCategory.PACE || tag.category() == TagCategory.REGION)) {
             throw new CatalogEditException(INVALID_VALUE, "tagIds");
         }
         return assigned;
@@ -176,9 +185,9 @@ public class TourEditorService {
         return translation;
     }
 
-    private void validateSharedEdit(long templateId, TemplateDetails details, Set<Tag> assigned) {
-        if (translations.existsByTemplateIdAndStatus(templateId, PUBLISHED)) {
-            rejectMissingFields(missingSharedFields(details, assigned));
+    private void validateSharedEdit(TourTemplate template, TemplateDetails details, Set<Tag> assigned) {
+        if (translations.existsByTemplateIdAndStatus(template.id(), PUBLISHED)) {
+            rejectMissingFields(missingSharedFields(template, details, assigned));
         }
     }
 
@@ -199,7 +208,10 @@ public class TourEditorService {
 
         public static TemplateValues from(TourTemplate template) {
             return new TemplateValues(TemplateDetails.from(template),
-                    template.tags().stream().map(Tag::id).collect(Collectors.toSet()));
+                    template.tags().stream()
+                            .filter(tag -> tag.category() != TagCategory.REGION)
+                            .map(Tag::id)
+                            .collect(Collectors.toSet()));
         }
     }
 

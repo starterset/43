@@ -58,6 +58,12 @@ class RecommendationServiceIntegrationTests {
     QuestionnaireScoringWeightRepository weights;
     @Autowired
     SeasonalRateRepository rates;
+    @Autowired
+    RegionRepository regions;
+    @Autowired
+    CountryRepository countries;
+    @Autowired
+    SubregionRepository subregions;
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry properties) {
@@ -67,29 +73,121 @@ class RecommendationServiceIntegrationTests {
     }
 
     @Test
-    void shouldFilterByActivePublicationLanguageBeforeApplyingTheRequestedRegion() {
+    void shouldFilterByActivePublicationLanguageBeforeApplyingGeographicTargets() {
         var history = historyTag();
-        var lori = tag("lori", REGION, new TagLabels("Լոռի", "Lori", "Лори"));
-        var tavush = tag("tavush", REGION, new TagLabels("Տավուշ", "Tavush", "Тавуш"));
-        var bothRegions = template(history, lori, tavush);
-        translate(bothRegions, HY, PUBLISHED, "Լոռի և Տավուշ");
-        var tavushOnly = template(history, tavush);
+        var loriTag = tag("legacy-lori", REGION, new TagLabels("Լոռի", "Lori", "Лори"));
+        var caucs = region("caucasus", "Կովկաս", "Caucasus", "Кавказ");
+        var outbound = region("outbound", "Եվրոպա", "Europe", "Европа");
+        var armenia = country(caucs, "armenia", "Հայաստան", "Armenia", "Армения");
+        var georgia = country(caucs, "georgia", "Վրաստան", "Georgia", "Грузия");
+        var italy = country(outbound, "italy", "Իտալիա", "Italy", "Италия");
+        var lori = subregion(armenia, "lori", "Լոռի", "Lori", "Лори");
+        var tavush = subregion(armenia, "tavush", "Տավուշ", "Tavush", "Тавуш");
+
+        var bothSubregions = template(Set.of(armenia), Set.of(lori, tavush), history, loriTag);
+        translate(bothSubregions, HY, PUBLISHED, "Լոռի և Տավուշ");
+        var loriOnly = template(Set.of(armenia), Set.of(lori), history);
+        translate(loriOnly, EN, PUBLISHED, "Lori only");
+        var tavushOnly = template(Set.of(armenia), Set.of(tavush), history);
         translate(tavushOnly, HY, PUBLISHED, "Տավուշ");
-        var englishOnly = template(history, lori);
-        translate(englishOnly, EN, PUBLISHED, "Lori");
-        var draft = template(history, lori);
+        var multiCountry = template(Set.of(armenia, georgia), Set.of(lori), history);
+        translate(multiCountry, HY, PUBLISHED, "Հայաստան և Վրաստան");
+        var outboundTour = template(Set.of(italy), Set.of(), history);
+        translate(outboundTour, HY, PUBLISHED, "Իտալիա");
+        var draft = template(Set.of(armenia), Set.of(lori), history);
         translate(draft, HY, DRAFT, "Սևագիր");
         translate(draft, RU, PUBLISHED, "Лори");
-        var withdrawn = template(history, lori);
+        var withdrawn = template(Set.of(armenia), Set.of(lori), history);
         translate(withdrawn, HY, WITHDRAWN, "Հեռացված");
         translate(withdrawn, EN, PUBLISHED, "Lori in English");
 
-        assertThat(service.recommend(profile("lori", HISTORY), ARMENIAN, null, null))
-                .extracting(Recommendation::templateId).containsExactly(bothRegions.id());
+        // Subregion: Lori includes bothSubregions and multiCountry in HY, excludes tavushOnly, excludes EN/draft/withdrawn.
+        assertThat(service.recommend(profile(new TravelerProfile.SubregionTarget(lori.id()), HISTORY),
+                ARMENIAN, null, null))
+                .extracting(Recommendation::templateId)
+                .containsExactly(bothSubregions.id(), multiCountry.id());
+        // Subregion: Tavush includes bothSubregions and tavushOnly, excludes multiCountry.
+        assertThat(service.recommend(profile(new TravelerProfile.SubregionTarget(tavush.id()), HISTORY),
+                ARMENIAN, null, null))
+                .extracting(Recommendation::templateId)
+                .containsExactly(bothSubregions.id(), tavushOnly.id());
+        // Country: Georgia matches only multiCountry in HY.
+        assertThat(service.recommend(profile(new TravelerProfile.CountryTarget(georgia.id()), HISTORY),
+                ARMENIAN, null, null))
+                .extracting(Recommendation::templateId)
+                .containsExactly(multiCountry.id());
+        // Region: Caucasus matches top 3 Caucasus tours in HY, excluding outboundTour.
+        assertThat(service.recommend(profile(new TravelerProfile.RegionTarget(caucs.id()), HISTORY),
+                ARMENIAN, null, null))
+                .extracting(Recommendation::templateId)
+                .containsExactly(bothSubregions.id(), tavushOnly.id(), multiCountry.id());
+        assertThat(service.recommend(profile(new TravelerProfile.RegionTarget(outbound.id()), HISTORY),
+                ARMENIAN, null, null))
+                .extracting(Recommendation::templateId)
+                .containsExactly(outboundTour.id());
+        // No preference matches regardless of geography, ranked in active language order (limit 3).
         assertThat(service.recommend(profile(null, HISTORY), ARMENIAN, null, null))
-                .extracting(Recommendation::templateId).containsExactly(bothRegions.id(), tavushOnly.id());
-        assertThat(service.recommend(profile("lori", HISTORY), Locale.ENGLISH, null, null))
-                .extracting(Recommendation::templateId).containsExactly(englishOnly.id(), withdrawn.id());
+                .extracting(Recommendation::templateId)
+                .containsExactly(bothSubregions.id(), tavushOnly.id(), multiCountry.id());
+        // EN filters to published EN translations before matching Lori.
+        assertThat(service.recommend(profile(new TravelerProfile.SubregionTarget(lori.id()), HISTORY),
+                Locale.ENGLISH, null, null))
+                .extracting(Recommendation::templateId)
+                .containsExactly(loriOnly.id(), withdrawn.id());
+    }
+
+    @Test
+    void shouldKeepWorkedAdr0002ScoresUnchangedWithoutScoringGeography() {
+        var history = historyTag();
+        var nature = tag("nature", INTEREST, new TagLabels("Բնություն", "Nature", "Природа"));
+        var historicalRegion = tag("legacy-region", REGION, new TagLabels("Շրջան", "Region", "Регион"));
+        var caucs = region("caucasus", "Կովկաս", "Caucasus", "Кавказ");
+        var armenia = country(caucs, "armenia", "Հայաստան", "Armenia", "Армения");
+        var lori = subregion(armenia, "lori", "Լոռի", "Lori", "Лори");
+
+        var tourA = templates.save(new TourTemplate(TourPace.RELAXED, Set.of(history, historicalRegion), Set.of(5)));
+        tourA.assignCountries(Set.of(armenia));
+        tourA.assignSubregions(Set.of(lori));
+        templates.save(tourA);
+        translate(tourA, EN, PUBLISHED, "Template A");
+
+        var tourB = templates.save(new TourTemplate(TourPace.RELAXED, Set.of(nature, historicalRegion), Set.of(5)));
+        tourB.assignCountries(Set.of(armenia));
+        tourB.assignSubregions(Set.of(lori));
+        templates.save(tourB);
+        translate(tourB, EN, PUBLISHED, "Template B");
+
+        var tourC = templates.save(new TourTemplate(TourPace.ACTIVE, Set.of(historicalRegion), Set.of(5)));
+        tourC.assignCountries(Set.of(armenia));
+        tourC.assignSubregions(Set.of(lori));
+        templates.save(tourC);
+        translate(tourC, EN, PUBLISHED, "Template C");
+
+        weights.save(new QuestionnaireScoringWeight(new QuestionnaireTagKey(INTEREST, "history"), new BigDecimal("3")));
+        weights.save(new QuestionnaireScoringWeight(new QuestionnaireTagKey(INTEREST, "nature"), new BigDecimal("2")));
+        weights.save(new QuestionnaireScoringWeight(new QuestionnaireTagKey(PACE, "relaxed"), new BigDecimal("2")));
+        weights.save(new QuestionnaireScoringWeight(new QuestionnaireTagKey(REGION, "legacy-region"), new BigDecimal("100")));
+
+        var workedProfile = new TravelerProfile(List.of(
+                new AnswerMapping(HISTORY, new BigDecimal("1.0")),
+                new AnswerMapping(new TagKey(INTEREST, "nature"), new BigDecimal("0.5")),
+                new AnswerMapping(RELAXED, new BigDecimal("1.0")),
+                new AnswerMapping(new TagKey(REGION, "legacy-region"), new BigDecimal("100"))),
+                Optional.of(new TravelerProfile.SubregionTarget(lori.id())));
+
+        var results = service.recommend(workedProfile, Locale.ENGLISH, null, null);
+        assertThat(results).hasSize(2);
+        assertThat(results.get(0).templateId()).isEqualTo(tourA.id());
+        assertThat(results.get(0).score().numerator()).isEqualTo(java.math.BigInteger.valueOf(5));
+        assertThat(results.get(0).score().denominator()).isEqualTo(java.math.BigInteger.valueOf(6));
+        assertThat(results.get(0).reasons()).extracting(MatchReason::key)
+                .containsExactly(HISTORY, RELAXED);
+
+        assertThat(results.get(1).templateId()).isEqualTo(tourB.id());
+        assertThat(results.get(1).score().numerator()).isEqualTo(java.math.BigInteger.valueOf(3));
+        assertThat(results.get(1).score().denominator()).isEqualTo(java.math.BigInteger.valueOf(6));
+        assertThat(results.get(1).reasons()).extracting(MatchReason::key)
+                .containsExactly(new TagKey(INTEREST, "nature"), RELAXED);
     }
 
     @ParameterizedTest
@@ -152,8 +250,27 @@ class RecommendationServiceIntegrationTests {
         return tags.findById(tagEditor.createTag(code, category, labels)).orElseThrow();
     }
 
+    private Region region(String key, String hy, String en, String ru) {
+        return regions.saveAndFlush(new Region(key, new DestinationNames(hy, en, ru), 10, null));
+    }
+
+    private Country country(Region region, String key, String hy, String en, String ru) {
+        return countries.saveAndFlush(new Country(region, key, new DestinationNames(hy, en, ru), 10, null));
+    }
+
+    private Subregion subregion(Country country, String key, String hy, String en, String ru) {
+        return subregions.saveAndFlush(new Subregion(country, key, new DestinationNames(hy, en, ru), 10));
+    }
+
     private TourTemplate template(Tag... tags) {
         return templates.save(new TourTemplate(TourPace.RELAXED, Set.of(tags), Set.of(5)));
+    }
+
+    private TourTemplate template(Set<Country> assignedCountries, Set<Subregion> assignedSubregions, Tag... tags) {
+        var tour = templates.save(new TourTemplate(TourPace.RELAXED, Set.of(tags), Set.of(5)));
+        tour.assignCountries(assignedCountries);
+        tour.assignSubregions(assignedSubregions);
+        return templates.saveAndFlush(tour);
     }
 
     private void translate(TourTemplate template, TourLanguage language, TranslationStatus status, String title) {
@@ -161,12 +278,12 @@ class RecommendationServiceIntegrationTests {
                 "Who it suits", "Signature experience", "Itinerary"));
     }
 
-    private TravelerProfile profile(String region, TagKey... keys) {
+    private TravelerProfile profile(TravelerProfile.GeographicTarget target, TagKey... keys) {
         var mappings = List.of(keys).stream().map(key -> {
             weights.save(new QuestionnaireScoringWeight(new QuestionnaireTagKey(key.category(), key.key()),
                     BigDecimal.ONE));
             return new AnswerMapping(key, BigDecimal.ONE);
         }).toList();
-        return new TravelerProfile(mappings, Optional.ofNullable(region));
+        return new TravelerProfile(mappings, Optional.ofNullable(target));
     }
 }

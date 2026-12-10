@@ -12,7 +12,7 @@
                    th:href="${dates
                        ? (#strings.isEmpty(form.departureDate()) and !#strings.isEmpty(form.preferredMonth())
                            ? '#questionnaire-month' : '#questionnaire-departure')
-                       : (question.options().isEmpty() ? '#questionnaire-question' : '#questionnaire-choice-0')}"
+                       : (question.activeOptions().isEmpty() ? '#questionnaire-question' : '#questionnaire-choice-0')}"
                    th:text="#{${error}}"></a>
             </li>
         </ul>
@@ -35,7 +35,7 @@
         </th:block>
         <th:block th:unless="${dates}">
             <label class="flex min-h-11 items-center gap-4 rounded-control border border-basalt bg-white px-3 py-2"
-                   th:each="option, status : ${question.options()}">
+                   th:each="option, status : ${question.activeOptions()}">
                 <input class="shrink-0 accent-sevan" name="choices"
                        th:aria-describedby="${errors.isEmpty() ? null : 'questionnaire-errors'}"
                        th:aria-invalid="${errors.isEmpty() ? null : true}"

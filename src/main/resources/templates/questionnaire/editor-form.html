@@ -63,23 +63,34 @@
             <label class="block"><input th:field="*{required}" type="checkbox"> <span
                     th:text="#{editor.questionnaire.field.required}"></span></label>
         </th:block>
-        <div th:if="${kind == 'option' and regionQuestion}">
-            <label for="regionTagId" th:text="#{editor.category.REGION}"></label>
-            <select class="field" th:attr="aria-invalid=${#fields.hasErrors('regionTagId') ? true : null},
-                            aria-describedby=${#fields.hasErrors('regionTagId') ? 'editor-error-regionTagId' : null}"
-                    th:field="*{regionTagId}">
-                <option th:text="#{editor.choose}" value=""></option>
-                <option th:each="tag : ${tags}" th:if="${tag.category().name() == 'REGION'}"
-                        th:text="${tag.label(language) + ' (' + tag.code() + ')'}" th:value="${tag.id()}"></option>
-            </select>
-            <th:block th:replace="~{editor/layout :: fieldError('regionTagId')}"></th:block>
-        </div>
+        <label class="block" th:if="${kind == 'option'}"><input th:field="*{active}" type="checkbox"> <span
+                th:text="#{editor.questionnaire.field.active}"></span></label>
         <div th:if="${kind == 'option' and regionQuestion and form.key() != 'no-preference'}">
-            <label for="regionWeight" th:text="#{editor.questionnaire.field.weight}"></label>
-            <input class="field" inputmode="decimal" th:attr="aria-invalid=${#fields.hasErrors('regionWeight') ? true : null},
-                            aria-describedby=${#fields.hasErrors('regionWeight') ? 'editor-error-regionWeight' : null}"
-                   th:field="*{regionWeight}">
-            <th:block th:replace="~{editor/layout :: fieldError('regionWeight')}"></th:block>
+            <label for="target" th:text="#{editor.destination.reconciliation.target}"></label>
+            <select class="field" th:attr="aria-invalid=${#fields.hasErrors('target') ? true : null},
+                            aria-describedby=${#fields.hasErrors('target') ? 'editor-error-target' : null}"
+                    th:field="*{target}">
+                <option th:text="#{editor.destination.reconciliation.chooseTarget}" value=""></option>
+                <optgroup th:if="${!#lists.isEmpty(regions)}"
+                          th:label="#{editor.destination.reconciliation.regionsGroup}">
+                    <option th:each="region : ${regions}"
+                            th:text="${region.names.in(language)}"
+                            th:value="${'region:' + region.id}"></option>
+                </optgroup>
+                <optgroup th:if="${!#lists.isEmpty(countries)}"
+                          th:label="#{editor.destination.reconciliation.countriesGroup}">
+                    <option th:each="country : ${countries}"
+                            th:text="#{editor.destination.countryInRegion(${country.names.in(language)},${country.regionNames.in(language)})}"
+                            th:value="${'country:' + country.id}"></option>
+                </optgroup>
+                <optgroup th:if="${!#lists.isEmpty(subregions)}"
+                          th:label="#{editor.destination.reconciliation.subregionsGroup}">
+                    <option th:each="subregion : ${subregions}"
+                            th:text="#{editor.destination.subregionInCountry(${subregion.names.in(language)},${subregion.countryNames.in(language)},${subregion.regionNames.in(language)})}"
+                            th:value="${'subregion:' + subregion.id}"></option>
+                </optgroup>
+            </select>
+            <th:block th:replace="~{editor/layout :: fieldError('target')}"></th:block>
         </div>
         <th:block th:if="${kind == 'mapping'}">
             <div>

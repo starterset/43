@@ -1,0 +1,101 @@
+<!doctype html>
+<html th:replace="~{editor/layout :: page(#{editor.destination.reconciliation}, ~{::section})}"
+      xmlns:th="http://www.thymeleaf.org">
+<section class="space-y-4">
+    <a class="underline" th:href="@{/staff/editor/destinations}" th:text="#{editor.destinations}"></a>
+    <th:block th:replace="~{editor/layout :: domainError}"></th:block>
+    <div class="panel editor-error" role="status" th:if="${reconciliation.hasUnresolved}">
+        <p class="font-semibold" th:text="#{editor.destination.unresolved}"></p>
+    </div>
+    <p th:if="${reconciliation.rows.isEmpty()}" th:text="#{editor.destination.reconciliation.empty}"></p>
+    <ul class="space-y-4" th:if="${!reconciliation.rows.isEmpty()}">
+        <li class="editor-row space-y-4" th:each="row : ${reconciliation.rows}">
+            <div class="space-y-2">
+                <p class="editor-status" th:attr="data-status=${row.ready ? 'PUBLISHED' : 'WITHDRAWN'}"
+                   th:text="${row.ready ? #messages.msg('editor.destination.reconciliation.resolved') : #messages.msg('editor.destination.unresolved')}"></p>
+                <p>
+                    <span class="font-semibold" th:text="#{editor.destination.reconciliation.tagId}"></span>:
+                    <span th:text="${row.tagId}"></span>
+                    ·
+                    <span class="font-semibold" th:text="#{editor.destination.legacyKey}"></span>:
+                    <code th:text="${row.tagCode}"></code>
+                </p>
+                <p>
+                    <span class="font-semibold" th:text="#{editor.destination.reconciliation.names}"></span>:
+                    HY: <span th:text="${row.labelHy}"></span> ·
+                    EN: <span th:text="${row.labelEn}"></span> ·
+                    RU: <span th:text="${row.labelRu}"></span>
+                </p>
+                <div class="space-y-2">
+                    <p class="font-semibold" th:text="#{editor.destination.reconciliation.options}"></p>
+                    <p th:if="${row.options.isEmpty()}" th:text="#{editor.destination.reconciliation.noOptions}"></p>
+                    <ul class="list-disc ps-5" th:if="${!row.options.isEmpty()}">
+                        <li th:each="option : ${row.options}">
+                            <span th:text="${option.label(language)}"></span>
+                            (<code th:text="${option.questionKey}"></code> / <code th:text="${option.optionKey}"></code>)
+                        </li>
+                    </ul>
+                    <p class="field-error" th:if="${row.optionNeedsTarget}"
+                       th:text="#{editor.destination.reconciliation.optionNeedsTarget}"></p>
+                </div>
+                <div class="space-y-2">
+                    <p class="font-semibold" th:text="#{editor.destination.reconciliation.tours}"></p>
+                    <p th:if="${row.tours.isEmpty()}" th:text="#{editor.destination.reconciliation.noTours}"></p>
+                    <ul class="list-disc ps-5 space-y-2" th:if="${!row.tours.isEmpty()}">
+                        <li th:each="tour : ${row.tours}">
+                            <a class="underline" th:href="@{/staff/editor/tours/{id}/countries(id=${tour.tourId})}"
+                               th:text="${tour.title != null ? tour.title + ' (#' + tour.tourId + ')' : #messages.msg('editor.tour.identifier', tour.tourId)}"></a>
+                            <span th:if="${!tour.assignedCountries.isEmpty()}"
+                                  th:text="${' — ' + #strings.listJoin(tour.assignedCountries, ', ')}"></span>
+                            <a class="button-secondary" th:href="@{/staff/editor/tours/{id}/countries(id=${tour.tourId})}"
+                               th:if="${tour.needsCountry}"
+                               th:text="#{editor.destination.assignCountry}"></a>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+            <form class="space-y-2" method="post"
+                  th:action="@{/staff/editor/destinations/reconciliation/{tagId}(tagId=${row.tagId})}">
+                <input name="revision"
+                       th:value="${failedTagId == row.tagId and submittedRevision != null ? submittedRevision : row.revision}"
+                       type="hidden">
+                <label th:for="${'target-' + row.tagId}" th:text="#{editor.destination.reconciliation.target}"></label>
+                <select class="field" name="target" th:id="${'target-' + row.tagId}"
+                        th:with="selectedTarget=${failedTagId == row.tagId ? submittedTarget : row.targetValue}">
+                    <option th:selected="${selectedTarget == null or selectedTarget == ''}"
+                            th:text="#{editor.destination.reconciliation.chooseTarget}" value=""></option>
+                    <optgroup th:if="${!#lists.isEmpty(regions)}"
+                              th:label="#{editor.destination.reconciliation.regionsGroup}">
+                        <option th:each="region : ${regions}"
+                                th:selected="${selectedTarget == optVal}"
+                                th:text="${region.names.in(language)}"
+                                th:value="${optVal}"
+                                th:with="optVal=${'region:' + region.id}"></option>
+                    </optgroup>
+                    <optgroup th:if="${!#lists.isEmpty(countries)}"
+                              th:label="#{editor.destination.reconciliation.countriesGroup}">
+                        <option th:each="country : ${countries}"
+                                th:selected="${selectedTarget == optVal}"
+                                th:text="#{editor.destination.countryInRegion(${country.names.in(language)},${country.regionNames.in(language)})}"
+                                th:value="${optVal}"
+                                th:with="optVal=${'country:' + country.id}"></option>
+                    </optgroup>
+                    <optgroup th:if="${!#lists.isEmpty(subregions)}"
+                              th:label="#{editor.destination.reconciliation.subregionsGroup}">
+                        <option th:each="subregion : ${subregions}"
+                                th:selected="${selectedTarget == optVal}"
+                                th:text="#{editor.destination.subregionInCountry(${subregion.names.in(language)},${subregion.countryNames.in(language)},${subregion.regionNames.in(language)})}"
+                                th:value="${optVal}"
+                                th:with="optVal=${'subregion:' + subregion.id}"></option>
+                    </optgroup>
+                    <option th:selected="${selectedTarget == 'broad'}"
+                            th:text="#{editor.destination.reconciliation.broad}" value="broad"></option>
+                </select>
+                <p class="field-error" th:if="${failedTagId == row.tagId and targetError != null}"
+                   th:text="#{${targetError}}"></p>
+                <button class="button-primary" th:text="#{editor.save}"></button>
+            </form>
+        </li>
+    </ul>
+</section>
+</html>

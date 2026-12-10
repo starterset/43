@@ -39,6 +39,8 @@ class DestinationCatalogPersistenceTests {
     @Autowired
     CountryRepository countries;
     @Autowired
+    SubregionRepository subregions;
+    @Autowired
     TourTemplateRepository templates;
     @Autowired
     TourTranslationRepository translations;
@@ -118,6 +120,104 @@ class DestinationCatalogPersistenceTests {
         country(first, "example", 10);
         country(second, "example", 10);
         assertSqlState("23505", () -> country(first, "example", 20));
+    }
+
+    @Test
+    void shouldEnforceSubregionKeyUniquenessWithinACountry() {
+        var region = region("caucasus", 10);
+        var armenia = country(region, "armenia", 10);
+        var georgia = country(region, "georgia", 20);
+        subregion(armenia, "lori", 10);
+        subregion(georgia, "lori", 10);
+        assertSqlState("23505", () -> subregion(armenia, "lori", 20));
+    }
+
+    @Test
+    void shouldRejectBlankSubregionLocalizedNames() {
+        var region = region("caucasus", 10);
+        var armenia = country(region, "armenia", 10);
+        assertSqlState("23514", () -> subregions.saveAndFlush(new Subregion(armenia, "blank",
+                new DestinationNames(" \t", NAMES.en(), NAMES.ru()), 0)));
+    }
+
+    @Test
+    void shouldConstrainTourTemplateSubregionToAssignedParentCountry() {
+        var region = region("caucasus", 10);
+        var armenia = country(region, "armenia", 10);
+        var georgia = country(region, "georgia", 20);
+        var lori = subregion(armenia, "lori", 10);
+        var unassignedTour = tour(georgia);
+        entities.flush();
+
+        assertSqlState("23503", () -> {
+            entities.createNativeQuery("INSERT INTO tour_template_subregion (tour_template_id, subregion_id) VALUES (:t, :s)")
+                    .setParameter("t", unassignedTour.id())
+                    .setParameter("s", lori.id())
+                    .executeUpdate();
+            entities.flush();
+        });
+    }
+
+    @Test
+    void shouldRestrictRemovingAssignedCountryWhileChildSubregionExists() {
+        var region = region("caucasus", 10);
+        var armenia = country(region, "armenia", 10);
+        var lori = subregion(armenia, "lori", 10);
+        var tour = tour(armenia);
+        tour.assignSubregions(Set.of(lori));
+        entities.flush();
+
+        assertSqlState("23503", () -> {
+            entities.createNativeQuery("DELETE FROM tour_template_country WHERE tour_template_id = :t AND country_id = :c")
+                    .setParameter("t", tour.id())
+                    .setParameter("c", armenia.id())
+                    .executeUpdate();
+            entities.flush();
+        });
+    }
+
+    @Test
+    void shouldEnforceTypedOptionTargetConstraintsAtDatabaseLevel() {
+        var region = region("caucasus", 10);
+        var armenia = country(region, "armenia", 10);
+        var lori = subregion(armenia, "lori", 10);
+        entities.flush();
+
+        // Single target constraint: cannot set both country and subregion.
+        assertSqlState("23514", () -> {
+            entities.createNativeQuery("""
+                            UPDATE questionnaire_option
+                            SET target_country_id = :c, target_subregion_id = :s
+                            WHERE option_key = 'lori-region'
+                            """)
+                    .setParameter("c", armenia.id())
+                    .setParameter("s", lori.id())
+                    .executeUpdate();
+        });
+
+        // No-preference must remain untargeted.
+        assertSqlState("23514", () -> {
+            entities.createNativeQuery("""
+                            UPDATE questionnaire_option o
+                            SET target_country_id = :c
+                            FROM questionnaire_question q
+                            WHERE o.question_id = q.id AND q.question_key = 'traveler-region' AND o.option_key = 'no-preference'
+                            """)
+                    .setParameter("c", armenia.id())
+                    .executeUpdate();
+        });
+
+        // Only traveler-region single-choice question can use geographic targets.
+        assertSqlState("23514", () -> {
+            entities.createNativeQuery("""
+                            UPDATE questionnaire_option o
+                            SET target_region_id = :r
+                            FROM questionnaire_question q
+                            WHERE o.question_id = q.id AND q.question_key = 'traveler-interests' AND o.option_key = 'cultural-heritage'
+                            """)
+                    .setParameter("r", region.id())
+                    .executeUpdate();
+        });
     }
 
     @Test
@@ -207,6 +307,10 @@ class DestinationCatalogPersistenceTests {
 
     private Country country(Region region, String key, int order) {
         return countries.saveAndFlush(new Country(region, key, NAMES, order, null));
+    }
+
+    private Subregion subregion(Country country, String key, int order) {
+        return subregions.saveAndFlush(new Subregion(country, key, NAMES, order));
     }
 
     private TourTemplate tour(Country... destinations) {

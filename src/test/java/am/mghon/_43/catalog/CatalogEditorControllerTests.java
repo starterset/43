@@ -105,6 +105,10 @@ class CatalogEditorControllerTests {
     @MockitoBean
     CountryRepository countries;
     @MockitoBean
+    SubregionRepository subregions;
+    @MockitoBean
+    LegacyRegionMappingRepository legacyRegionMappings;
+    @MockitoBean
     QuestionnaireScoringWeightRepository scoringWeights;
     @MockitoBean
     QuestionnaireJourneyRepository journeys;
@@ -189,7 +193,7 @@ class CatalogEditorControllerTests {
                 root + "/services", root + "/services/new", root + "/services/3/translations/EN",
                 root + "/blog", root + "/blog/new", root + "/blog/3/translations/EN",
                 root + "/pages", root + "/pages/about/translations/EN", root + "/pages/contacts/translations/RU",
-                root + "/destinations", root + "/destinations/new",
+                root + "/destinations", root + "/destinations/new", root + "/destinations/reconciliation",
                 root + "/questionnaire", root + "/questionnaire/questions/0")) {
             mvc.perform(get(path).with(user("both")).cookie(new Cookie("language", language)))
                     .andExpect(status().isOk())
@@ -456,11 +460,11 @@ class CatalogEditorControllerTests {
         var draft = new TranslationValues(TranslationStatus.DRAFT, new TranslationCopy("Walking", "", "", "", ""));
         when(queries.translation(3, TourLanguage.EN)).thenReturn(Optional.of(draft));
         when(tours.publishTranslation(3, TourLanguage.EN, draft)).thenThrow(
-                new CatalogEditException(REQUIRED_FOR_PUBLICATION, "summary", "regionTags"));
+                new CatalogEditException(REQUIRED_FOR_PUBLICATION, "summary", "countries"));
         mvc.perform(submit(TRANSLATION + "/publish").param("revision", revision(TRANSLATION)))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Complete these fields")))
-                .andExpect(content().string(containsString("Region tags")));
+                .andExpect(content().string(containsString("Countries")));
         var copy = new TranslationCopy("Walking", "Summary", "Families", "Picnic", "Trail");
         var complete = new TranslationValues(TranslationStatus.DRAFT, copy);
         when(queries.translation(3, TourLanguage.EN)).thenReturn(Optional.of(complete));

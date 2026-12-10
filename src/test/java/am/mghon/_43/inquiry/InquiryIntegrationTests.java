@@ -796,20 +796,34 @@ class InquiryIntegrationTests {
 
         long legacyInquiryId = submitInquiry();
         String interest = createEditorTag(session, "forest-walking", "INTEREST", "Forest walking");
-        String region = createEditorTag(session, "lori", "REGION", "Lori");
+        String regionPath = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .multipart("/staff/editor/destinations/new")
+                        .session(session).with(csrf()).cookie(new Cookie("language", "en"))
+                        .param("hy", "Կովկաս").param("en", "Caucasus").param("ru", "Кавказ").param("displayOrder", "10"))
+                .andExpect(status().isFound()).andReturn().getResponse().getRedirectedUrl();
+        String countryPath = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .multipart(regionPath + "/countries/new")
+                        .session(session).with(csrf()).cookie(new Cookie("language", "en"))
+                        .param("hy", "Հայաստան").param("en", "Armenia").param("ru", "Армения").param("displayOrder", "10"))
+                .andExpect(status().isFound()).andReturn().getResponse().getRedirectedUrl();
+        String countryId = countryPath.substring(countryPath.lastIndexOf('/') + 1);
         String newTour = "/staff/editor/tours/new";
         mvc.perform(post(newTour).with(user(agent)).with(csrf())
-                        .param("pace", "RELAXED").param("suitableMonths", "5").param("tagIds", interest, region))
+                        .param("pace", "RELAXED").param("suitableMonths", "5").param("tagIds", interest))
                 .andExpect(status().isForbidden());
         String tour = mvc.perform(editorPost(newTour, session)
-                        .param("pace", "RELAXED").param("suitableMonths", "5").param("tagIds", interest, region))
+                        .param("pace", "RELAXED").param("suitableMonths", "5").param("tagIds", interest))
                 .andExpect(status().isFound()).andReturn().getResponse().getRedirectedUrl();
         assertThat(tour).matches("/staff/editor/tours/[0-9]+");
         long tourId = Long.parseLong(tour.substring(tour.lastIndexOf('/') + 1));
+        mvc.perform(editorPost(tour + "/countries", session)
+                        .param("revision", editorRevision(tour + "/countries", session))
+                        .param("countryIds", countryId))
+                .andExpect(status().isFound());
         assertThat(entityManager.createQuery("""
                 select tag.code from TourTemplate t join t.tags tag where t.id = :tourId
                 """, String.class).setParameter("tourId", tourId).getResultList())
-                .containsExactlyInAnyOrder("forest-walking", "lori");
+                .containsExactly("forest-walking");
         String detail = "/tours/" + tourId;
         String translation = tour + "/translations/EN";
         saveEditorCopy(session, translation, "Lori forest walk");
@@ -837,14 +851,16 @@ class InquiryIntegrationTests {
         long rateId = entityManager.createQuery("""
                 select r.id from SeasonalRate r where r.template.id = :tourId
                 """, Long.class).setParameter("tourId", tourId).getSingleResult();
-        mvc.perform(packageRequest(keys.issue(), tourId, "en").param("preferredMonth", "2027-05"))
+        mvc.perform(packageRequest(keys.issue(), tourId, "en",
+                        CatalogService.countryDestinationKey(Long.parseLong(countryId)))
+                        .param("preferredMonth", "2027-05"))
                 .andExpect(status().isSeeOther());
         var originalSnapshots = storedSnapshots();
         assertThat(originalSnapshots).extracting(StoredSnapshot::version).containsExactly(5, 5);
         assertThat(originalSnapshots.getFirst().inquiryId()).isEqualTo(legacyInquiryId);
 
         mvc.perform(editorPost(tour, session).param("revision", editorRevision(tour, session))
-                        .param("pace", "ACTIVE").param("suitableMonths", "5", "6").param("tagIds", interest, region))
+                        .param("pace", "ACTIVE").param("suitableMonths", "5", "6").param("tagIds", interest))
                 .andExpect(redirectedUrl(tour));
         mvc.perform(get(detail).param("lang", "en"))
                 .andExpect(content().string(containsString(">Active</dd>")));

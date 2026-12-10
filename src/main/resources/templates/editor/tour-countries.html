@@ -13,13 +13,28 @@
             <p th:if="${#lists.isEmpty(choices)}" th:text="#{editor.destination.noCountries}"></p>
             <div th:each="choice : ${choices}">
                 <label>
-                    <input th:attr="aria-invalid=${#fields.hasErrors('countryIds') or (domainError == 'editor.destination.invalidCountry') ? true : null},
-                                    aria-describedby=${#fields.hasErrors('countryIds') ? 'editor-error-countryIds' : ((domainError == 'editor.destination.invalidCountry') ? 'editor-domain-error' : null)}" th:field="*{countryIds}" th:value="${choice.id}"
+                    <input th:attr="aria-invalid=${#fields.hasErrors('countryIds') or domainError == 'editor.destination.invalidCountry' or domainError == 'editor.error.countryRequired' ? true : null},
+                                    aria-describedby=${#fields.hasErrors('countryIds') ? 'editor-error-countryIds' : ((domainError == 'editor.destination.invalidCountry' or domainError == 'editor.error.countryRequired') ? 'editor-domain-error' : null)}"
+                           th:field="*{countryIds}" th:value="${choice.id}"
                            type="checkbox">
                     <span th:text="#{editor.destination.countryInRegion(${choice.names.in(language)},${choice.regionNames.in(language)})}"></span>
                 </label>
             </div>
             <th:block th:replace="~{editor/layout :: fieldError('countryIds')}"></th:block>
+        </fieldset>
+        <fieldset class="space-y-2">
+            <legend th:text="#{editor.destination.subregions}"></legend>
+            <p th:if="${#lists.isEmpty(subregionChoices)}" th:text="#{editor.destination.noSubregions}"></p>
+            <div th:each="choice : ${subregionChoices}">
+                <label>
+                    <input th:attr="aria-invalid=${#fields.hasErrors('subregionIds') or (domainError == 'editor.destination.invalidSubregion') ? true : null},
+                                    aria-describedby=${#fields.hasErrors('subregionIds') ? 'editor-error-subregionIds' : ((domainError == 'editor.destination.invalidSubregion') ? 'editor-domain-error' : null)}"
+                           th:field="*{subregionIds}" th:value="${choice.id}"
+                           type="checkbox">
+                    <span th:text="#{editor.destination.subregionInCountry(${choice.names.in(language)},${choice.countryNames.in(language)},${choice.regionNames.in(language)})}"></span>
+                </label>
+            </div>
+            <th:block th:replace="~{editor/layout :: fieldError('subregionIds')}"></th:block>
         </fieldset>
         <button class="button-primary" th:text="#{editor.save}"></button>
     </form>

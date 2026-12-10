@@ -46,10 +46,13 @@ final class QuestionnaireEditorForms {
 
     record Option(@NotBlank(message = REQUIRED) @Size(max = 100, message = KEY) String key,
                   @NotNull(message = REQUIRED) @PositiveOrZero(message = REQUIRED) Integer order,
+                  Boolean active,
                   @NotBlank(message = REQUIRED) String hy, @NotBlank(message = REQUIRED) String en,
-                  @NotBlank(message = REQUIRED) String ru, Long regionTagId,
-                  @PositiveOrZero(message = NONNEGATIVE) @Digits(integer = 131072, fraction = 16383, message = RANGE)
-                  BigDecimal regionWeight, String revision) {
+                  @NotBlank(message = REQUIRED) String ru, String target, String revision) {
+        Option {
+            active = Boolean.TRUE.equals(active);
+            target = target == null ? "" : target.strip();
+        }
     }
 
     record Mapping(@PositiveOrZero(message = REQUIRED) Long tagId,

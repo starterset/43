@@ -25,6 +25,11 @@ public class TourTemplate {
             inverseJoinColumns = @JoinColumn(name = "country_id"))
     private Set<Country> countries = new HashSet<>();
 
+    @ManyToMany
+    @JoinTable(name = "tour_template_subregion", joinColumns = @JoinColumn(name = "tour_template_id"),
+            inverseJoinColumns = @JoinColumn(name = "subregion_id"))
+    private Set<Subregion> subregions = new HashSet<>();
+
     @OneToMany(mappedBy = "template")
     private Set<TourTranslation> translations = new HashSet<>();
 
@@ -61,6 +66,15 @@ public class TourTemplate {
         return Set.copyOf(countries);
     }
 
+    public void assignSubregions(Set<Subregion> subregions) {
+        this.subregions.clear();
+        this.subregions.addAll(subregions);
+    }
+
+    public Set<Subregion> subregions() {
+        return Set.copyOf(subregions);
+    }
+
     public Long id() {
         return id;
     }
@@ -75,5 +89,9 @@ public class TourTemplate {
 
     public Set<Integer> suitableMonths() {
         return Set.copyOf(suitableMonths);
+    }
+
+    Set<TourTranslation> translations() {
+        return Set.copyOf(translations);
     }
 }

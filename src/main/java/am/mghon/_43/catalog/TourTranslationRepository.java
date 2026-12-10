@@ -9,7 +9,8 @@ import java.util.List;
 import java.util.Optional;
 
 public interface TourTranslationRepository extends JpaRepository<TourTranslation, Long> {
-    @EntityGraph(attributePaths = {"template", "template.tags"})
+    @EntityGraph(attributePaths = {"template", "template.tags", "template.countries", "template.countries.region",
+            "template.subregions"})
     List<TourTranslation> findByLanguageAndStatus(TourLanguage language, TranslationStatus status);
 
     List<TourTranslation> findByLanguageAndStatusOrderByTitleAscTemplateIdAsc(
@@ -20,6 +21,8 @@ public interface TourTranslationRepository extends JpaRepository<TourTranslation
 
     List<TourTranslation> findByTemplateIdOrderByLanguage(long templateId);
 
+    @EntityGraph(attributePaths = {"template", "template.countries", "template.countries.region",
+            "template.subregions"})
     Optional<TourTranslation> findByTemplateIdAndLanguageAndStatus(
             long templateId, TourLanguage language, TranslationStatus status);
 

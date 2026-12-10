@@ -12,12 +12,15 @@ public interface QuestionnaireQuestionRepository extends JpaRepository<Questionn
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<QuestionnaireQuestion> findForUpdateById(long id);
 
-    @EntityGraph(attributePaths = "options.mappings")
+    @EntityGraph(attributePaths = {"options.mappings", "options.targetRegion",
+            "options.targetCountry.region", "options.targetSubregion.country.region"})
     List<QuestionnaireQuestion> findAllByOrderByDisplayOrderAscIdAsc();
 
-    @EntityGraph(attributePaths = "options.mappings")
+    @EntityGraph(attributePaths = {"options.mappings", "options.targetRegion",
+            "options.targetCountry.region", "options.targetSubregion.country.region"})
     Optional<QuestionnaireQuestion> findByKey(String key);
 
-    @EntityGraph(attributePaths = "options.mappings")
+    @EntityGraph(attributePaths = {"options.mappings", "options.targetRegion",
+            "options.targetCountry.region", "options.targetSubregion.country.region"})
     List<QuestionnaireQuestion> findByActiveTrueOrderByDisplayOrderAscIdAsc();
 }
