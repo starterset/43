@@ -3,28 +3,43 @@ package am.mghon._43.showcase;
 import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.catalog.TranslationStatus;
+import am.mghon._43.foundation.EditorRevision;
+import am.mghon._43.foundation.RichText;
+import am.mghon._43.inquiry.InquiryRepository;
+import am.mghon._43.staff.StaffAccount;
+import am.mghon._43.staff.StaffAccountRepository;
 import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
 
 import static am.mghon._43.catalog.CatalogEditException.Code.*;
 import static am.mghon._43.catalog.TranslationStatus.*;
 import static am.mghon._43.foundation.EditorRevision.revision;
 
 @Service
-@Transactional(readOnly = true)
 public class ServiceEditorService {
     private final ServiceTemplateRepository templates;
     private final ServiceTranslationRepository translations;
+    private final InquiryRepository inquiries;
+    private final StaffAccountRepository staffAccounts;
+    private final TransactionOperations writeTx;
 
-    ServiceEditorService(ServiceTemplateRepository templates, ServiceTranslationRepository translations) {
+    ServiceEditorService(ServiceTemplateRepository templates, ServiceTranslationRepository translations,
+                         InquiryRepository inquiries, StaffAccountRepository staffAccounts,
+                         ObjectProvider<PlatformTransactionManager> transactionManager) {
         this.templates = templates;
         this.translations = translations;
+        this.inquiries = inquiries;
+        this.staffAccounts = staffAccounts;
+        PlatformTransactionManager manager = transactionManager.getIfAvailable();
+        this.writeTx = manager == null ? TransactionOperations.withoutTransaction() : new TransactionTemplate(manager);
     }
 
     static String sharedRevision(ServiceTemplate template) {
@@ -40,7 +55,7 @@ public class ServiceEditorService {
     }
 
     private static void requireOriginal(String original, String current) {
-        if (!current.equals(original)) {
+        if (!EditorRevision.matches(original, current)) {
             throw new CatalogEditException(STALE_EDIT);
         }
     }
@@ -53,13 +68,13 @@ public class ServiceEditorService {
         if (blank(copy.title())) {
             missing.add("title");
         }
-        if (blank(copy.summary())) {
+        if (RichText.isBlank(copy.summary())) {
             missing.add("summary");
         }
-        if (blank(copy.description())) {
+        if (RichText.isBlank(copy.description())) {
             missing.add("description");
         }
-        if (blank(copy.callToAction())) {
+        if (RichText.isBlank(copy.callToAction())) {
             missing.add("callToAction");
         }
         if (!missing.isEmpty()) {
@@ -71,14 +86,55 @@ public class ServiceEditorService {
         return value == null || value.isBlank();
     }
 
+    private static String resolveTitle(ServiceTemplate template, List<ServiceTranslation> allTranslations,
+                                       TourLanguage language) {
+        return allTranslations.stream()
+                .filter(translation -> translation.language() == language && !blank(translation.title()))
+                .map(ServiceTranslation::title)
+                .findFirst()
+                .orElseGet(() -> allTranslations.stream()
+                        .filter(translation -> !blank(translation.title()))
+                        .min(Comparator.comparing(translation -> translation.language().name()))
+                        .map(ServiceTranslation::title)
+                        .orElse(template.serviceKey()));
+    }
+
+    private static String wholeObjectRevision(ServiceTemplate template, List<ServiceTranslation> allTranslations) {
+        List<Object> translationSnapshots = allTranslations.stream()
+                .sorted(Comparator.comparing(translation -> translation.language().name()))
+                .map(translation -> (Object) Arrays.asList(
+                        translation.language(),
+                        translation.status(),
+                        translation.title(),
+                        translation.summary(),
+                        translation.description(),
+                        translation.callToAction()))
+                .toList();
+        return revision(
+                template.id(),
+                template.serviceKey(),
+                template.displayOrder(),
+                template.createdBy() == null ? null : template.createdBy().id(),
+                translationSnapshots);
+    }
+
+    @Transactional(readOnly = true)
     List<ServiceTemplate> list() {
         return templates.findAllByOrderByDisplayOrderAscIdAsc();
     }
 
+    @Transactional(readOnly = true)
     ServiceTemplate template(long id) {
         return templates.findById(id).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
     }
 
+    @Transactional(readOnly = true)
+    String creatorLogin(long id) {
+        ServiceTemplate template = templates.findById(id).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
+        return template.createdBy() == null ? null : template.createdBy().login();
+    }
+
+    @Transactional(readOnly = true)
     Optional<TranslationValues> translation(long id, TourLanguage language) {
         template(id);
         return currentTranslation(id, language).map(TranslationValues::from);
@@ -86,11 +142,16 @@ public class ServiceEditorService {
 
     @Transactional
     long create(String key, int order) {
+        return create(key, order, null);
+    }
+
+    @Transactional
+    long create(String key, int order, String creatorLogin) {
         if (blank(key)) {
             throw new CatalogEditException(INVALID_VALUE, "serviceKey");
         }
         try {
-            return templates.saveAndFlush(new ServiceTemplate(key, order)).id();
+            return templates.saveAndFlush(new ServiceTemplate(key, order, resolveCreator(creatorLogin))).id();
         } catch (DataIntegrityViolationException error) {
             if (error.getCause() instanceof ConstraintViolationException violation
                     && "service_template_service_key_key".equals(violation.getConstraintName())) {
@@ -113,6 +174,7 @@ public class ServiceEditorService {
         ServiceTemplate template = lockTemplate(id);
         var current = currentTranslation(id, language);
         requireOriginal(original, translationRevision(current.map(TranslationValues::from)));
+        copy = copy.sanitized();
         if (current.isEmpty()) {
             translations.save(new ServiceTranslation(template, language, copy.title(), copy.summary(),
                     copy.description(), copy.callToAction()));
@@ -141,6 +203,49 @@ public class ServiceEditorService {
         translation.changeStatus(target);
     }
 
+    @Transactional(readOnly = true)
+    DeletePreview deletePreview(long id, TourLanguage language) {
+        ServiceTemplate template = templates.findById(id).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
+        List<ServiceTranslation> allTranslations = translations.findByTemplateIdOrderByLanguageAsc(id);
+        String creatorLogin = template.createdBy() == null ? null : template.createdBy().login();
+        List<String> dependencies = inquiries.existsByServiceId(id) ? List.of("inquiries") : List.of();
+        List<TourLanguage> published = allTranslations.stream()
+                .filter(translation -> translation.status() == PUBLISHED)
+                .map(ServiceTranslation::language)
+                .toList();
+        return new DeletePreview(id, resolveTitle(template, allTranslations, language), creatorLogin,
+                wholeObjectRevision(template, allTranslations), dependencies, published);
+    }
+
+    void delete(long id, String submittedRevision) {
+        try {
+            writeTx.executeWithoutResult(status -> {
+                ServiceTemplate template = lockTemplate(id);
+                List<ServiceTranslation> allTranslations = translations.findByTemplateIdOrderByLanguageAsc(id);
+                requireOriginal(submittedRevision, wholeObjectRevision(template, allTranslations));
+                if (inquiries.existsByServiceId(id)) {
+                    throw new CatalogEditException(DELETE_BLOCKED, "inquiries");
+                }
+                if (templates.deleteByIdReturningCount(id) != 1) {
+                    throw new CatalogEditException(NOT_FOUND);
+                }
+            });
+        } catch (DataIntegrityViolationException error) {
+            if (CatalogEditException.foreignKeyConstraint(error).isPresent()) {
+                throw new CatalogEditException(DELETE_BLOCKED, "inquiries");
+            }
+            throw error;
+        }
+    }
+
+    private StaffAccount resolveCreator(String creatorLogin) {
+        if (creatorLogin == null || creatorLogin.isBlank()) {
+            return null;
+        }
+        return staffAccounts.findByLogin(creatorLogin)
+                .orElseThrow(() -> new IllegalStateException("Authenticated staff account not found: " + creatorLogin));
+    }
+
     private Optional<ServiceTranslation> currentTranslation(long id, TourLanguage language) {
         return translations.findByTemplateIdAndLanguage(id, language);
     }
@@ -149,7 +254,18 @@ public class ServiceEditorService {
         return templates.findForUpdateById(id).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
     }
 
+    record DeletePreview(long id, String title, String creatorLogin, String revision,
+                         List<String> dependencies, List<TourLanguage> publishedLanguages) {
+        boolean canDelete() {
+            return dependencies.isEmpty();
+        }
+    }
+
     record Copy(String title, String summary, String description, String callToAction) {
+        Copy sanitized() {
+            return new Copy(title, RichText.sanitize(summary), RichText.sanitize(description),
+                    RichText.sanitize(callToAction));
+        }
     }
 
     record TranslationValues(TranslationStatus status, Copy copy) {

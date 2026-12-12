@@ -21,7 +21,7 @@
             <a class="button-primary focus-visible:outline-white" th:href="@{/questionnaire}"
                th:if="${resumeQuestionnaire}"
                th:text="#{home.questionnaire.resume}"></a>
-            <p th:if="${questionnaireUnavailable}" th:text="#{questionnaire.unavailable}"></p>
+            <p th:if="${questionnaireUnavailable}" th:text="#{questionnaire.definition.unavailable}"></p>
             <div class="flex flex-wrap gap-4">
                 <a class="button-secondary focus-visible:outline-white" th:href="@{/tours}"
                    th:text="#{home.browseDestinations}"></a>

@@ -14,16 +14,16 @@
     </nav>
     <header class="space-y-4">
         <h1 class="text-title font-serif font-semibold" th:text="${tour.title}"></h1>
-        <p th:text="${tour.summary}"></p>
+        <div class="rich-text" th:utext="${tour.summary}"></div>
     </header>
     <dl class="max-w-reading space-y-6">
         <div>
             <dt class="font-semibold" th:text="#{catalog.signature}"></dt>
-            <dd th:text="${tour.signatureExperience}"></dd>
+            <dd class="rich-text" th:utext="${tour.signatureExperience}"></dd>
         </div>
         <div>
             <dt class="font-semibold" th:text="#{catalog.suits}"></dt>
-            <dd th:text="${tour.whomItSuits}"></dd>
+            <dd class="rich-text" th:utext="${tour.whomItSuits}"></dd>
         </div>
         <div>
             <dt class="font-semibold" th:text="#{catalog.pace}"></dt>
@@ -31,7 +31,7 @@
         </div>
         <div>
             <dt class="font-semibold" th:text="#{catalog.itinerary}"></dt>
-            <dd class="whitespace-pre-line" th:text="${tour.itinerary}"></dd>
+            <dd class="rich-text" th:utext="${tour.itinerary}"></dd>
         </div>
     </dl>
     <section class="max-w-reading space-y-6 border-t border-basalt/25 pt-6">

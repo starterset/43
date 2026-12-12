@@ -119,4 +119,92 @@ class BlogEditorTests {
             assertThat(TranslationValues.from(translation).copy()).isEqualTo(new Copy("Title", "Summary", "Body"));
         }
     }
+
+    @Test
+    void shouldComputeWholeObjectDeleteRevisionRejectStaleRevisionAndLockBeforeDeleting() {
+        var creator = am.mghon._43.staff.StaffAccountFixtures.editor();
+        org.springframework.test.util.ReflectionTestUtils.setField(creator, "id", 10L);
+        var authored = new BlogArticle(LocalDate.of(2030, 2, 1), creator);
+        org.springframework.test.util.ReflectionTestUtils.setField(authored, "id", 5L);
+        var translation = new BlogTranslation(authored, EN, "Title", "Summary", "Body");
+
+        when(articles.findById(5L)).thenReturn(Optional.of(authored));
+        when(articles.findForUpdateById(5L)).thenReturn(Optional.of(authored));
+        when(translations.findByArticleIdOrderByLanguageAsc(5L)).thenReturn(List.of(translation));
+        when(articles.deleteByIdReturningCount(5L)).thenReturn(1);
+
+        var draftPreview = editor.deletePreview(5L, EN);
+        assertThat(draftPreview.creatorLogin()).isEqualTo("editor");
+        assertThat(draftPreview.title()).isEqualTo("Title");
+
+        translation.changeStatus(PUBLISHED);
+        var publishedPreview = editor.deletePreview(5L, EN);
+        assertThat(publishedPreview.revision()).isNotEqualTo(draftPreview.revision());
+
+        assertThatThrownBy(() -> editor.delete(5L, draftPreview.revision()))
+                .isInstanceOfSatisfying(CatalogEditException.class,
+                        error -> assertThat(error.code()).isEqualTo(CatalogEditException.Code.STALE_EDIT));
+        org.mockito.Mockito.verify(articles, org.mockito.Mockito.never()).deleteByIdReturningCount(5L);
+
+        editor.delete(5L, publishedPreview.revision());
+        org.mockito.Mockito.verify(articles, org.mockito.Mockito.times(2)).findForUpdateById(5L);
+        org.mockito.Mockito.verify(articles).deleteByIdReturningCount(5L);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "<p></p>",
+            "<p><br></p>",
+            "<p>&nbsp;</p>",
+            "<p>&#160;</p>",
+            "<p><strong> </strong><em><br></em></p>",
+            "<script>alert(1)</script>"
+    })
+    void shouldRejectVisuallyBlankRichTextBodyOnPublishRepublishAndPublishedSave(String blankHtml) {
+        var translation = new BlogTranslation(article, EN, "Title", "Summary", blankHtml);
+        for (var status : List.of(DRAFT, WITHDRAWN)) {
+            translation.changeStatus(status);
+            String revision = original(translation);
+            assertThatThrownBy(() -> editor.transition(1, EN, revision, PUBLISHED))
+                    .isInstanceOfSatisfying(CatalogEditException.class, error -> {
+                        assertThat(error.code()).isEqualTo(CatalogEditException.Code.REQUIRED_FOR_PUBLICATION);
+                        assertThat(error.fields()).containsExactly("body");
+                    });
+            assertThat(translation.status()).isEqualTo(status);
+        }
+
+        translation.changeCopy("Title", "Summary", "<p>Published body</p>");
+        translation.changeStatus(PUBLISHED);
+        String revision = original(translation);
+        assertThatThrownBy(() -> editor.saveTranslation(1, EN, revision, new Copy("Title", "Summary", blankHtml)))
+                .isInstanceOfSatisfying(CatalogEditException.class, error -> {
+                    assertThat(error.code()).isEqualTo(CatalogEditException.Code.REQUIRED_FOR_PUBLICATION);
+                    assertThat(error.fields()).containsExactly("body");
+                });
+        assertThat(translation.body()).isEqualTo("<p>Published body</p>");
+    }
+
+    @Test
+    void shouldSanitizeBodyOnSaveAndCompareRevisionAgainstCanonicalStoredValue() {
+        var translation = new BlogTranslation(article, EN, "Title", "Summary",
+                "<p><b>Stored</b></p><script>bad()</script>");
+        String canonicalRevision = original(translation);
+
+        assertThatThrownBy(() -> editor.saveTranslation(1, EN, "stale-revision",
+                new Copy("Title", "Summary", "<p>Updated</p>")))
+                .isInstanceOfSatisfying(CatalogEditException.class,
+                        error -> assertThat(error.code()).isEqualTo(CatalogEditException.Code.STALE_EDIT));
+
+        editor.saveTranslation(1, EN, canonicalRevision, new Copy(
+                "Title",
+                "Summary",
+                "<p><b>Bold</b> and <i>Italic</i> <a href=\"javascript:alert(1)\">Bad</a> "
+                        + "<a href=\"https://example.com\" target=\"_blank\" onclick=\"x()\">Good</a></p><script>x()</script>"));
+
+        assertThat(translation.body()).isEqualTo(
+                "<p><strong>Bold</strong> and <em>Italic</em> Bad "
+                        + "<a href=\"https://example.com\" rel=\"noopener noreferrer\">Good</a></p>");
+    }
 }
+
+

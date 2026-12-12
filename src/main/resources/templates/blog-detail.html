@@ -8,7 +8,7 @@
     <article class="max-w-reading space-y-4">
         <h1 class="text-title font-serif font-semibold" th:text="${article.title}"></h1>
         <time th:datetime="${article.date}" th:text="${article.date}"></time>
-        <p class="whitespace-pre-line" th:each="paragraph : ${paragraphs}" th:text="${paragraph}"></p>
+        <div class="rich-text space-y-4" th:utext="${bodyHtml}"></div>
     </article>
 </main>
 <footer th:replace="~{layout :: publicFooter}"></footer>

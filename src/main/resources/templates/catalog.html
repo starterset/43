@@ -48,7 +48,7 @@
                 <h2 class="text-subheading font-serif font-semibold">
                     <a class="underline" th:href="@{/tours/{id}(id=${tour.id})}" th:text="${tour.title}"></a>
                 </h2>
-                <p class="md:col-span-2" th:text="${tour.summary}"></p>
+                <div class="rich-text md:col-span-2" th:utext="${tour.summary}"></div>
             </li>
         </ul>
     </th:block>

@@ -1,7 +1,7 @@
 <!doctype html>
 <html th:replace="~{editor/layout :: page(#{editor.questionnaire.title}, ~{::section})}"
       xmlns:th="http://www.thymeleaf.org">
-<section>
+<section class="space-y-4">
     <th:block th:replace="~{editor/layout :: domainError}"></th:block>
     <form class="space-y-4" hx-boost="true" hx-push-url="true" hx-select="main"
           hx-swap="outerHTML" hx-target="closest main" method="post" th:action="@{${path}}" th:object="${form}">
@@ -118,5 +118,8 @@
         </div>
         <button class="button-primary" th:text="#{editor.save}"></button>
     </form>
+    <nav class="editor-actions" th:if="${!creating and deletePath != null}">
+        <a class="button-secondary" th:href="@{${deletePath}}" th:text="#{editor.delete.action}"></a>
+    </nav>
 </section>
 </html>

@@ -1,5 +1,6 @@
 package am.mghon._43.showcase;
 
+import am.mghon._43.staff.StaffAccount;
 import jakarta.persistence.*;
 
 @Entity
@@ -15,12 +16,21 @@ class ServiceTemplate {
     @Column(nullable = false)
     private int displayOrder;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "created_by", updatable = false)
+    private StaffAccount createdBy;
+
     protected ServiceTemplate() {
     }
 
     ServiceTemplate(String serviceKey, int displayOrder) {
+        this(serviceKey, displayOrder, null);
+    }
+
+    ServiceTemplate(String serviceKey, int displayOrder, StaffAccount createdBy) {
         this.serviceKey = serviceKey;
         this.displayOrder = displayOrder;
+        this.createdBy = createdBy;
     }
 
     public String serviceKey() {
@@ -37,5 +47,9 @@ class ServiceTemplate {
 
     public Long id() {
         return id;
+    }
+
+    public StaffAccount createdBy() {
+        return createdBy;
     }
 }

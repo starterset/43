@@ -77,8 +77,26 @@ class InquiryService {
                 return writer.create(key, form, snapshot, name, method, contact, challenge, locale, session);
             } catch (DataIntegrityViolationException failure) {
                 // A competing insert can win after our lookup. The writer has rolled back,
-                // so this lookup can see the winner. Propagate unrelated persistence failures.
-                committed = details.findBySubmissionUuid(key.submissionUuid()).orElseThrow(() -> failure);
+                // so this lookup can see the winner. Translate concurrent tour/service deletion
+                // FK violations and propagate unrelated persistence failures.
+                var winner = details.findBySubmissionUuid(key.submissionUuid());
+                if (winner.isPresent()) {
+                    committed = winner.get();
+                } else {
+                    var fk = am.mghon._43.catalog.CatalogEditException.foreignKeyConstraint(failure);
+                    if (fk.isPresent()) {
+                        String constraint = fk.get();
+                        if (constraint.contains("tour_template_id")
+                                || (constraint.isEmpty() && form.tourTemplateId() != null)) {
+                            throw new Rejected("inquiry.error.tour");
+                        }
+                        if (constraint.contains("service_id")
+                                || (constraint.isEmpty() && form.serviceId() != null)) {
+                            throw new Rejected("inquiry.error.service");
+                        }
+                    }
+                    throw failure;
+                }
             }
         }
         Detail stored = committed.detail(json);

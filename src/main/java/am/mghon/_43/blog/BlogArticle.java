@@ -1,5 +1,6 @@
 package am.mghon._43.blog;
 
+import am.mghon._43.staff.StaffAccount;
 import jakarta.persistence.*;
 
 import java.time.LocalDate;
@@ -14,11 +15,20 @@ class BlogArticle {
     @Column(nullable = false)
     private LocalDate articleDate;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "created_by", updatable = false)
+    private StaffAccount createdBy;
+
     protected BlogArticle() {
     }
 
     BlogArticle(LocalDate articleDate) {
+        this(articleDate, null);
+    }
+
+    BlogArticle(LocalDate articleDate, StaffAccount createdBy) {
         this.articleDate = articleDate;
+        this.createdBy = createdBy;
     }
 
     public LocalDate articleDate() {
@@ -31,5 +41,9 @@ class BlogArticle {
 
     public Long id() {
         return id;
+    }
+
+    public StaffAccount createdBy() {
+        return createdBy;
     }
 }

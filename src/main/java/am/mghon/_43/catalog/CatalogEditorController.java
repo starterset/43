@@ -1,5 +1,6 @@
 package am.mghon._43.catalog;
 
+import am.mghon._43.foundation.DeleteConfirmationForm;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.groups.Default;
@@ -11,10 +12,9 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.*;
 
+import java.security.Principal;
 import java.time.Month;
-import java.util.Arrays;
-import java.util.Locale;
-import java.util.Optional;
+import java.util.*;
 
 import static am.mghon._43.catalog.CatalogEditException.Code.*;
 import static am.mghon._43.catalog.CatalogEditorForms.*;
@@ -170,12 +170,71 @@ class CatalogEditorController {
         return tagPage(tag, locale, model);
     }
 
+    @GetMapping("/tags/{id}/delete")
+    String confirmDeleteTag(@PathVariable long id, Locale locale, Model model) {
+        var preview = tags.deletePreview(id, editorLanguage(locale));
+        return deleteTagPage(id, preview, preview.dependencies(), model);
+    }
+
+    @PostMapping("/tags/{id}/delete")
+    String deleteTag(@PathVariable long id,
+                     @Valid @ModelAttribute("form") DeleteConfirmationForm form,
+                     BindingResult binding, Locale locale, Model model, HttpServletResponse response) {
+        List<String> extraDependencies = List.of();
+        if (binding.hasErrors()) {
+            response.setStatus(HttpStatus.CONFLICT.value());
+            model.addAttribute("domainError", "editor.delete.stale");
+            model.addAttribute("reloadRequired", true);
+        } else {
+            try {
+                tags.deleteTag(id, form.revision());
+                return redirect(TAG_URL);
+            } catch (CatalogEditException error) {
+                if (error.code() == NOT_FOUND) {
+                    throw error;
+                }
+                response.setStatus(HttpStatus.CONFLICT.value());
+                if (error.code() == STALE_EDIT) {
+                    model.addAttribute("domainError", "editor.delete.stale");
+                    model.addAttribute("reloadRequired", true);
+                } else if (error.code() == DELETE_BLOCKED) {
+                    boolean fixed = error.fields().contains("fixedTag");
+                    model.addAttribute("domainError", fixed ? "editor.delete.fixedTag" : "editor.delete.inUse");
+                    extraDependencies = error.fields().stream().filter(dep -> !"fixedTag".equals(dep)).toList();
+                } else {
+                    showError(error, model);
+                }
+            }
+        }
+        var preview = tags.deletePreview(id, editorLanguage(locale));
+        List<String> dependencies = preview.dependencies().isEmpty() ? extraDependencies : preview.dependencies();
+        return deleteTagPage(id, preview, dependencies, model);
+    }
+
+    private String deleteTagPage(long id, TagEditorService.TagDeletePreview preview,
+                                 List<String> dependencies, Model model) {
+        model.addAttribute("path", TAG_URL + "/" + id + "/delete");
+        model.addAttribute("itemTypeKey", "editor.delete.item.tag");
+        model.addAttribute("itemTitle", preview.label() + " (" + preview.code() + ")");
+        model.addAttribute("hideCreator", true);
+        model.addAttribute("cancelPath", TAG_URL + "/" + id);
+        model.addAttribute("dependencies", dependencies);
+        model.addAttribute("fixedTag", preview.fixedPace());
+        model.addAttribute("blockedMessageKey", "editor.delete.inUse");
+        model.addAttribute("canDelete", !preview.fixedPace() && dependencies.isEmpty());
+        model.addAttribute("form", new DeleteConfirmationForm(preview.revision()));
+        return "editor/delete-confirmation";
+    }
+
     private String tagPage(Tag tag, Locale locale, Model model) {
         model.addAttribute("tag", tag);
         model.addAttribute("language", editorLanguage(locale));
         model.addAttribute("categories", Arrays.stream(TagCategory.values())
                 .filter(category -> category != TagCategory.PACE).toList());
         model.addAttribute("path", TAG_URL + "/" + (tag == null ? "new" : tag.id()));
+        if (tag != null) {
+            model.addAttribute("deletePath", TAG_URL + "/" + tag.id() + "/delete");
+        }
         return "editor/tag";
     }
 
@@ -194,11 +253,12 @@ class CatalogEditorController {
 
     @PostMapping("/tours/new")
     String createTour(@Valid @ModelAttribute("form") TemplateForm form, BindingResult binding,
-                      Locale locale, Model model) {
+                      Principal principal, Locale locale, Model model) {
         if (!binding.hasErrors()) {
             try {
                 TemplateValues values = form.values();
-                return redirect(tourPath(tours.createTemplate(values.details(), values.tagIds())));
+                String creator = principal == null ? null : principal.getName();
+                return redirect(tourPath(tours.createTemplate(values.details(), values.tagIds(), creator)));
             } catch (CatalogEditException error) {
                 showError(error, model);
             }
@@ -231,9 +291,69 @@ class CatalogEditorController {
         return tourPage(id, locale, model);
     }
 
+    @GetMapping("/tours/{id}/delete")
+    String confirmDeleteTour(@PathVariable long id, Locale locale, Model model) {
+        DeletePreview preview = tours.deletePreview(id, editorLanguage(locale));
+        return deleteTourPage(id, preview, preview.dependencies(), model);
+    }
+
+    @PostMapping("/tours/{id}/delete")
+    String deleteTour(@PathVariable long id,
+                      @Valid @ModelAttribute("form") DeleteConfirmationForm form,
+                      BindingResult binding, Locale locale, Model model, HttpServletResponse response) {
+        List<String> extraDependencies = List.of();
+        if (binding.hasErrors()) {
+            response.setStatus(HttpStatus.CONFLICT.value());
+            model.addAttribute("domainError", "editor.delete.stale");
+            model.addAttribute("reloadRequired", true);
+        } else {
+            try {
+                tours.deleteTemplate(id, form.revision());
+                return redirect(TOUR_URL);
+            } catch (CatalogEditException error) {
+                if (error.code() == NOT_FOUND) {
+                    throw error;
+                }
+                response.setStatus(HttpStatus.CONFLICT.value());
+                if (error.code() == STALE_EDIT) {
+                    model.addAttribute("domainError", "editor.delete.stale");
+                    model.addAttribute("reloadRequired", true);
+                } else if (error.code() == DELETE_BLOCKED) {
+                    model.addAttribute("domainError", "editor.delete.blocked");
+                    extraDependencies = error.fields();
+                } else {
+                    showError(error, model);
+                }
+            }
+        }
+        DeletePreview preview = tours.deletePreview(id, editorLanguage(locale));
+        List<String> dependencies = preview.dependencies().isEmpty() ? extraDependencies : preview.dependencies();
+        return deleteTourPage(id, preview, dependencies, model);
+    }
+
+    private String deleteTourPage(long id, DeletePreview preview, List<String> dependencies, Model model) {
+        model.addAttribute("path", tourPath(id) + "/delete");
+        model.addAttribute("itemTypeKey", "editor.delete.item.tour");
+        model.addAttribute("itemTitle", preview.title() == null || preview.title().isBlank() ? "#" + id : preview.title());
+        model.addAttribute("creatorLogin", preview.creatorLogin());
+        model.addAttribute("cancelPath", tourPath(id));
+        model.addAttribute("dependencies", dependencies);
+        model.addAttribute("canDelete", dependencies.isEmpty());
+        model.addAttribute("offerWithdrawal", dependencies.contains("inquiries"));
+        model.addAttribute("withdrawalLinks", preview.publishedLanguages().stream()
+                .map(lang -> new WithdrawalLink(lang, translationPath(id, lang)))
+                .toList());
+        model.addAttribute("form", new DeleteConfirmationForm(preview.revision()));
+        return "editor/delete-confirmation";
+    }
+
     private String tourPage(Long id, Locale locale, Model model) {
         model.addAttribute("templateId", id);
         model.addAttribute("path", id == null ? TOUR_URL + "/new" : tourPath(id));
+        if (id != null) {
+            model.addAttribute("creatorLogin", queries.creatorLogin(id));
+            model.addAttribute("deletePath", tourPath(id) + "/delete");
+        }
         model.addAttribute("paces", TourPace.values());
         model.addAttribute("months", Month.values());
         model.addAttribute("languages", TourLanguage.values());
@@ -245,7 +365,6 @@ class CatalogEditorController {
     @GetMapping("/tours/{id}/translations/{language}")
     String editTranslation(@PathVariable long id, @PathVariable TourLanguage language, Model model) {
         var current = queries.translation(id, language);
-        model.addAttribute("form", translationForm(current));
         return translationPage(id, language, current, model);
     }
 
@@ -283,7 +402,6 @@ class CatalogEditorController {
                 showError(error, model);
             }
         }
-        model.addAttribute("form", translationForm(current));
         return translationPage(id, language, current, model);
     }
 
@@ -293,6 +411,18 @@ class CatalogEditorController {
         model.addAttribute("path", translationPath(id, language));
         model.addAttribute("translationStatus", current.map(TranslationValues::status).orElse(null));
         model.addAttribute("currentRevision", translationRevision(current));
+        TranslationForm form;
+        if (model.getAttribute("form") instanceof TranslationForm submitted) {
+            form = submitted;
+        } else {
+            form = translationForm(current);
+            model.addAttribute("form", form);
+        }
+        var copy = form.copy().sanitized();
+        var richTextCopy = Map.of("summary", copy.summary(), "whomItSuits", copy.whomItSuits(),
+                "signatureExperience", copy.signatureExperience(), "itinerary", copy.itinerary());
+        model.addAttribute("richTextCopy", richTextCopy);
+        model.addAttribute("richTextFields", richTextCopy.keySet());
         return "editor/translation";
     }
 
@@ -478,5 +608,8 @@ class CatalogEditorController {
     }
 
     public record RateRow(long id, RateValues values, String revision) {
+    }
+
+    public record WithdrawalLink(TourLanguage language, String href) {
     }
 }

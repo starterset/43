@@ -61,6 +61,8 @@ class BlogControllerTests {
     BlogTranslationRepository translations;
     @Autowired
     StaffAccountRepository staffAccounts;
+    @Autowired
+    am.mghon._43.staff.StaffAccountService staffService;
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry properties) {
@@ -155,12 +157,20 @@ class BlogControllerTests {
     }
 
     @Test
-    void shouldEscapeArticleCopyAndKeepTheArticleIdInLanguageLinks() throws Exception {
+    void shouldEscapeTitleAndSummarySanitizeBodyAndKeepTheArticleIdInLanguageLinks() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
         String path = EDITOR + "/" + id + "/translations/EN";
+        String submittedBody = """
+                <h2>Heading</h2><h3>Subheading</h3>\
+                <p><b>First</b> <i>Italic</i> <u>Under</u><br>Line 2</p>\
+                <ul><li>Bullet</li></ul><ol><li>Number</li></ol>\
+                <blockquote><p>Quote</p></blockquote>\
+                <p><a href="https://example.com/guide" target="_blank" onclick="evil()">Guide</a> \
+                <a href="javascript:alert(1)">Bad link</a></p>\
+                <script>Second</script><style>body{display:none}</style><iframe src="https://evil.example">Frame</iframe>""";
         mvc.perform(submit(path).param("revision", revision(path)).param("title", "<b>Title</b>")
                         .param("summary", "<i>Summary</i>")
-                        .param("body", "<b>First</b>\r\n \t\r\n\r\n<script>Second</script>\n\nThird"))
+                        .param("body", submittedBody))
                 .andExpect(redirectedUrl(path));
         transition(path, "publish");
 
@@ -172,10 +182,19 @@ class BlogControllerTests {
                 .andExpect(content().string(containsString("href=\"/blog/" + id + "?lang=hy\"")))
                 .andExpect(content().string(containsString("href=\"/blog/" + id + "?lang=en\"")))
                 .andExpect(content().string(containsString("href=\"/blog/" + id + "?lang=ru\"")))
-                .andExpect(content().string(containsString(">&lt;b&gt;First&lt;/b&gt;</p>")))
-                .andExpect(content().string(containsString(">&lt;script&gt;Second&lt;/script&gt;</p>")))
-                .andExpect(content().string(containsString(">Third</p>")))
-                .andExpect(content().string(not(containsString("<script>Second</script>"))))
+                .andExpect(content().string(containsString("<h2>Heading</h2><h3>Subheading</h3>")))
+                .andExpect(content().string(containsString("<p><strong>First</strong> <em>Italic</em> <u>Under</u><br>Line 2</p>")))
+                .andExpect(content().string(containsString("<ul><li>Bullet</li></ul><ol><li>Number</li></ol>")))
+                .andExpect(content().string(containsString("<blockquote><p>Quote</p></blockquote>")))
+                .andExpect(content().string(containsString("<a href=\"https://example.com/guide\" rel=\"noopener noreferrer\">Guide</a>")))
+                .andExpect(content().string(containsString("Bad link")))
+                .andExpect(content().string(not(containsString("javascript:"))))
+                .andExpect(content().string(not(containsString("onclick"))))
+                .andExpect(content().string(not(containsString("target="))))
+                .andExpect(content().string(not(containsString("<script>Second"))))
+                .andExpect(content().string(not(containsString("Second"))))
+                .andExpect(content().string(not(containsString("<style"))))
+                .andExpect(content().string(not(containsString("<iframe"))))
                 .andExpect(content().string(not(matchesPattern("(?s).*<main\\b[^>]*>"
                         + "(?:(?!</main>).)*href=\"/callback.*"))));
     }
@@ -323,6 +342,179 @@ class BlogControllerTests {
                         "(?s).*<input(?=[^>]* id=\"articleDate\")[^>]* value=\"" + losingDate + "\"[^>]*>.*")));
         mvc.perform(get(path).with(user("editor"))).andExpect(status().isOk())
                 .andExpect(content().string(containsString("value=\"" + winningDate + "\"")));
+    }
+
+    @Test
+    void shouldRecordCreatorPreserveAfterDisablementShowUnknownAndHardDeleteArticleWithTranslations() throws Exception {
+        // Creator attribution + preservation after disablement.
+        String creatorLogin = "blog-creator";
+        staffAccounts.save(StaffAccountFixtures.editor(creatorLogin));
+        String createdPath = mvc.perform(post(EDITOR).with(user(creatorLogin)).with(csrf())
+                        .cookie(new Cookie("language", "en")).param("articleDate", DATE.toString()))
+                .andExpect(status().isFound()).andReturn().getResponse().getRedirectedUrl();
+        long createdId = Long.parseLong(createdPath.substring(EDITOR.length() + 1));
+        saveCompleteCopy(createdPath + "/translations/EN", revision(createdPath + "/translations/EN"), "Authored post");
+
+        staffService.disable(creatorLogin);
+
+        for (String path : List.of(createdPath, createdPath + "/delete")) {
+            mvc.perform(get(path).param("lang", "en").with(user("editor")))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(containsString(creatorLogin)));
+        }
+
+        // Historical unknown creator fallback.
+        long historicalId = articles.save(new BlogArticle(DATE)).id();
+        for (String path : List.of(EDITOR + "/" + historicalId, EDITOR + "/" + historicalId + "/delete")) {
+            mvc.perform(get(path).param("lang", "en").with(user("editor")))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(containsString("Unknown creator (historical record)")));
+        }
+
+        // Roles, CSRF, and GET safety on /delete.
+        String deletePath = createdPath + "/delete";
+        mvc.perform(get(deletePath).with(anonymous())).andExpect(redirectedUrl("/staff/login"));
+        mvc.perform(get(deletePath).with(user("agent"))).andExpect(status().isForbidden());
+        mvc.perform(post(deletePath).with(user("agent")).with(csrf()).param("revision", "x"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(deletePath).with(user("editor")).param("revision", "x"))
+                .andExpect(status().isForbidden());
+
+        String staleDeleteRev = revision(deletePath);
+        assertThat(articles.findById(createdId)).isPresent();
+
+        // Intervening publish invalidates delete confirmation with 409.
+        transition(createdPath + "/translations/EN", "publish");
+        mvc.perform(submit(deletePath).param("revision", staleDeleteRev))
+                .andExpect(status().isConflict())
+                .andExpect(content().string(containsString("Reload the confirmation page")));
+
+        // Valid delete by dual-role removes article and translations; subsequent edit returns 404.
+        String freshDeleteRev = revision(deletePath);
+        String staleSharedRev = revision(createdPath);
+        mvc.perform(post(deletePath).with(user("both")).with(csrf()).cookie(new Cookie("language", "en"))
+                        .param("revision", freshDeleteRev))
+                .andExpect(redirectedUrl(EDITOR));
+        assertThat(articles.findById(createdId)).isEmpty();
+        assertThat(translations.findByArticleIdOrderByLanguageAsc(createdId)).isEmpty();
+        mvc.perform(submit(createdPath).param("revision", staleSharedRev).param("articleDate", DATE.plusDays(1).toString()))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void shouldRenderMigratedLiteralLegacyMarkupAsTextAndSanitizeOnRender() throws Exception {
+        var article = articles.save(new BlogArticle(DATE));
+        var legacy = new BlogTranslation(article, EN, "Legacy", "Summary",
+                "<p>&lt;b&gt;Literal&lt;/b&gt; &amp; &lt;script&gt;x&lt;/script&gt;<br>Line 2</p><script>injected()</script>");
+        legacy.changeStatus(PUBLISHED);
+        translations.save(legacy);
+
+        mvc.perform(get("/blog/{id}", article.id()).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(
+                        "<p>&lt;b&gt;Literal&lt;/b&gt; &amp; &lt;script&gt;x&lt;/script&gt;<br>Line 2</p>")))
+                .andExpect(content().string(not(containsString("injected()"))));
+
+        mvc.perform(get(EDITOR + "/" + article.id() + "/translations/EN").with(user("editor")).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(
+                        "&lt;p&gt;&amp;lt;b&amp;gt;Literal&amp;lt;/b&amp;gt; &amp;amp; &amp;lt;script&amp;gt;x&amp;lt;/script&amp;gt;&lt;br&gt;Line 2&lt;/p&gt;</textarea>")))
+                .andExpect(content().string(not(containsString("injected()"))));
+    }
+
+    @Test
+    void shouldRejectBlankHtmlPublicationAndUseSanitizedBodyOnStaleAndHtmxRedisplay() throws Exception {
+        long id = articles.save(new BlogArticle(DATE)).id();
+        String path = EDITOR + "/" + id + "/translations/EN";
+
+        // Blank HTML cannot publish.
+        mvc.perform(submit(path).param("revision", revision(path))
+                        .param("title", "Title")
+                        .param("summary", "Summary")
+                        .param("body", "<p>&nbsp;</p><p><br></p>"))
+                .andExpect(redirectedUrl(path));
+        mvc.perform(submit(path + "/publish").param("revision", revision(path)))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Complete these fields")))
+                .andExpect(model().attribute("errorFields", List.of("body")));
+        assertVisibility(id);
+
+        // Publish valid formatted HTML, then reject blank HTML update while preserving published copy.
+        String validRev = revision(path);
+        mvc.perform(submit(path).param("revision", validRev)
+                        .param("title", "Published")
+                        .param("summary", "Summary")
+                        .param("body", "<p>Visible copy</p>"))
+                .andExpect(redirectedUrl(path));
+        transition(path, "publish");
+
+        String publishedRev = revision(path);
+        mvc.perform(submit(path).param("revision", publishedRev)
+                        .param("title", "Published")
+                        .param("summary", "Summary")
+                        .param("body", "<p><br></p><script>bad()</script>"))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("errorFields", List.of("body")))
+                .andExpect(content().string(not(containsString("bad()"))));
+        mvc.perform(get("/blog/{id}", id).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("<p>Visible copy</p>")));
+
+        // HTMX stale save returns 409 and redisplays sanitized submitted body with original revision.
+        mvc.perform(submit(path).param("revision", publishedRev)
+                        .param("title", "Published")
+                        .param("summary", "Summary")
+                        .param("body", "<p>Winning update</p>"))
+                .andExpect(redirectedUrl(path));
+
+        mvc.perform(submit(path).header("HX-Request", "true")
+                        .param("revision", publishedRev)
+                        .param("title", "Losing title")
+                        .param("summary", "Losing summary")
+                        .param("body", "<p><b>Losing</b></p><script>xss()</script>"))
+                .andExpect(status().isConflict())
+                .andExpect(content().string(containsString("Reload the page")))
+                .andExpect(content().string(containsString("&lt;p&gt;&lt;strong&gt;Losing&lt;/strong&gt;&lt;/p&gt;</textarea>")))
+                .andExpect(content().string(not(containsString("xss()"))))
+                .andExpect(content().string(containsString("value=\"" + publishedRev + "\"")));
+    }
+
+    @Test
+    void shouldRenderLocalizedRichTextEditorWithLocalAssetsOnlyAndServeVendoredFiles() throws Exception {
+        long id = articles.save(new BlogArticle(DATE)).id();
+        String path = EDITOR + "/" + id + "/translations/EN";
+
+        for (String lang : List.of("hy", "en", "ru")) {
+            var bundle = ResourceBundle.getBundle("messages",
+                    lang.equals("hy") ? Locale.ROOT : Locale.forLanguageTag(lang));
+            mvc.perform(get(path).with(user("editor")).param("lang", lang))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(containsString("data-rich-text-field")))
+                    .andExpect(content().string(containsString("role=\"toolbar\"")))
+                    .andExpect(content().string(containsString("aria-label=\"" + bundle.getString("editor.richText.toolbar") + "\"")))
+                    .andExpect(content().string(containsString(bundle.getString("editor.richText.bold"))))
+                    .andExpect(content().string(containsString(bundle.getString("editor.richText.linkApply"))))
+                    .andExpect(content().string(containsString("/assets/quill.snow.css")))
+                    .andExpect(content().string(containsString("/assets/quill.js")))
+                    .andExpect(content().string(containsString("/assets/rich-text.js")))
+                    .andExpect(content().string(not(containsString("cdn.jsdelivr.net"))))
+                    .andExpect(content().string(not(containsString("unpkg.com"))));
+        }
+
+        for (String asset : List.of(
+                "/assets/quill.js",
+                "/assets/quill.snow.css",
+                "/assets/quill.LICENSE",
+                "/assets/quill.js.LICENSE.txt",
+                "/assets/rich-text.js")) {
+            mvc.perform(get(asset)).andExpect(status().isOk());
+        }
+
+        // Plain-text editors (site pages) must not load rich-text editor markup or Quill assets.
+        mvc.perform(get("/staff/editor/pages/about/translations/EN").with(user("editor")).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("data-rich-text-field"))))
+                .andExpect(content().string(not(containsString("/assets/quill.js"))));
     }
 
     private String revision(String path) throws Exception {

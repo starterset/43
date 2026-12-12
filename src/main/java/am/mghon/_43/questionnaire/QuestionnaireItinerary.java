@@ -4,6 +4,7 @@ import am.mghon._43.catalog.CatalogPricing;
 import am.mghon._43.catalog.LevelBEstimateCalculator;
 import am.mghon._43.catalog.TourItinerary;
 import am.mghon._43.catalog.TourOption;
+import am.mghon._43.foundation.RichText;
 import am.mghon._43.questionnaire.QuestionnaireSession.ItineraryOption;
 import am.mghon._43.questionnaire.QuestionnaireSession.ItinerarySelection;
 import am.mghon._43.questionnaire.QuestionnaireSession.Shortlist;
@@ -11,6 +12,7 @@ import am.mghon._43.recommendation.RecommendationService.Recommendation;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import org.jsoup.nodes.Entities;
 import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Service;
 
@@ -83,21 +85,22 @@ public class QuestionnaireItinerary {
         var groups = options.stream().filter(QuestionnaireItinerary::isSwap)
                 .collect(Collectors.groupingBy(ItineraryOption::activityKey, LinkedHashMap::new, Collectors.toList()));
         var extras = options.stream().filter(option -> !isSwap(option)).toList();
-        return new Preview(selection, groups, extras, render(tour, selected), price == null ? null : price.amd(),
+        return new Preview(selection, groups, extras, renderHtml(tour, selected), price == null ? null : price.amd(),
                 price == null ? null : price.perPersonAmd(selection.partySize()));
     }
 
-    public String render(Recommendation tour, List<ItineraryOption> selected) {
+    public String renderHtml(Recommendation tour, List<ItineraryOption> selected) {
         var swaps = selected.stream().filter(QuestionnaireItinerary::isSwap)
                 .collect(Collectors.toMap(ItineraryOption::activityKey, ItineraryOption::label));
-        var text = new StringBuilder(TourItinerary.render(tour.itinerary(), swaps));
+        var text = new StringBuilder(TourItinerary.renderHtml(tour.itinerary(), swaps));
         var locale = Locale.forLanguageTag(tour.language().name());
         for (var option : selected) {
             if (!isSwap(option)) {
-                text.append("\n").append(messages.getMessage("inquiry.itinerary.extra", new Object[]{option.label()}, locale));
+                String extra = messages.getMessage("inquiry.itinerary.extra", new Object[]{option.label()}, locale);
+                text.append("<p>").append(Entities.escape(extra)).append("</p>");
             }
         }
-        return text.toString();
+        return RichText.sanitizeForRender(text.toString());
     }
 
     record SelectionForm(@NotNull UUID revision, @NotNull @Positive Long templateId,

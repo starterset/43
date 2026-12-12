@@ -2,6 +2,8 @@ package am.mghon._43.showcase;
 
 import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.TourLanguage;
+import am.mghon._43.foundation.DeleteConfirmationForm;
+import am.mghon._43.foundation.RichText;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -11,10 +13,12 @@ import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.*;
 
+import java.security.Principal;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
-import static am.mghon._43.catalog.CatalogEditException.Code.NOT_FOUND;
-import static am.mghon._43.catalog.CatalogEditException.Code.STALE_EDIT;
+import static am.mghon._43.catalog.CatalogEditException.Code.*;
 import static am.mghon._43.catalog.TranslationStatus.PUBLISHED;
 import static am.mghon._43.catalog.TranslationStatus.WITHDRAWN;
 import static am.mghon._43.showcase.ServiceEditorForms.*;
@@ -30,14 +34,6 @@ class ServiceEditorController {
 
     ServiceEditorController(ServiceEditorService editor) {
         this.editor = editor;
-    }
-
-    private static String sharedPage(ServiceTemplate template, Model model) {
-        model.addAttribute("template", template);
-        model.addAttribute("path", template == null ? ROOT + "/new" : sharedPath(template.id()));
-        model.addAttribute("action", template == null ? ROOT : sharedPath(template.id()));
-        model.addAttribute("languages", TourLanguage.values());
-        return "editor/service";
     }
 
     private static void showError(CatalogEditException error, Model model, HttpServletResponse response) {
@@ -79,10 +75,11 @@ class ServiceEditorController {
 
     @PostMapping
     String create(@Valid @ModelAttribute("form") Create form, BindingResult binding,
-                  Model model, HttpServletResponse response) {
+                  Principal principal, Model model, HttpServletResponse response) {
         if (!binding.hasErrors()) {
             try {
-                return "redirect:" + sharedPath(editor.create(form.serviceKey(), form.order()));
+                String creator = principal == null ? null : principal.getName();
+                return "redirect:" + sharedPath(editor.create(form.serviceKey(), form.order(), creator));
             } catch (CatalogEditException error) {
                 showError(error, model, response);
             }
@@ -109,6 +106,46 @@ class ServiceEditorController {
             }
         }
         return sharedPage(editor.template(id), model);
+    }
+
+    @GetMapping("/{id}/delete")
+    String confirmDelete(@PathVariable long id, Locale locale, Model model) {
+        DeletePreview preview = editor.deletePreview(id, TourLanguage.fromLocale(locale));
+        return deletePage(id, preview, preview.dependencies(), model);
+    }
+
+    @PostMapping("/{id}/delete")
+    String delete(@PathVariable long id,
+                  @Valid @ModelAttribute("form") DeleteConfirmationForm form,
+                  BindingResult binding, Locale locale, Model model, HttpServletResponse response) {
+        List<String> extraDependencies = List.of();
+        if (binding.hasErrors()) {
+            response.setStatus(HttpStatus.CONFLICT.value());
+            model.addAttribute("domainError", "editor.delete.stale");
+            model.addAttribute("reloadRequired", true);
+        } else {
+            try {
+                editor.delete(id, form.revision());
+                return "redirect:" + ROOT;
+            } catch (CatalogEditException error) {
+                if (error.code() == NOT_FOUND) {
+                    throw error;
+                }
+                response.setStatus(HttpStatus.CONFLICT.value());
+                if (error.code() == STALE_EDIT) {
+                    model.addAttribute("domainError", "editor.delete.stale");
+                    model.addAttribute("reloadRequired", true);
+                } else if (error.code() == DELETE_BLOCKED) {
+                    model.addAttribute("domainError", "editor.delete.blocked");
+                    extraDependencies = error.fields();
+                } else {
+                    showError(error, model, response);
+                }
+            }
+        }
+        DeletePreview preview = editor.deletePreview(id, TourLanguage.fromLocale(locale));
+        List<String> dependencies = preview.dependencies().isEmpty() ? extraDependencies : preview.dependencies();
+        return deletePage(id, preview, dependencies, model);
     }
 
     @GetMapping(TRANSLATION_PATH)
@@ -146,22 +183,59 @@ class ServiceEditorController {
         return translationPage(id, language, model);
     }
 
+    private String sharedPage(ServiceTemplate template, Model model) {
+        model.addAttribute("template", template);
+        model.addAttribute("path", template == null ? ROOT + "/new" : sharedPath(template.id()));
+        model.addAttribute("action", template == null ? ROOT : sharedPath(template.id()));
+        if (template != null) {
+            model.addAttribute("creatorLogin", editor.creatorLogin(template.id()));
+            model.addAttribute("deletePath", sharedPath(template.id()) + "/delete");
+        }
+        model.addAttribute("languages", TourLanguage.values());
+        return "editor/service";
+    }
+
+    private String deletePage(long id, DeletePreview preview, List<String> dependencies, Model model) {
+        model.addAttribute("path", sharedPath(id) + "/delete");
+        model.addAttribute("itemTypeKey", "editor.delete.item.service");
+        model.addAttribute("itemTitle", preview.title());
+        model.addAttribute("creatorLogin", preview.creatorLogin());
+        model.addAttribute("cancelPath", sharedPath(id));
+        model.addAttribute("dependencies", dependencies);
+        model.addAttribute("canDelete", dependencies.isEmpty());
+        model.addAttribute("offerWithdrawal", dependencies.contains("inquiries"));
+        model.addAttribute("withdrawalLinks", preview.publishedLanguages().stream()
+                .map(lang -> new WithdrawalLink(lang, translationPath(id, lang)))
+                .toList());
+        model.addAttribute("form", new DeleteConfirmationForm(preview.revision()));
+        return "editor/delete-confirmation";
+    }
+
     private String translationPage(long id, TourLanguage language, Model model) {
         var current = editor.translation(id, language);
         String revision = translationRevision(current);
-        if (!model.containsAttribute("form")) {
+        Translation form;
+        if (model.getAttribute("form") instanceof Translation submitted) {
+            form = submitted;
+        } else {
             Copy copy = current.map(TranslationValues::copy).orElseGet(() -> new Copy(null, null, null, null));
-            model.addAttribute("form", new Translation(copy.title(), copy.summary(), copy.description(),
-                    copy.callToAction(), revision));
+            form = new Translation(copy.title(), copy.summary(), copy.description(), copy.callToAction(), revision);
+            model.addAttribute("form", form);
         }
         model.addAttribute("templateId", id);
         model.addAttribute("templatePath", sharedPath(id));
         model.addAttribute("templateLabel", "editor.service.identifier");
         model.addAttribute("copyFields", List.of("summary", "description", "callToAction"));
+        var copy = form.copy();
+        var richTextCopy = Map.of("summary", RichText.sanitizeForRender(copy.summary()),
+                "description", RichText.sanitizeForRender(copy.description()),
+                "callToAction", RichText.sanitizeForRender(copy.callToAction()));
         model.addAttribute("language", language);
         model.addAttribute("path", translationPath(id, language));
         model.addAttribute("translationStatus", current.map(TranslationValues::status).orElse(null));
         model.addAttribute("currentRevision", revision);
+        model.addAttribute("richTextCopy", richTextCopy);
+        model.addAttribute("richTextFields", richTextCopy.keySet());
         return "editor/translation";
     }
 
@@ -174,5 +248,8 @@ class ServiceEditorController {
         model.addAttribute("path", ROOT);
         model.addAttribute("domainError", "editor.error.NOT_FOUND");
         return "editor/services";
+    }
+
+    public record WithdrawalLink(TourLanguage language, String href) {
     }
 }

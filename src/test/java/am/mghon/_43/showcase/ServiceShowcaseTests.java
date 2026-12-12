@@ -175,16 +175,23 @@ class ServiceShowcaseTests {
     }
 
     @Test
-    void shouldRenderServiceDescriptionAsEscapedParagraphs() throws Exception {
+    void shouldRenderLegacyEscapedParagraphsAndFormattedServiceCopy() throws Exception {
         var visa = templates.save(new ServiceTemplate("visa", 0));
-        publish(visa, EN, "Visa").changeCopy("Visa", "Visa summary",
-                "<b>First</b>\r\n \t\r\nSecond paragraph", "Request visa help");
+        publish(visa, EN, "Visa").changeCopy("Visa", "<p><em>Visa summary</em></p>",
+                "<p>&lt;b&gt;First&lt;/b&gt;</p><p>Second paragraph</p><script>hidden()</script>",
+                "<blockquote>Prepare for your visit</blockquote>");
+        mvc.perform(get("/services").param("lang", "en"))
+                .andExpect(content().string(containsString("<em>Visa summary</em>")));
 
         mvc.perform(get("/services/{id}", visa.id()).param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(">&lt;b&gt;First&lt;/b&gt;</p>")))
                 .andExpect(content().string(containsString(">Second paragraph</p>")))
-                .andExpect(content().string(not(containsString("<b>First</b>"))));
+                .andExpect(content().string(not(containsString("<b>First</b>"))))
+                .andExpect(content().string(not(containsString("hidden()"))))
+                .andExpect(content().string(containsString("<blockquote>Prepare for your visit</blockquote>")))
+                .andExpect(content().string(containsString(
+                        "/callback?serviceId=" + visa.id() + "&amp;lang=en\">Request a callback</a>")));
     }
 
     @Test

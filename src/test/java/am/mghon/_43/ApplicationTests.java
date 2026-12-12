@@ -9,6 +9,7 @@ import am.mghon._43.inquiry.InquiryWorkflowRepository;
 import am.mghon._43.inquiry.LeadNotificationRepository;
 import am.mghon._43.pages.SitePageEditorService;
 import am.mghon._43.pages.SitePageService;
+import am.mghon._43.questionnaire.QuestionnaireDefinitionRepository;
 import am.mghon._43.questionnaire.QuestionnaireJourneyRepository;
 import am.mghon._43.questionnaire.QuestionnaireQuestionRepository;
 import am.mghon._43.questionnaire.QuestionnaireScoringWeightRepository;
@@ -97,6 +98,8 @@ class ApplicationTests {
     private QuestionnaireJourneyRepository journeys;
     @MockitoBean
     private QuestionnaireQuestionRepository questions;
+    @MockitoBean
+    private QuestionnaireDefinitionRepository questionnaireDefinitions;
 
     @Test
     void shouldRenderArmenianByDefaultEvenWithEnglishAcceptLanguage() throws Exception {

@@ -1,7 +1,7 @@
 <!doctype html>
 <html th:replace="~{editor/layout :: page(${tag == null} ? #{editor.tag.new} : #{editor.tag.edit}, ~{::section})}"
       xmlns:th="http://www.thymeleaf.org">
-<section>
+<section class="space-y-4">
     <th:block th:replace="~{editor/layout :: domainError}"></th:block>
     <form class="space-y-4" method="post" th:action="@{${path}}" th:object="${form}">
         <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
@@ -65,5 +65,9 @@
         </div>
         <button class="button-primary" th:text="#{editor.save}"></button>
     </form>
+    <p th:if="${tag != null and tag.category().name() == 'PACE'}" th:text="#{editor.delete.fixedTag}"></p>
+    <nav class="editor-actions" th:if="${tag != null and tag.category().name() != 'PACE'}">
+        <a class="button-secondary" th:href="@{${deletePath}}" th:text="#{editor.delete.action}"></a>
+    </nav>
 </section>
 </html>

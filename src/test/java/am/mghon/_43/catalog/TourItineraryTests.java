@@ -8,6 +8,26 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class TourItineraryTests {
     @Test
+    void shouldResolveDecodedActivitiesAcrossInlineFormatting() {
+        String itinerary = "<ol><li><strong>Forest</strong>&nbsp;trail</li>"
+                + "<li>Day 2: <em>[[lu</em>nch|Soup &amp; bread]]</li></ol>";
+        assertThat(TourItinerary.activities(itinerary)).containsExactlyInAnyOrderEntriesOf(
+                Map.of("forest-trail", "Forest trail", "lunch", "Soup & bread"));
+        assertThat(TourItinerary.render(itinerary, Map.of("lunch", "<img src=x> Picnic")))
+                .isEqualTo("Forest trail\nDay 2: <img src=x> Picnic");
+    }
+
+    @Test
+    void shouldPreserveLabelFormattingAndInsertReplacementAsText() {
+        String itinerary = "<p>[[first|<em>Forest trail</em>]]<br>[[second|Lake]] and [[third|Museum]]</p>";
+
+        assertThat(TourItinerary.renderHtml(itinerary, Map.of("first", "<b>Village</b>", "third", "Gallery")))
+                .isEqualTo("<p><em>&lt;b&gt;Village&lt;/b&gt;</em><br>Lake and Gallery</p>");
+        assertThat(TourItinerary.activities("<p>[[first|Forest trail]]<br>[[first|Lake]]</p>"))
+                .doesNotContainKey("first");
+    }
+
+    @Test
     void shouldReplaceAnExistingUniquelyNamedActivityLine() {
         String itinerary = "Breakfast\r\nForest trail\r\nDinner";
         assertThat(TourItinerary.activities(itinerary)).containsEntry("forest-trail", "Forest trail");

@@ -3,27 +3,51 @@ package am.mghon._43.blog;
 import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.catalog.TranslationStatus;
+import am.mghon._43.foundation.EditorRevision;
+import am.mghon._43.foundation.RichText;
+import am.mghon._43.staff.StaffAccount;
+import am.mghon._43.staff.StaffAccountRepository;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
 
 import static am.mghon._43.catalog.CatalogEditException.Code.*;
 import static am.mghon._43.catalog.TranslationStatus.*;
 import static am.mghon._43.foundation.EditorRevision.revision;
 
 @Service
-@Transactional(readOnly = true)
 public class BlogEditorService {
     private final BlogArticleRepository articles;
     private final BlogTranslationRepository translations;
+    private final StaffAccountRepository staffAccounts;
+    private final TransactionOperations writeTx;
 
     BlogEditorService(BlogArticleRepository articles, BlogTranslationRepository translations) {
+        this(articles, translations, null, TransactionOperations.withoutTransaction());
+    }
+
+    @Autowired
+    BlogEditorService(BlogArticleRepository articles, BlogTranslationRepository translations,
+                      StaffAccountRepository staffAccounts,
+                      ObjectProvider<PlatformTransactionManager> transactionManager) {
+        this(articles, translations, staffAccounts, transactionManager.getIfAvailable() == null
+                ? TransactionOperations.withoutTransaction()
+                : new TransactionTemplate(transactionManager.getIfAvailable()));
+    }
+
+    private BlogEditorService(BlogArticleRepository articles, BlogTranslationRepository translations,
+                              StaffAccountRepository staffAccounts, TransactionOperations writeTx) {
         this.articles = articles;
         this.translations = translations;
+        this.staffAccounts = staffAccounts;
+        this.writeTx = writeTx;
     }
 
     static String sharedRevision(BlogArticle article) {
@@ -39,7 +63,7 @@ public class BlogEditorService {
     }
 
     private static void requireOriginal(String original, String current) {
-        if (!current.equals(original)) {
+        if (!EditorRevision.matches(original, current)) {
             throw new CatalogEditException(STALE_EDIT);
         }
     }
@@ -55,7 +79,7 @@ public class BlogEditorService {
         if (blank(copy.summary())) {
             missing.add("summary");
         }
-        if (blank(copy.body())) {
+        if (RichText.isBlank(copy.body())) {
             missing.add("body");
         }
         if (!missing.isEmpty()) {
@@ -73,14 +97,53 @@ public class BlogEditorService {
         }
     }
 
+    private static String resolveTitle(BlogArticle article, List<BlogTranslation> allTranslations,
+                                       TourLanguage language) {
+        return allTranslations.stream()
+                .filter(translation -> translation.language() == language && !blank(translation.title()))
+                .map(BlogTranslation::title)
+                .findFirst()
+                .orElseGet(() -> allTranslations.stream()
+                        .filter(translation -> !blank(translation.title()))
+                        .min(Comparator.comparing(translation -> translation.language().name()))
+                        .map(BlogTranslation::title)
+                        .orElse(article.articleDate().toString()));
+    }
+
+    private static String wholeObjectRevision(BlogArticle article, List<BlogTranslation> allTranslations) {
+        List<Object> translationSnapshots = allTranslations.stream()
+                .sorted(Comparator.comparing(translation -> translation.language().name()))
+                .map(translation -> (Object) Arrays.asList(
+                        translation.language(),
+                        translation.status(),
+                        translation.title(),
+                        translation.summary(),
+                        RichText.sanitize(translation.body())))
+                .toList();
+        return revision(
+                article.id(),
+                article.articleDate(),
+                article.createdBy() == null ? null : article.createdBy().id(),
+                translationSnapshots);
+    }
+
+    @Transactional(readOnly = true)
     List<BlogArticle> list() {
         return articles.findAllByOrderByArticleDateDescIdDesc();
     }
 
+    @Transactional(readOnly = true)
     BlogArticle article(long id) {
         return articles.findById(id).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
     }
 
+    @Transactional(readOnly = true)
+    String creatorLogin(long id) {
+        BlogArticle article = articles.findById(id).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
+        return article.createdBy() == null ? null : article.createdBy().login();
+    }
+
+    @Transactional(readOnly = true)
     Optional<TranslationValues> translation(long id, TourLanguage language) {
         article(id);
         return currentTranslation(id, language).map(TranslationValues::from);
@@ -88,8 +151,13 @@ public class BlogEditorService {
 
     @Transactional
     long create(LocalDate date) {
+        return create(date, null);
+    }
+
+    @Transactional
+    long create(LocalDate date, String creatorLogin) {
         requireDate(date);
-        return articles.save(new BlogArticle(date)).id();
+        return articles.save(new BlogArticle(date, resolveCreator(creatorLogin))).id();
     }
 
     @Transactional
@@ -105,17 +173,18 @@ public class BlogEditorService {
         BlogArticle article = lockArticle(id);
         var current = currentTranslation(id, language);
         requireOriginal(original, translationRevision(current.map(TranslationValues::from)));
+        Copy canonical = new Copy(copy.title(), copy.summary(), RichText.sanitize(copy.body()));
         if (current.isEmpty()) {
-            translations.save(new BlogTranslation(article, language, copy.title(), copy.summary(),
-                    copy.body()));
+            translations.save(new BlogTranslation(article, language, canonical.title(), canonical.summary(),
+                    canonical.body()));
             return;
         }
 
         BlogTranslation translation = current.orElseThrow();
         if (translation.status() == PUBLISHED) {
-            validatePublication(article, copy);
+            validatePublication(article, canonical);
         }
-        translation.changeCopy(copy.title(), copy.summary(), copy.body());
+        translation.changeCopy(canonical.title(), canonical.summary(), canonical.body());
     }
 
     @Transactional
@@ -126,11 +195,41 @@ public class BlogEditorService {
         BlogTranslation translation = current.orElseThrow(() -> new CatalogEditException(INVALID_TRANSITION));
         TranslationStatus status = translation.status();
         if (target == PUBLISHED && (status == DRAFT || status == WITHDRAWN)) {
-            validatePublication(article, TranslationValues.from(translation).copy());
+            Copy canonical = TranslationValues.from(translation).copy();
+            validatePublication(article, canonical);
+            translation.changeCopy(canonical.title(), canonical.summary(), canonical.body());
         } else if (target != WITHDRAWN || status != PUBLISHED) {
             throw new CatalogEditException(INVALID_TRANSITION);
         }
         translation.changeStatus(target);
+    }
+
+    @Transactional(readOnly = true)
+    DeletePreview deletePreview(long id, TourLanguage language) {
+        BlogArticle article = articles.findById(id).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
+        List<BlogTranslation> allTranslations = translations.findByArticleIdOrderByLanguageAsc(id);
+        String creatorLogin = article.createdBy() == null ? null : article.createdBy().login();
+        return new DeletePreview(id, resolveTitle(article, allTranslations, language), creatorLogin,
+                wholeObjectRevision(article, allTranslations));
+    }
+
+    void delete(long id, String submittedRevision) {
+        writeTx.executeWithoutResult(status -> {
+            BlogArticle article = lockArticle(id);
+            List<BlogTranslation> allTranslations = translations.findByArticleIdOrderByLanguageAsc(id);
+            requireOriginal(submittedRevision, wholeObjectRevision(article, allTranslations));
+            if (articles.deleteByIdReturningCount(id) != 1) {
+                throw new CatalogEditException(NOT_FOUND);
+            }
+        });
+    }
+
+    private StaffAccount resolveCreator(String creatorLogin) {
+        if (creatorLogin == null || creatorLogin.isBlank() || staffAccounts == null) {
+            return null;
+        }
+        return staffAccounts.findByLogin(creatorLogin)
+                .orElseThrow(() -> new IllegalStateException("Authenticated staff account not found: " + creatorLogin));
     }
 
     private Optional<BlogTranslation> currentTranslation(long id, TourLanguage language) {
@@ -141,13 +240,16 @@ public class BlogEditorService {
         return articles.findForUpdateById(id).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
     }
 
+    record DeletePreview(long id, String title, String creatorLogin, String revision) {
+    }
+
     record Copy(String title, String summary, String body) {
     }
 
     record TranslationValues(TranslationStatus status, Copy copy) {
         static TranslationValues from(BlogTranslation translation) {
             return new TranslationValues(translation.status(), new Copy(translation.title(), translation.summary(),
-                    translation.body()));
+                    RichText.sanitize(translation.body())));
         }
     }
 }

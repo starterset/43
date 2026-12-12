@@ -1054,6 +1054,182 @@ class QuestionnaireControllerTests {
         assertThat(questions.findByKey("required-choice").orElseThrow().active()).isTrue();
     }
 
+    @Test
+    void shouldEnforceRoleCsrfAndConfirmationForQuestionnaireDeleteAndReopen() throws Exception {
+        accounts.save(StaffAccountFixtures.editor());
+        accounts.save(StaffAccountFixtures.agent());
+        var interests = questions.findByKey("traveler-interests").orElseThrow();
+        var option = interests.options().getFirst();
+        String questionDelete = editorQuestionPath(interests) + "/delete";
+        String optionDelete = editorQuestionPath(interests) + "/options/" + option.id() + "/delete";
+        String defDelete = "/staff/editor/questionnaire/delete";
+        String reopenPath = "/staff/editor/questionnaire/reopen";
+
+        for (String path : List.of(optionDelete, questionDelete, defDelete)) {
+            mvc.perform(get(path)).andExpect(redirectedUrl("/staff/login"));
+            mvc.perform(get(path).with(user("agent"))).andExpect(status().isForbidden());
+            mvc.perform(post(path).with(user("agent")).with(csrf()).param("revision", "rev"))
+                    .andExpect(status().isForbidden());
+            mvc.perform(post(path).with(user("editor")).param("revision", "rev"))
+                    .andExpect(status().isForbidden());
+            mvc.perform(get(path).with(user("editor")).cookie(ENGLISH))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(containsString("Confirm deletion")))
+                    .andExpect(content().string(containsString("name=\"_csrf\"")))
+                    .andExpect(content().string(containsString("name=\"revision\"")));
+        }
+        mvc.perform(post(reopenPath).with(user("agent")).with(csrf()).param("revision", "rev"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(reopenPath).with(user("editor")).param("revision", "rev"))
+                .andExpect(status().isForbidden());
+        // GET confirmation pages are side-effect free
+        assertThat(questions.count()).isEqualTo(6L);
+    }
+
+    @Test
+    void shouldCascadeDeletesMarkUnavailableAndRequireValidSixToEightQuestionFlowToReopen() throws Exception {
+        accounts.save(StaffAccountFixtures.editor());
+        var interests = questions.findByKey("traveler-interests").orElseThrow();
+        var firstOption = interests.options().getFirst();
+        long firstOptionId = firstOption.id();
+        String optionDelete = editorQuestionPath(interests) + "/options/" + firstOptionId + "/delete";
+        String staleOptionRev = editorRevision(optionDelete);
+
+        // Option delete removes its mappings
+        mvc.perform(editorPost(optionDelete).param("revision", "stale-rev"))
+                .andExpect(status().isConflict())
+                .andExpect(content().string(containsString("Reload the confirmation page")));
+        mvc.perform(editorPost(optionDelete).param("revision", staleOptionRev))
+                .andExpect(redirectedUrl("/staff/editor/questionnaire"));
+        entities.flush();
+        entities.clear();
+        assertThat(entities.createQuery(
+                        "select count(m) from QuestionnaireProfileMapping m where m.option.id = :id", Long.class)
+                .setParameter("id", firstOptionId).getSingleResult()).isZero();
+
+        // Deleting 1 of 6 active questions removes its options/mappings and marks definition unavailable
+        var pace = questions.findByKey("traveler-pace").orElseThrow();
+        String questionDelete = editorQuestionPath(pace) + "/delete";
+        mvc.perform(editorPost(questionDelete).param("revision", editorRevision(questionDelete)))
+                .andExpect(redirectedUrl("/staff/editor/questionnaire"));
+        entities.flush();
+        entities.clear();
+        assertThat(questions.findByKey("traveler-pace")).isEmpty();
+        assertThat(service.definition().available()).isFalse();
+
+        // Whole-definition delete clears everything in one transaction while preserving scoring weights
+        long weightsBefore = service.editorWeights().size();
+        String defDelete = "/staff/editor/questionnaire/delete";
+        mvc.perform(editorPost(defDelete).param("revision", editorRevision(defDelete)))
+                .andExpect(redirectedUrl("/staff/editor/questionnaire"));
+        entities.flush();
+        entities.clear();
+        assertThat(questions.count()).isZero();
+        assertThat(service.editorWeights()).hasSize((int) weightsBefore);
+        assertThat(service.definition().available()).isFalse();
+
+        // While unavailable: home offers Browse destinations and Request a callback; catalog & callback stay available
+        mvc.perform(get("/").cookie(ENGLISH))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("The questionnaire is currently unavailable.")))
+                .andExpect(content().string(containsString("href=\"/tours\"")))
+                .andExpect(content().string(containsString("Browse destinations")))
+                .andExpect(content().string(containsString("href=\"/callback\"")))
+                .andExpect(content().string(containsString("Request a callback")));
+        mvc.perform(get(ENTRY).cookie(ENGLISH))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("The questionnaire is currently unavailable.")));
+        mvc.perform(get("/tours").cookie(ENGLISH)).andExpect(status().isOk());
+        mvc.perform(get("/callback").cookie(ENGLISH)).andExpect(status().isOk());
+
+        // Reopen is rejected while invalid (0 active questions)
+        String invalidReopenRev = service.editorDefinitionStatus().revision();
+        mvc.perform(editorPost("/staff/editor/questionnaire/reopen").param("revision", invalidReopenRev))
+                .andExpect(status().isConflict())
+                .andExpect(content().string(containsString("Cannot reopen the questionnaire")));
+
+        // Rebuild a valid 6-question flow: stays unavailable until editor explicitly reopens
+        for (int index = 1; index <= 6; index++) {
+            String key = "rebuilt-" + index;
+            mvc.perform(editorPost("/staff/editor/questionnaire/questions/0")
+                            .param("key", key).param("category", "INTEREST")
+                            .param("answerType", "SINGLE_CHOICE").param("order", Integer.toString(index * 10))
+                            .param("active", "false").param("required", "true")
+                            .param("hy", "Հարց " + index).param("en", "Question " + index).param("ru", "Вопрос " + index))
+                    .andExpect(redirectedUrl("/staff/editor/questionnaire"));
+            var created = questions.findByKey(key).orElseThrow();
+            String qPath = editorQuestionPath(created);
+            mvc.perform(optionPost(qPath + "/options/0")).andExpect(redirectedUrl("/staff/editor/questionnaire"));
+            mvc.perform(editorPost(qPath)
+                            .param("key", key).param("category", "INTEREST")
+                            .param("answerType", "SINGLE_CHOICE").param("order", Integer.toString(index * 10))
+                            .param("active", "true").param("required", "true")
+                            .param("hy", "Հարց " + index).param("en", "Question " + index).param("ru", "Вопрос " + index)
+                            .param("revision", editorRevision(qPath)))
+                    .andExpect(redirectedUrl("/staff/editor/questionnaire"));
+        }
+        entities.flush();
+        entities.clear();
+        assertThat(service.definition().available()).isFalse();
+        var statusBeforeReopen = service.editorDefinitionStatus();
+        assertThat(statusBeforeReopen.validToReopen()).isTrue();
+        mvc.perform(get("/staff/editor/questionnaire").with(user("editor")).cookie(ENGLISH))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Reopen questionnaire")));
+
+        mvc.perform(editorPost("/staff/editor/questionnaire/reopen").param("revision", statusBeforeReopen.revision()))
+                .andExpect(redirectedUrl("/staff/editor/questionnaire"));
+        entities.flush();
+        entities.clear();
+        assertThat(service.definition().available()).isTrue();
+        mvc.perform(get("/").cookie(ENGLISH))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Question 1")));
+    }
+
+    @Test
+    void shouldRejectStaleSessionAndHomeDefinitionsBeforeAcceptingSteps() throws Exception {
+        accounts.save(StaffAccountFixtures.editor());
+
+        // Case 1: Home page captures definitionRevision before an editor edits a question
+        String homeHtml = mvc.perform(get("/").cookie(ENGLISH)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        var defRevMatcher = Pattern.compile("name=\"definitionRevision\"[^>]*value=\"(\\d+)\"").matcher(homeHtml);
+        assertThat(defRevMatcher.find()).isTrue();
+        String oldHomeDefRev = defRevMatcher.group(1);
+
+        // Case 2: Mid-flow traveler answers step 1 on the old definition
+        var session = enter();
+        submitDefault(session, 1);
+        long journeysBefore = service.journeyCounts().starts();
+
+        // Editor edits a question (definition stays available, revision bumps)
+        var pace = questions.findByKey("traveler-pace").orElseThrow();
+        String pacePath = editorQuestionPath(pace);
+        mvc.perform(editorPost(pacePath).param("key", pace.key()).param("category", pace.category().name())
+                        .param("answerType", pace.answerType().name()).param("order", Integer.toString(pace.displayOrder()))
+                        .param("active", "true").param("required", "false")
+                        .param("hy", "Նոր տեմպ").param("en", "Updated pace").param("ru", "Новый темп")
+                        .param("revision", editorRevision(pacePath)))
+                .andExpect(redirectedUrl("/staff/editor/questionnaire"));
+
+        // Home submission with stale definitionRevision is rejected before creating a journey or accepting step 1
+        mvc.perform(post(step(1)).with(csrf()).cookie(ENGLISH)
+                        .param("questionKey", "traveler-interests")
+                        .param("choices", "cultural-heritage")
+                        .param("definitionRevision", oldHomeDefRev))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("The questionnaire was updated while you were answering.")));
+        assertThat(service.journeyCounts().starts()).isEqualTo(journeysBefore);
+
+        // Mid-flow submission on step 2 with stale session definition is rejected before accepting step 2
+        mvc.perform(answer(session, 2, "pace").param("choices", "relaxed").cookie(ENGLISH))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("The questionnaire was updated while you were answering.")));
+        assertThat(state(session).answers).isEmpty();
+        assertThat(state(session).definitionRevision).isEqualTo(service.definition().revision());
+    }
+
     private String editorRevision(String path) throws Exception {
         var result = mvc.perform(get(path).with(user("editor")).cookie(ENGLISH))
                 .andExpect(status().isOk()).andReturn();

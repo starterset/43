@@ -56,8 +56,13 @@ public class StaffAccountService {
 
     @Transactional(readOnly = true)
     public boolean isEnabledEditor(String login) {
-        return repository.findByLogin(login).filter(StaffAccount::enabled)
-                .map(account -> account.roles().contains(StaffRole.EDITOR)).orElse(false);
+        return findEnabledEditor(login).isPresent();
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<StaffAccount> findEnabledEditor(String login) {
+        return login == null ? Optional.empty() : repository.findByLogin(login).filter(StaffAccount::enabled)
+                .filter(account -> account.roles().contains(StaffRole.EDITOR));
     }
 
     @Transactional(propagation = Propagation.MANDATORY)

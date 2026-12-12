@@ -13,7 +13,13 @@
            th:text="#{editor.options}"></a>
         <a class="underline" th:href="@{/staff/editor/tours/{id}/countries(id=${templateId})}"
            th:text="#{editor.destination.assign}"></a>
+        <a class="underline" th:href="@{${deletePath}}" th:text="#{editor.delete.action}"></a>
     </nav>
+    <p th:if="${templateId != null}">
+        <span th:text="#{editor.delete.createdBy}"></span>
+        <span th:if="${creatorLogin != null}" th:text="${creatorLogin}"></span>
+        <span th:if="${creatorLogin == null}" th:text="#{editor.delete.unknownCreator}"></span>
+    </p>
     <th:block th:replace="~{editor/layout :: domainError}"></th:block>
     <form class="space-y-4" method="post" th:action="@{${path}}" th:object="${form}">
         <input th:field="*{revision}" th:if="${templateId != null}" type="hidden">

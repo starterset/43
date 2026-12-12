@@ -3,7 +3,10 @@ package am.mghon._43.inquiry;
 import am.mghon._43.catalog.CatalogPricing;
 import am.mghon._43.catalog.CatalogService.PublishedTour;
 import am.mghon._43.catalog.LevelBEstimateCalculator;
+import am.mghon._43.catalog.TourItinerary;
 import am.mghon._43.catalog.TourOption;
+import am.mghon._43.questionnaire.QuestionnaireDefinition;
+import am.mghon._43.questionnaire.QuestionnaireDefinitionRepository;
 import am.mghon._43.questionnaire.QuestionnaireItinerary;
 import am.mghon._43.questionnaire.QuestionnaireSession;
 import am.mghon._43.questionnaire.QuestionnaireSession.DisplayedResult;
@@ -28,18 +31,29 @@ class AssistedInquiry {
 
     private final LevelBEstimateCalculator calculator;
     private final QuestionnaireItinerary itinerary;
+    private final QuestionnaireDefinitionRepository definitions;
     private final Clock clock;
 
-    AssistedInquiry(LevelBEstimateCalculator calculator, QuestionnaireItinerary itinerary, Clock clock) {
+    AssistedInquiry(LevelBEstimateCalculator calculator, QuestionnaireItinerary itinerary,
+                    QuestionnaireDefinitionRepository definitions, Clock clock) {
         this.calculator = calculator;
         this.itinerary = itinerary;
+        this.definitions = definitions;
         this.clock = clock;
     }
 
-    private static DisplayedResult requireDisplayedResult(HttpSession session) {
+    private DisplayedResult requireDisplayedResult(HttpSession session) {
         var result = QuestionnaireSession.displayedResult(session);
         if (result == null) {
             throw new InquiryService.Rejected("inquiry.error.shortlist");
+        }
+        var definition = definitions.findById(QuestionnaireDefinition.SINGLETON_ID)
+                .orElseGet(QuestionnaireDefinition::unavailable);
+        if (!definition.available()) {
+            throw new InquiryService.Rejected("questionnaire.definition.unavailable");
+        }
+        if (result.shortlist().definitionRevision() != definition.revision()) {
+            throw new InquiryService.Rejected("questionnaire.definition.changed");
         }
         return result;
     }
@@ -124,8 +138,9 @@ class AssistedInquiry {
         var snapshot = new InquirySnapshot(fields.destination(), fields.destinationKey(), fields.partySize(),
                 fields.startDate(), fields.endDate(), fields.preferredMonth(),
                 new PublishedTour(tour.templateId(), tour.language(), tour.title()), base,
-                profile, ranked, customization.itinerary(), customization.choices(), customization.estimate(), null);
-        requireReview(session, context, key, form, snapshot);
+                profile, ranked, TourItinerary.readableText(customization.itineraryHtml()),
+                customization.choices(), customization.estimate(), null);
+        requireReview(session, context, key, form, snapshot, customization.itineraryHtml());
         return snapshot;
     }
 
@@ -155,11 +170,11 @@ class AssistedInquiry {
                     new AdjustedEstimate(Kind.PRICE, price.amd(), price.perPersonAmd(partySize));
             case LevelBEstimateCalculator.RequestQuote ignored -> new AdjustedEstimate(Kind.REQUEST_QUOTE, null, null);
         };
-        return new Customization(itinerary.render(context.tour(), selected), choices, adjusted);
+        return new Customization(itinerary.renderHtml(context.tour(), selected), choices, adjusted);
     }
 
     private void requireReview(HttpSession session, Context context, SubmissionKeys.Key key,
-                               InquiryForm form, InquirySnapshot snapshot) {
+                               InquiryForm form, InquirySnapshot snapshot, String itineraryHtml) {
         var selectedKeys = form.selectedOptionKeys();
         synchronized (WebUtils.getSessionMutex(session)) {
             var reviews = (Reviews) session.getAttribute(REVIEWS);
@@ -176,11 +191,11 @@ class AssistedInquiry {
             }
             String token = UUID.randomUUID().toString();
             reviews.bySubmission().put(key.submissionUuid(), new Review(token, snapshot.partySize(), selectedKeys, key.expiresAt()));
-            throw new ReviewRequired(context, snapshot, token);
+            throw new ReviewRequired(context, snapshot, token, itineraryHtml);
         }
     }
 
-    record Customization(String itinerary, List<Choice> choices, AdjustedEstimate estimate) {
+    record Customization(String itineraryHtml, List<Choice> choices, AdjustedEstimate estimate) {
     }
 
     record Context(DisplayedResult result, Recommendation tour, List<ItineraryOption> options) {
@@ -214,7 +229,10 @@ class AssistedInquiry {
         final InquirySnapshot snapshot;
         final String token;
 
-        ReviewRequired(Context context, InquirySnapshot snapshot, String token) {
+        final String itineraryHtml;
+
+        ReviewRequired(Context context, InquirySnapshot snapshot, String token, String itineraryHtml) {
+            this.itineraryHtml = itineraryHtml;
             this.context = context;
             this.snapshot = snapshot;
             this.token = token;

@@ -2,6 +2,7 @@ package am.mghon._43.showcase;
 
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.catalog.TranslationStatus;
+import am.mghon._43.foundation.RichText;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,14 +20,17 @@ public class ServiceShowcaseService {
     }
 
     List<ServiceCard> list(Locale locale) {
-        return translations.findCards(TourLanguage.fromLocale(locale), TranslationStatus.PUBLISHED);
+        return translations.findCards(TourLanguage.fromLocale(locale), TranslationStatus.PUBLISHED).stream()
+                .map(card -> new ServiceCard(card.id(), card.title(), RichText.sanitizeForRender(card.summary())))
+                .toList();
     }
 
     public Optional<ServiceDetail> detail(long id, Locale locale) {
         return translations.findByTemplateIdAndLanguageAndStatus(id, TourLanguage.fromLocale(locale),
                         TranslationStatus.PUBLISHED)
-                .map(translation -> new ServiceDetail(id, translation.language(), translation.title(), translation.description(),
-                        translation.callToAction()));
+                .map(translation -> new ServiceDetail(id, translation.language(), translation.title(),
+                        RichText.sanitizeForRender(translation.description()),
+                        RichText.sanitizeForRender(translation.callToAction())));
     }
 
     public record ServiceCard(long id, String title, String summary) {

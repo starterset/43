@@ -61,6 +61,11 @@ class CatalogEditorQueries {
                 .orElseThrow(() -> new CatalogEditException(NOT_FOUND));
     }
 
+    String creatorLogin(long id) {
+        TourTemplate template = templates.findById(id).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
+        return template.createdBy() == null ? null : template.createdBy().login();
+    }
+
     Optional<TranslationValues> translation(long templateId, TourLanguage language) {
         requireTemplate(templateId);
         return translations.findByTemplateIdAndLanguage(templateId, language).map(TranslationValues::from);

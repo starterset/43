@@ -1,5 +1,6 @@
 package am.mghon._43.catalog;
 
+import am.mghon._43.foundation.RichText;
 import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,7 +30,7 @@ public class CatalogService {
     }
 
     private static TourCard tourCard(TourTranslation tour) {
-        return new TourCard(tour.template().id(), tour.title(), tour.summary());
+        return new TourCard(tour.template().id(), tour.title(), RichText.sanitizeForRender(tour.summary()));
     }
 
     List<TourCard> list(Locale locale) {
@@ -83,8 +84,10 @@ public class CatalogService {
     public Optional<TourDetail> detail(long id, Locale locale) {
         return publishedTranslation(id, locale).map(tour -> {
             var template = tour.template();
-            return new TourDetail(id, tour.title(), tour.summary(), tour.whomItSuits(), template.pace(),
-                    tour.signatureExperience(), TourItinerary.render(tour.itinerary(), Map.of()),
+            return new TourDetail(id, tour.title(), RichText.sanitizeForRender(tour.summary()),
+                    RichText.sanitizeForRender(tour.whomItSuits()), template.pace(),
+                    RichText.sanitizeForRender(tour.signatureExperience()),
+                    TourItinerary.renderHtml(tour.itinerary(), Map.of()),
                     template.tags().stream().map(Tag::code).sorted()
                             .map(code -> messages.getMessage("catalog.tag." + code, null, null, locale))
                             .filter(Objects::nonNull).toList(),

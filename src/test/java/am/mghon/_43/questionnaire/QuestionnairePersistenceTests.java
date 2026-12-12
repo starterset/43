@@ -51,6 +51,8 @@ class QuestionnairePersistenceTests {
     @Autowired
     QuestionnaireJourneyRepository journeys;
     @Autowired
+    QuestionnaireDefinitionRepository definitions;
+    @Autowired
     QuestionnaireService service;
     @Autowired
     DataSource dataSource;
@@ -254,5 +256,86 @@ class QuestionnairePersistenceTests {
         } finally {
             tx.executeWithoutResult(status -> entities.remove(journeys.findByOpaqueId(opaqueId).orElseThrow()));
         }
+    }
+
+    @Test
+    void shouldApplyV21SingletonDefinitionRowAndEnforceConstraints() {
+        flyway.validate();
+        assertThat(flyway.info().applied()).anySatisfy(migration ->
+                assertThat(migration.getVersion().getVersion()).isEqualTo("21"));
+        var definition = definitions.findById(QuestionnaireDefinition.SINGLETON_ID).orElseThrow();
+        assertThat(definition.available()).isTrue();
+        assertThat(definition.revision()).isEqualTo(1L);
+
+        var requiresNew = new TransactionTemplate(transactionManager);
+        requiresNew.setPropagationBehavior(TransactionTemplate.PROPAGATION_REQUIRES_NEW);
+        assertSqlState("23514", () -> requiresNew.executeWithoutResult(status -> {
+            entities.createNativeQuery("INSERT INTO questionnaire_definition (id, available, revision) VALUES (2, true, 1)")
+                    .executeUpdate();
+            entities.flush();
+        }));
+        assertSqlState("23514", () -> requiresNew.executeWithoutResult(status -> {
+            entities.createNativeQuery("UPDATE questionnaire_definition SET revision = 0 WHERE id = 1")
+                    .executeUpdate();
+            entities.flush();
+        }));
+    }
+
+    @Test
+    void shouldCascadeDeletesWhilePreservingScoringWeightsAndJourneys() {
+        var opaqueId = UUID.randomUUID();
+        journeys.save(new QuestionnaireJourney(opaqueId, START));
+        entities.flush();
+        long weightCountBefore = weights.count();
+        assertThat(weightCountBefore).isGreaterThan(0);
+
+        // Option delete cascades its mappings
+        var interests = questions.findByKey("traveler-interests").orElseThrow();
+        var option = interests.options().getFirst();
+        long optionId = option.id();
+        assertThat(option.mappings()).isNotEmpty();
+        var optionPreview = service.optionDeletePreview(interests.id(), optionId, TourLanguage.EN);
+        service.deleteOption(interests.id(), optionId, optionPreview.revision());
+        entities.flush();
+        entities.clear();
+        assertThat(questions.findByKey("traveler-interests").orElseThrow().options())
+                .noneMatch(candidate -> candidate.id() == optionId);
+        assertThat(entities.createQuery(
+                        "select count(m) from QuestionnaireProfileMapping m where m.option.id = :id", Long.class)
+                .setParameter("id", optionId).getSingleResult()).isZero();
+
+        // Question delete cascades its options and mappings and marks definition unavailable (<6 active)
+        var pace = questions.findByKey("traveler-pace").orElseThrow();
+        long paceId = pace.id();
+        var questionPreview = service.questionDeletePreview(paceId, TourLanguage.EN);
+        service.deleteQuestion(paceId, questionPreview.revision());
+        entities.flush();
+        entities.clear();
+        assertThat(questions.findByKey("traveler-pace")).isEmpty();
+        assertThat(entities.createQuery(
+                        "select count(o) from QuestionnaireOption o where o.question.id = :id", Long.class)
+                .setParameter("id", paceId).getSingleResult()).isZero();
+        var afterQuestionDelete = definitions.findById(QuestionnaireDefinition.SINGLETON_ID).orElseThrow();
+        assertThat(afterQuestionDelete.available()).isFalse();
+        assertThat(afterQuestionDelete.revision()).isEqualTo(3L);
+
+        // Whole-definition delete clears remaining questions, options, mappings, and targets
+        var defPreview = service.definitionDeletePreview();
+        assertThat(defPreview.canDelete()).isTrue();
+        service.deleteDefinition(defPreview.revision());
+        entities.flush();
+        entities.clear();
+        assertThat(questions.count()).isZero();
+        assertThat(entities.createQuery("select count(o) from QuestionnaireOption o", Long.class).getSingleResult())
+                .isZero();
+        assertThat(entities.createQuery("select count(m) from QuestionnaireProfileMapping m", Long.class).getSingleResult())
+                .isZero();
+        var afterDefinitionDelete = definitions.findById(QuestionnaireDefinition.SINGLETON_ID).orElseThrow();
+        assertThat(afterDefinitionDelete.available()).isFalse();
+        assertThat(afterDefinitionDelete.revision()).isEqualTo(4L);
+
+        // Global scoring weights and journeys are preserved
+        assertThat(weights.count()).isEqualTo(weightCountBefore);
+        assertThat(journeys.findByOpaqueId(opaqueId)).isPresent();
     }
 }

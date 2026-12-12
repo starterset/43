@@ -7,7 +7,11 @@ public final class StaffAccountFixtures {
     }
 
     public static StaffAccount editor() {
-        return new StaffAccount("editor", "unused", Set.of(StaffRole.EDITOR));
+        return editor("editor");
+    }
+
+    public static StaffAccount editor(String login) {
+        return new StaffAccount(login, "unused", Set.of(StaffRole.EDITOR));
     }
 
     public static StaffAccount agent() {

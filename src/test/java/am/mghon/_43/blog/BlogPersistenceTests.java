@@ -2,6 +2,7 @@ package am.mghon._43.blog;
 
 import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.TourLanguage;
+import am.mghon._43.foundation.RichText;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -17,16 +18,16 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import java.sql.DriverManager;
 import java.time.LocalDate;
-import java.util.List;
-import java.util.Locale;
-import java.util.Optional;
+import java.util.*;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import static am.mghon._43.blog.BlogEditorService.*;
+import static am.mghon._43.catalog.CatalogEditException.Code.REQUIRED_FOR_PUBLICATION;
 import static am.mghon._43.catalog.CatalogEditException.Code.STALE_EDIT;
 import static am.mghon._43.catalog.TourLanguage.*;
 import static am.mghon._43.catalog.TranslationStatus.*;
@@ -40,7 +41,7 @@ class BlogPersistenceTests {
     @Container
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
     private static final LocalDate DATE = LocalDate.of(2040, 5, 1);
-    private static final Copy COPY = new Copy("Title", "Summary", "<script>literal</script>\r\n\r\nBody");
+    private static final Copy COPY = new Copy("Title", "Summary", "<p>First<br>Second</p><p>Body</p>");
     private static final String MISSING = translationRevision(Optional.empty());
     @Autowired
     Flyway flyway;
@@ -62,8 +63,8 @@ class BlogPersistenceTests {
 
     private static Stream<Arguments> invalidPublishedCopies() {
         return Stream.of(null, "", " \t\r\n").flatMap(blank -> Stream.of(
-                Arguments.of("title", blank, "Summary", "Body"),
-                Arguments.of("summary", "Title", blank, "Body"),
+                Arguments.of("title", blank, "Summary", "<p>Body</p>"),
+                Arguments.of("summary", "Title", blank, "<p>Body</p>"),
                 Arguments.of("body", "Title", "Summary", blank)));
     }
 
@@ -71,6 +72,7 @@ class BlogPersistenceTests {
     void shouldApplyMigrationAndRequireSharedDate() {
         flyway.validate();
         assertThat(flyway.info().applied()).anyMatch(m -> m.getVersion().getVersion().equals("13"));
+        assertThat(flyway.info().applied()).anyMatch(m -> m.getVersion().getVersion().equals("22"));
         assertThatThrownBy(() -> articles.saveAndFlush(new BlogArticle(null)))
                 .isInstanceOf(DataIntegrityViolationException.class);
         assertThatThrownBy(() -> editor.create(null)).hasMessage("INVALID_VALUE");
@@ -81,7 +83,8 @@ class BlogPersistenceTests {
         var article = articles.save(new BlogArticle(DATE));
         var draft = new Copy(null, "", " ");
         editor.saveTranslation(article.id(), HY, MISSING, draft);
-        assertThat(editor.translation(article.id(), HY)).contains(new TranslationValues(DRAFT, draft));
+        assertThat(editor.translation(article.id(), HY))
+                .contains(new TranslationValues(DRAFT, new Copy(null, "", "")));
         assertThatThrownBy(() -> translations.saveAndFlush(new BlogTranslation(article, HY, "new", null, null)))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
@@ -141,8 +144,8 @@ class BlogPersistenceTests {
         long id = editor.create(DATE);
         editor.saveTranslation(id, EN, MISSING, COPY);
         String original = revision(id, EN);
-        var firstCopy = new Copy("First", "Summary", "Body");
-        var secondCopy = new Copy("Second", "Summary", "Body");
+        var firstCopy = new Copy("First", "Summary", "<p>Body</p>");
+        var secondCopy = new Copy("Second", "Summary", "<p>Body</p>");
         var start = new CyclicBarrier(2);
         try (var executor = Executors.newFixedThreadPool(2)) {
             var first = executor.submit(() -> race(start, () -> editor.saveTranslation(id, EN, original, firstCopy)));
@@ -159,6 +162,128 @@ class BlogPersistenceTests {
                     : publishAgainstEdit ? new TranslationValues(PUBLISHED, COPY) : new TranslationValues(DRAFT, secondCopy);
             assertThat(editor.translation(id, EN)).contains(expected);
         }
+    }
+
+    @Test
+    void shouldRoundTripFormattedHtmlAndRejectVisuallyBlankPublishedHtml() {
+        long id = editor.create(DATE);
+        String dirty = """
+                <h2>Heading</h2><h3>Subheading</h3>\
+                <p><b>Bold</b> <i>Italic</i> <u>Under</u><br>Line 2</p>\
+                <ul><li>Bullet</li></ul><ol><li>Number</li></ol>\
+                <blockquote><p>Quote</p></blockquote>\
+                <p><a href="https://example.com" target="_blank" onclick="x()">Safe</a> \
+                <a href="javascript:alert(1)">Rejected</a></p>\
+                <script>alert(1)</script>""";
+        String expected = """
+                <h2>Heading</h2><h3>Subheading</h3>\
+                <p><strong>Bold</strong> <em>Italic</em> <u>Under</u><br>Line 2</p>\
+                <ul><li>Bullet</li></ul><ol><li>Number</li></ol>\
+                <blockquote><p>Quote</p></blockquote>\
+                <p><a href="https://example.com" rel="noopener noreferrer">Safe</a> Rejected</p>""";
+
+        editor.saveTranslation(id, EN, MISSING, new Copy("Rich", "Summary", dirty));
+        assertThat(editor.translation(id, EN).orElseThrow().copy().body()).isEqualTo(expected);
+
+        editor.transition(id, EN, revision(id, EN), PUBLISHED);
+        assertThat(blog.detail(id, Locale.ENGLISH).orElseThrow().body()).isEqualTo(expected);
+
+        assertThatThrownBy(() -> editor.saveTranslation(id, EN, revision(id, EN),
+                new Copy("Rich", "Summary", "<p>&nbsp;</p><p><br></p>")))
+                .isInstanceOfSatisfying(CatalogEditException.class, error -> {
+                    assertThat(error.code()).isEqualTo(REQUIRED_FOR_PUBLICATION);
+                    assertThat(error.fields()).containsExactly("body");
+                });
+        assertThat(blog.detail(id, Locale.ENGLISH).orElseThrow().body()).isEqualTo(expected);
+
+        long blankDraftId = editor.create(DATE);
+        editor.saveTranslation(blankDraftId, HY, MISSING, new Copy("Draft", "Summary", "<p><br></p>"));
+        assertThatThrownBy(() -> editor.transition(blankDraftId, HY, revision(blankDraftId, HY), PUBLISHED))
+                .isInstanceOfSatisfying(CatalogEditException.class, error -> {
+                    assertThat(error.code()).isEqualTo(REQUIRED_FOR_PUBLICATION);
+                    assertThat(error.fields()).containsExactly("body");
+                });
+    }
+
+    @Test
+    void shouldUpgradeLegacyPlainTextBlogBodiesToEscapedSafeHtmlInV22() throws Exception {
+        String schema = "v22_blog_upgrade_test";
+        Flyway.configure()
+                .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
+                .schemas(schema)
+                .createSchemas(true)
+                .target("21")
+                .load()
+                .migrate();
+
+        try (var connection = DriverManager.getConnection(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+             var statement = connection.createStatement()) {
+            statement.execute("SET search_path TO " + schema);
+            statement.execute("INSERT INTO blog_article (id, article_date) VALUES (1, DATE '2030-05-01'), (2, DATE '2030-05-02')");
+            try (var insert = connection.prepareStatement(
+                    "INSERT INTO blog_translation (blog_article_id, language, status, title, summary, body) VALUES (?, ?, ?, ?, ?, ?)")) {
+                insert.setLong(1, 1L);
+                insert.setString(2, "EN");
+                insert.setString(3, "PUBLISHED");
+                insert.setString(4, "<b>Title</b>");
+                insert.setString(5, "<i>Summary</i>");
+                insert.setString(6, "<b>Bold</b> & <script>alert(1)</script>\r\nLine 2\r\n \t\r\n\r\nLine 3\rLine 4\r\rFinal");
+                insert.executeUpdate();
+
+                insert.setLong(1, 1L);
+                insert.setString(2, "HY");
+                insert.setString(3, "DRAFT");
+                insert.setString(4, "Draft");
+                insert.setString(5, null);
+                insert.setObject(6, null);
+                insert.executeUpdate();
+
+                insert.setLong(1, 1L);
+                insert.setString(2, "RU");
+                insert.setString(3, "DRAFT");
+                insert.setString(4, "Blank");
+                insert.setString(5, "");
+                insert.setString(6, " \t\r\n ");
+                insert.executeUpdate();
+
+                insert.setLong(1, 2L);
+                insert.setString(2, "EN");
+                insert.setString(3, "PUBLISHED");
+                insert.setString(4, "Entities");
+                insert.setString(5, "Summary");
+                insert.setString(6, "  &lt;literal&gt;  \n\n  Second  ");
+                insert.executeUpdate();
+            }
+        }
+
+        Flyway.configure()
+                .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
+                .schemas(schema)
+                .load()
+                .migrate();
+
+        Map<String, String> migratedBodies = new HashMap<>();
+        try (var connection = DriverManager.getConnection(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+             var statement = connection.createStatement();
+             var rs = statement.executeQuery(
+                     "SELECT blog_article_id, language, body FROM " + schema + ".blog_translation")) {
+            while (rs.next()) {
+                migratedBodies.put(rs.getLong(1) + ":" + rs.getString(2), rs.getString(3));
+            }
+        }
+
+        String expectedMain = "<p>&lt;b&gt;Bold&lt;/b&gt; &amp; &lt;script&gt;alert(1)&lt;/script&gt;<br>Line 2</p>"
+                + "<p>Line 3<br>Line 4</p>"
+                + "<p>Final</p>";
+        assertThat(migratedBodies.get("1:EN")).isEqualTo(expectedMain);
+        assertThat(RichText.sanitizeForRender(migratedBodies.get("1:EN"))).isEqualTo(expectedMain);
+        assertThat(migratedBodies.get("1:HY")).isNull();
+        assertThat(migratedBodies.get("1:RU")).isEmpty();
+        assertThat(migratedBodies.get("2:EN")).isEqualTo("<p>&amp;lt;literal&amp;gt;  </p><p>  Second</p>");
+        assertThat(RichText.sanitizeForRender(migratedBodies.get("2:EN")))
+                .isEqualTo("<p>&amp;lt;literal&amp;gt;  </p><p>  Second</p>");
     }
 
     private boolean race(CyclicBarrier start, Runnable action) throws Exception {

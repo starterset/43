@@ -15,7 +15,6 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import java.sql.DriverManager;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -26,42 +25,79 @@ class GeographicCutoverStartupTests {
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
 
     @Test
-    void shouldBootAtStageV17WhenUnresolvedLegacyMappingsExistAndCutOverOnRestartAfterReconciliation() throws Exception {
+    void shouldFailFastWithLaterMigrationsPendingAndCutOverThroughLatestOnceReconciledAtV17() throws Exception {
         String dbUrl = createLegacyV16Database("staged_upgrade_db");
 
-        try (var context = startApp(dbUrl)) {
-            var flyway = context.getBean(Flyway.class);
-            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("17");
-            assertThat(flyway.info().current().getState()).isEqualTo(MigrationState.SUCCESS);
-            assertThat(flyway.info().pending()).extracting(info -> info.getVersion().getVersion())
-                    .containsExactly("18");
+        // Once V19+ exists, GeographicCutoverMigrationStrategy refuses to defer V18 and boot on a V17 schema.
+        assertThatThrownBy(() -> {
+            try (var ignored = startApp(dbUrl)) {
+                // Expected to fail during Flyway cutover.
+            }
+        }).hasRootCauseMessage("ERROR: Unresolved legacy region mappings block geographic matching cutover\n"
+                + "  Where: PL/pgSQL function inline_code_block line 45 at RAISE");
 
-            reconcileAllLegacyMappings(context, true);
+        // Stage at V17, reconcile mappings (marking italy-legacy broad), and confirm V18 still blocks until tour country is assigned.
+        Flyway.configure()
+                .dataSource(dbUrl, postgres.getUsername(), postgres.getPassword())
+                .locations("classpath:db/migration")
+                .target("17")
+                .load()
+                .migrate();
+        try (var conn = DriverManager.getConnection(dbUrl, postgres.getUsername(), postgres.getPassword());
+             var stmt = conn.createStatement()) {
+            stmt.execute("""
+                    INSERT INTO region (region_key, name_hy, name_en, name_ru, display_order)
+                    VALUES ('caucasus', 'Կովկաս', 'Caucasus', 'Кавказ', 20);
+                    INSERT INTO country (region_id, country_key, name_hy, name_en, name_ru, display_order)
+                    SELECT id, 'armenia', 'Հայաստան', 'Armenia', 'Армения', 10
+                    FROM region WHERE region_key = 'caucasus';
+                    INSERT INTO subregion (country_id, subregion_key, name_hy, name_en, name_ru, display_order)
+                    SELECT id, 'lori', 'Լոռի', 'Lori', 'Лори', 10
+                    FROM country WHERE country_key = 'armenia';
+                    INSERT INTO subregion (country_id, subregion_key, name_hy, name_en, name_ru, display_order)
+                    SELECT id, 'tavush', 'Տավուշ', 'Tavush', 'Тавуш', 20
+                    FROM country WHERE country_key = 'armenia';
+                    UPDATE legacy_region_mapping m
+                    SET resolved = true, too_broad = true, target_region_id = NULL, target_country_id = NULL, target_subregion_id = NULL
+                    FROM tag t
+                    WHERE t.id = m.tag_id AND t.code = 'italy-legacy';
+                    UPDATE legacy_region_mapping m
+                    SET resolved = true,
+                        target_subregion_id = (SELECT id FROM subregion WHERE subregion_key = 'lori')
+                    FROM tag t
+                    WHERE t.id = m.tag_id AND t.code = 'lori-region';
+                    UPDATE legacy_region_mapping m
+                    SET resolved = true,
+                        target_subregion_id = (SELECT id FROM subregion WHERE subregion_key = 'tavush')
+                    FROM tag t
+                    WHERE t.id = m.tag_id AND t.code = 'tavush-region';
+                    """);
         }
 
-        // Already at V17 with broad-tag tour missing an assigned country -> still boots at V17.
-        try (var staged = startApp(dbUrl)) {
-            var flyway = staged.getBean(Flyway.class);
-            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("17");
-            assertThat(flyway.info().current().getState()).isEqualTo(MigrationState.SUCCESS);
-            assertThat(flyway.info().pending()).extracting(info -> info.getVersion().getVersion())
-                    .containsExactly("18");
+        assertThatThrownBy(() -> {
+            try (var ignored = startApp(dbUrl)) {
+                // Broad-tag tour still lacks an assigned country.
+            }
+        }).rootCause().hasMessageContaining("Tours with broad legacy region tags require assigned countries before cutover");
 
-            var editor = staged.getBean(DestinationEditorService.class);
-            var countries = staged.getBean(CountryRepository.class);
-            var tours = staged.getBean(TourTemplateRepository.class);
-            var italy = countries.findAll().stream()
-                    .filter(country -> "italy".equals(country.countryKey()))
-                    .findFirst().orElseThrow();
-            var tour = tours.findAll().getFirst();
-            var current = editor.assignment(tour.id());
-            editor.assign(tour.id(), new DestinationEditorForms.AssignmentForm(
-                    Set.of(italy.id()), Set.of(), current.revision()));
+        try (var conn = DriverManager.getConnection(dbUrl, postgres.getUsername(), postgres.getPassword());
+             var stmt = conn.createStatement()) {
+            stmt.execute("""
+                    INSERT INTO tour_template_country (tour_template_id, country_id)
+                    SELECT tt.id, c.id
+                    FROM tour_template tt, country c
+                    WHERE c.country_key = 'italy';
+                    """);
         }
 
+        // Once reconciled at V17, starting the app cuts over through V18, V19, and V20 cleanly.
         try (var restarted = startApp(dbUrl)) {
             var flyway = restarted.getBean(Flyway.class);
-            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("18");
+            assertThat(flyway.info().current().getVersion().isAtLeast("20")).isTrue();
+            assertThat(flyway.info().applied()).anySatisfy(info -> {
+                assertThat(info.getVersion().getVersion()).isEqualTo("18");
+                assertThat(info.getState()).isEqualTo(MigrationState.SUCCESS);
+            });
             assertThat(flyway.info().pending()).isEmpty();
 
             var tx = restarted.getBean(TransactionTemplate.class);
@@ -69,6 +105,7 @@ class GeographicCutoverStartupTests {
             tx.executeWithoutResult(status -> {
                 var tour = tours.findAll().getFirst();
                 assertThat(tour.countries()).extracting(Country::countryKey).containsExactly("italy");
+                assertThat(tour.createdBy()).isNull();
             });
         }
     }
@@ -91,7 +128,11 @@ class GeographicCutoverStartupTests {
 
         try (var context = startApp(dbUrl)) {
             var flyway = context.getBean(Flyway.class);
-            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("18");
+            assertThat(flyway.info().current().getVersion().isAtLeast("18")).isTrue();
+            assertThat(flyway.info().applied()).anySatisfy(info -> {
+                assertThat(info.getVersion().getVersion()).isEqualTo("18");
+                assertThat(info.getState()).isEqualTo(MigrationState.SUCCESS);
+            });
             assertThat(flyway.info().pending()).isEmpty();
         }
     }
@@ -109,35 +150,6 @@ class GeographicCutoverStartupTests {
         return new SpringApplicationBuilder(Application.class)
                 .web(WebApplicationType.SERVLET)
                 .run(args.toArray(String[]::new));
-    }
-
-    private void reconcileAllLegacyMappings(ConfigurableApplicationContext context, boolean markItalyBroad) {
-        var editor = context.getBean(DestinationEditorService.class);
-        var regions = context.getBean(RegionRepository.class);
-        var countries = context.getBean(CountryRepository.class);
-        var subregions = context.getBean(SubregionRepository.class);
-
-        var italy = countries.findAll().stream()
-                .filter(country -> "italy".equals(country.countryKey()))
-                .findFirst().orElseThrow();
-        var caucasus = regions.saveAndFlush(new Region("caucasus",
-                new DestinationNames("Կովկաս", "Caucasus", "Кавказ"), 20, null));
-        var armenia = countries.saveAndFlush(new Country(caucasus, "armenia",
-                new DestinationNames("Հայաստան", "Armenia", "Армения"), 10, null));
-        var lori = subregions.saveAndFlush(new Subregion(armenia, "lori",
-                new DestinationNames("Լոռի", "Lori", "Лори"), 10));
-        var tavush = subregions.saveAndFlush(new Subregion(armenia, "tavush",
-                new DestinationNames("Տավուշ", "Tavush", "Тавуш"), 20));
-
-        for (var row : editor.reconciliation(TourLanguage.EN).rows()) {
-            String target = switch (row.tagCode()) {
-                case "italy-legacy" -> markItalyBroad ? "broad" : "country:" + italy.id();
-                case "lori-region" -> "subregion:" + lori.id();
-                case "tavush-region" -> "subregion:" + tavush.id();
-                default -> throw new IllegalStateException("Unexpected legacy tag: " + row.tagCode());
-            };
-            editor.reconcile(row.tagId(), new DestinationEditorForms.ReconciliationForm(target, row.revision()));
-        }
     }
 
     private String createLegacyV16Database(String name) throws Exception {

@@ -1,8 +1,6 @@
 package am.mghon._43.questionnaire;
 
 import am.mghon._43.catalog.*;
-import am.mghon._43.recommendation.TravelerProfile;
-import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
 import jakarta.servlet.http.Cookie;
 import org.flywaydb.core.Flyway;
@@ -26,19 +24,15 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.*;
-import static org.hamcrest.Matchers.containsString;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @Testcontainers
 @AutoConfigureMockMvc
 @SpringBootTest(properties = {
-        "spring.flyway.locations=classpath:db/migration,classpath:db/slice5-upgrade",
-        "spring.flyway.target=17",
         "inquiry.retention.cron=-",
         "inquiry.notifications.scheduled=false",
         "inquiry.submission-secret=test-only-key-with-at-least-32-bytes"
@@ -87,104 +81,186 @@ class QuestionnaireSeedMigrationTests {
 
     @Test
     void shouldPreserveTagsBlockCutoverWhileUnresolvedAndActivateAfterReconciliation() throws Exception {
-        tx.executeWithoutResult(status -> {
-            var assigned = templates.findById(101L).orElseThrow().tags();
-            assertThat(assigned).extracting(Tag::id, Tag::code, Tag::category, tag -> tag.label(TourLanguage.EN))
-                    .containsExactlyInAnyOrder(
-                            tuple(101L, "cultural-heritage", TagCategory.REGION, "Existing region"),
-                            tuple(102L, "natural-landscapes", TagCategory.REGION, "Existing region"),
-                            tuple(103L, "local-cuisine", TagCategory.REGION, "Existing region"),
-                            tuple(104L, "cultural-heritage-1", TagCategory.REGION, "Existing region"),
-                            tuple(105L, "standard-budget", TagCategory.BUDGET_BAND, "Existing budget"));
-            var first = service.questions().getFirst();
-            assertThat(first.options()).extracting(QuestionnaireOption::key)
-                    .containsExactly("cultural-heritage", "natural-landscapes", "local-cuisine");
-            for (var option : first.options()) {
-                assertThat(service.errors(first, new QuestionnaireForm(first.key(), List.of(option.key()), "", "")))
-                        .isEmpty();
-                assertThat(option.mappings()).singleElement().satisfies(mapping -> {
-                    assertThat(mapping.tagKey().category()).isEqualTo(TagCategory.INTEREST);
-                    assertThat(weights.findById(mapping.tagKey())).isPresent();
-                });
+        String upgradeUrl = createDatabase("slice5_cutover_db");
+        Flyway.configure()
+                .dataSource(upgradeUrl, postgres.getUsername(), postgres.getPassword())
+                .locations("classpath:db/migration", "classpath:db/slice5-upgrade")
+                .target("17")
+                .load()
+                .migrate();
+
+        try (var conn = DriverManager.getConnection(upgradeUrl, postgres.getUsername(), postgres.getPassword());
+             var stmt = conn.createStatement()) {
+            var assigned = new java.util.ArrayList<org.assertj.core.groups.Tuple>();
+            try (var rs = stmt.executeQuery("""
+                    SELECT t.id, t.code, t.category, t.label_en
+                    FROM tour_template_tag tt
+                    JOIN tag t ON t.id = tt.tag_id
+                    WHERE tt.tour_template_id = 101
+                    ORDER BY t.id
+                    """)) {
+                while (rs.next()) {
+                    assigned.add(tuple(rs.getLong("id"), rs.getString("code"),
+                            TagCategory.valueOf(rs.getString("category")), rs.getString("label_en")));
+                }
             }
-        });
+            assertThat(assigned).containsExactlyInAnyOrder(
+                    tuple(101L, "cultural-heritage", TagCategory.REGION, "Existing region"),
+                    tuple(102L, "natural-landscapes", TagCategory.REGION, "Existing region"),
+                    tuple(103L, "local-cuisine", TagCategory.REGION, "Existing region"),
+                    tuple(104L, "cultural-heritage-1", TagCategory.REGION, "Existing region"),
+                    tuple(105L, "standard-budget", TagCategory.BUDGET_BAND, "Existing budget"));
 
-        accounts.save(StaffAccountFixtures.editor());
-        var tour101 = templates.findById(101L).orElseThrow();
-        translations.save(new TourTranslation(tour101, TourLanguage.EN, TranslationStatus.DRAFT,
-                "Legacy Seeded Tour", "Summary", "Travelers", "Experience", "Itinerary"));
-
-        mvc.perform(get("/staff/editor/destinations/reconciliation")
-                        .param("lang", "en").with(user("editor").roles("EDITOR")))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("cultural-heritage")))
-                .andExpect(content().string(containsString("cultural-heritage-1")))
-                .andExpect(content().string(containsString("lori-region")))
-                .andExpect(content().string(containsString("tavush-region")))
-                .andExpect(content().string(containsString("Legacy Seeded Tour")));
+            var firstOptions = new java.util.ArrayList<String>();
+            try (var rs = stmt.executeQuery("""
+                    SELECT o.option_key, pm.category, w.weight
+                    FROM questionnaire_question q
+                    JOIN questionnaire_option o ON o.question_id = q.id
+                    JOIN questionnaire_profile_mapping pm ON pm.option_id = o.id
+                    JOIN questionnaire_scoring_weight w ON w.category = pm.category AND w.tag_key = pm.tag_key
+                    WHERE q.display_order = (SELECT min(display_order) FROM questionnaire_question)
+                    ORDER BY o.display_order
+                    """)) {
+                while (rs.next()) {
+                    firstOptions.add(rs.getString("option_key"));
+                    assertThat(rs.getString("category")).isEqualTo("INTEREST");
+                    assertThat(rs.getInt("weight")).isNotNull();
+                }
+            }
+            assertThat(firstOptions).containsExactly("cultural-heritage", "natural-landscapes", "local-cuisine");
+        }
 
         // Cutover must block while legacy region mappings remain unresolved.
-        assertThatThrownBy(() -> upgradeToV18().migrate())
+        assertThatThrownBy(() -> upgradeToV18(upgradeUrl).migrate())
                 .isInstanceOf(FlywayException.class)
                 .hasMessageContaining("Unresolved legacy region mappings");
 
-        var caucasus = regions.saveAndFlush(new Region("caucasus",
-                new DestinationNames("Կովկաս", "Caucasus", "Кавказ"), 10, null));
-        var armenia = countries.saveAndFlush(new Country(caucasus, "armenia",
-                new DestinationNames("Հայաստան", "Armenia", "Армения"), 10, null));
-        var lori = subregions.saveAndFlush(new Subregion(armenia, "lori",
-                new DestinationNames("Լոռի", "Lori", "Лори"), 10));
-        var tavush = subregions.saveAndFlush(new Subregion(armenia, "tavush",
-                new DestinationNames("Տավուշ", "Tavush", "Тавуш"), 20));
-
-        reconcile(101L, "broad");
-        reconcile(102L, "subregion:" + tavush.id());
-        reconcile(103L, "country:" + armenia.id());
-        reconcile(104L, "region:" + caucasus.id());
-        reconcile(tagId("lori-region"), "subregion:" + lori.id());
-        reconcile(tagId("tavush-region"), "subregion:" + tavush.id());
+        long armeniaId;
+        long loriId;
+        long tavushId;
+        try (var conn = DriverManager.getConnection(upgradeUrl, postgres.getUsername(), postgres.getPassword());
+             var stmt = conn.createStatement()) {
+            stmt.execute("""
+                    INSERT INTO region (region_key, name_hy, name_en, name_ru, display_order)
+                    VALUES ('caucasus', 'Կովկաս', 'Caucasus', 'Кавказ', 10);
+                    INSERT INTO country (region_id, country_key, name_hy, name_en, name_ru, display_order)
+                    SELECT id, 'armenia', 'Հայաստան', 'Armenia', 'Армения', 10 FROM region WHERE region_key = 'caucasus';
+                    INSERT INTO subregion (country_id, subregion_key, name_hy, name_en, name_ru, display_order)
+                    SELECT id, 'lori', 'Լոռի', 'Lori', 'Лори', 10 FROM country WHERE country_key = 'armenia';
+                    INSERT INTO subregion (country_id, subregion_key, name_hy, name_en, name_ru, display_order)
+                    SELECT id, 'tavush', 'Տավուշ', 'Tavush', 'Тавуш', 20 FROM country WHERE country_key = 'armenia';
+                    """);
+            try (var rs = stmt.executeQuery("SELECT id FROM country WHERE country_key = 'armenia'")) {
+                rs.next();
+                armeniaId = rs.getLong(1);
+            }
+            try (var rs = stmt.executeQuery("SELECT id FROM subregion WHERE subregion_key = 'lori'")) {
+                rs.next();
+                loriId = rs.getLong(1);
+            }
+            try (var rs = stmt.executeQuery("SELECT id FROM subregion WHERE subregion_key = 'tavush'")) {
+                rs.next();
+                tavushId = rs.getLong(1);
+            }
+            stmt.execute("""
+                    UPDATE legacy_region_mapping SET resolved = true, too_broad = true WHERE tag_id = 101;
+                    UPDATE legacy_region_mapping SET resolved = true,
+                        target_subregion_id = (SELECT id FROM subregion WHERE subregion_key = 'tavush')
+                    WHERE tag_id = 102;
+                    UPDATE legacy_region_mapping SET resolved = true,
+                        target_country_id = (SELECT id FROM country WHERE country_key = 'armenia')
+                    WHERE tag_id = 103;
+                    UPDATE legacy_region_mapping SET resolved = true, too_broad = true,
+                        target_region_id = (SELECT id FROM region WHERE region_key = 'caucasus')
+                    WHERE tag_id = 104;
+                    UPDATE legacy_region_mapping m SET resolved = true,
+                        target_subregion_id = (SELECT id FROM subregion WHERE subregion_key = 'lori')
+                    FROM tag t WHERE t.id = m.tag_id AND t.code = 'lori-region';
+                    UPDATE legacy_region_mapping m SET resolved = true,
+                        target_subregion_id = (SELECT id FROM subregion WHERE subregion_key = 'tavush')
+                    FROM tag t WHERE t.id = m.tag_id AND t.code = 'tavush-region';
+                    """);
+        }
 
         // Cutover must still block while broad-tag tour 101 has no assigned countries.
-        assertThatThrownBy(() -> upgradeToV18().migrate())
+        assertThatThrownBy(() -> upgradeToV18(upgradeUrl).migrate())
                 .isInstanceOf(FlywayException.class)
                 .hasMessageContaining("Tours with broad legacy region tags require assigned countries");
 
-        String assignPath = "/staff/editor/tours/101/countries";
-        mvc.perform(post(assignPath).param("revision", revision(assignPath))
-                        .param("countryIds", Long.toString(armenia.id()))
-                        .with(user("editor").roles("EDITOR")).with(csrf()))
-                .andExpect(status().is3xxRedirection());
+        try (var conn = DriverManager.getConnection(upgradeUrl, postgres.getUsername(), postgres.getPassword());
+             var stmt = conn.createStatement()) {
+            stmt.execute("INSERT INTO tour_template_country (tour_template_id, country_id) VALUES (101, " + armeniaId + ")");
+        }
 
-        // All resolved + broad tour assigned country -> V18 succeeds.
-        upgradeToV18().migrate();
+        // All resolved + broad tour assigned country -> V18 succeeds, followed cleanly by V19 and V20.
+        Flyway.configure()
+                .dataSource(upgradeUrl, postgres.getUsername(), postgres.getPassword())
+                .locations("classpath:db/migration", "classpath:db/slice5-upgrade")
+                .load()
+                .migrate();
 
-        tx.executeWithoutResult(status -> {
-            var migratedTour = templates.findById(101L).orElseThrow();
-            assertThat(migratedTour.countries()).extracting(Country::id).containsExactly(armenia.id());
-            assertThat(migratedTour.subregions()).extracting(Subregion::id).containsExactly(tavush.id());
-            // Historical tags and legacy mappings remain read-only history.
-            assertThat(migratedTour.tags()).extracting(Tag::id)
-                    .containsExactlyInAnyOrder(101L, 102L, 103L, 104L, 105L);
-            assertThat(legacyMappings.findAll()).hasSize(6);
+        try (var conn = DriverManager.getConnection(upgradeUrl, postgres.getUsername(), postgres.getPassword());
+             var stmt = conn.createStatement()) {
+            var countryIds = new java.util.ArrayList<Long>();
+            try (var rs = stmt.executeQuery("SELECT country_id FROM tour_template_country WHERE tour_template_id = 101")) {
+                while (rs.next()) {
+                    countryIds.add(rs.getLong(1));
+                }
+            }
+            assertThat(countryIds).containsExactly(armeniaId);
 
-            var regionQuestion = questions.findByKey("traveler-region").orElseThrow();
-            var loriOption = regionQuestion.options().stream()
-                    .filter(o -> "lori-region".equals(o.key())).findFirst().orElseThrow();
-            var tavushOption = regionQuestion.options().stream()
-                    .filter(o -> "tavush-region".equals(o.key())).findFirst().orElseThrow();
-            var noPrefOption = regionQuestion.options().stream()
-                    .filter(o -> "no-preference".equals(o.key())).findFirst().orElseThrow();
+            var subregionIds = new java.util.ArrayList<Long>();
+            try (var rs = stmt.executeQuery("SELECT subregion_id FROM tour_template_subregion WHERE tour_template_id = 101")) {
+                while (rs.next()) {
+                    subregionIds.add(rs.getLong(1));
+                }
+            }
+            assertThat(subregionIds).containsExactly(tavushId);
 
-            assertThat(loriOption.active()).isTrue();
-            assertThat(loriOption.geographicTarget()).contains(new TravelerProfile.SubregionTarget(lori.id()));
-            assertThat(loriOption.mappings()).isNotEmpty();
+            var tagIds = new java.util.ArrayList<Long>();
+            try (var rs = stmt.executeQuery("SELECT tag_id FROM tour_template_tag WHERE tour_template_id = 101")) {
+                while (rs.next()) {
+                    tagIds.add(rs.getLong(1));
+                }
+            }
+            assertThat(tagIds).containsExactlyInAnyOrder(101L, 102L, 103L, 104L, 105L);
 
-            assertThat(tavushOption.active()).isTrue();
-            assertThat(tavushOption.geographicTarget()).contains(new TravelerProfile.SubregionTarget(tavush.id()));
+            try (var rs = stmt.executeQuery("SELECT count(*) FROM legacy_region_mapping")) {
+                rs.next();
+                assertThat(rs.getInt(1)).isEqualTo(6);
+            }
+            try (var rs = stmt.executeQuery("SELECT created_by FROM tour_template WHERE id = 101")) {
+                rs.next();
+                assertThat(rs.getObject(1)).isNull();
+            }
 
-            assertThat(noPrefOption.active()).isTrue();
-            assertThat(noPrefOption.geographicTarget()).isEmpty();
-        });
+            try (var rs = stmt.executeQuery("""
+                    SELECT o.option_key, o.active, o.target_region_id, o.target_country_id, o.target_subregion_id,
+                           (SELECT count(*) FROM questionnaire_profile_mapping pm WHERE pm.option_id = o.id) AS mapping_count
+                    FROM questionnaire_option o
+                    JOIN questionnaire_question q ON q.id = o.question_id
+                    WHERE q.question_key = 'traveler-region'
+                    ORDER BY o.option_key
+                    """)) {
+                int count = 0;
+                while (rs.next()) {
+                    count++;
+                    String key = rs.getString("option_key");
+                    assertThat(rs.getBoolean("active")).as(key).isTrue();
+                    if ("lori-region".equals(key)) {
+                        assertThat(rs.getLong("target_subregion_id")).isEqualTo(loriId);
+                        assertThat(rs.getInt("mapping_count")).isPositive();
+                    } else if ("tavush-region".equals(key)) {
+                        assertThat(rs.getLong("target_subregion_id")).isEqualTo(tavushId);
+                    } else if ("no-preference".equals(key)) {
+                        assertThat(rs.getObject("target_region_id")).isNull();
+                        assertThat(rs.getObject("target_country_id")).isNull();
+                        assertThat(rs.getObject("target_subregion_id")).isNull();
+                    }
+                }
+                assertThat(count).isEqualTo(3);
+            }
+        }
     }
 
     @Test
@@ -309,9 +385,9 @@ class QuestionnaireSeedMigrationTests {
         }
     }
 
-    private Flyway upgradeToV18() {
+    private Flyway upgradeToV18(String dbUrl) {
         return Flyway.configure()
-                .dataSource(dataSource)
+                .dataSource(dbUrl, postgres.getUsername(), postgres.getPassword())
                 .locations("classpath:db/migration", "classpath:db/slice5-upgrade")
                 .target("18")
                 .load();

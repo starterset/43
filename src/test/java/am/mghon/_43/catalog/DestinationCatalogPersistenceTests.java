@@ -266,28 +266,30 @@ class DestinationCatalogPersistenceTests {
     }
 
     @Test
-    void shouldCascadeAssignmentDeletionFromEitherParent() throws SQLException {
+    void shouldRestrictCountryDeletionWhileAssignedAndCascadeFromTour() throws SQLException {
         assertThat(deleteRules("tour_template_country")).containsExactlyInAnyOrderEntriesOf(Map.of(
-                "country", DatabaseMetaData.importedKeyCascade,
+                "country", DatabaseMetaData.importedKeyRestrict,
                 "tour_template", DatabaseMetaData.importedKeyCascade));
         var region = region("caucasus", 10);
         var armenia = country(region, "armenia", 10);
         var georgia = country(region, "georgia", 20);
-        var tour = tour(armenia, georgia);
+        var cascadeTour = tour(armenia, georgia);
+        entities.flush();
+        entities.clear();
+
+        templates.deleteById(cascadeTour.id());
+        entities.flush();
+        entities.clear();
+        assertThat(countries.findById(armenia.id())).isPresent();
+        assertThat(countries.findById(georgia.id())).isPresent();
+        assertThat(regions.findById(region.id())).isPresent();
+
+        tour(countries.findById(armenia.id()).orElseThrow());
         entities.flush();
         entities.clear();
 
         countries.deleteById(armenia.id());
-        entities.flush();
-        entities.clear();
-
-        assertThat(templates.findById(tour.id()).orElseThrow().countries())
-                .extracting(Country::id).containsExactly(georgia.id());
-        templates.deleteById(tour.id());
-        entities.flush();
-        entities.clear();
-        assertThat(countries.findById(georgia.id())).isPresent();
-        assertThat(regions.findById(region.id())).isPresent();
+        assertSqlState("23503", countries::flush);
     }
 
     private Map<String, Integer> deleteRules(String table) throws SQLException {

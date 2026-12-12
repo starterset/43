@@ -1,5 +1,6 @@
 package am.mghon._43.catalog;
 
+import am.mghon._43.staff.StaffAccount;
 import jakarta.persistence.*;
 
 import java.util.HashSet;
@@ -14,6 +15,10 @@ public class TourTemplate {
 
     @Enumerated(EnumType.STRING)
     private TourPace pace;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "created_by", updatable = false)
+    private StaffAccount createdBy;
 
     @ManyToMany
     @JoinTable(name = "tour_template_tag", joinColumns = @JoinColumn(name = "tour_template_id"),
@@ -42,6 +47,11 @@ public class TourTemplate {
     }
 
     public TourTemplate(TourPace pace, Set<Tag> tags, Set<Integer> suitableMonths) {
+        this(pace, tags, suitableMonths, null);
+    }
+
+    public TourTemplate(TourPace pace, Set<Tag> tags, Set<Integer> suitableMonths, StaffAccount createdBy) {
+        this.createdBy = createdBy;
         this.tags.addAll(tags);
         changeDetails(pace, suitableMonths);
     }
@@ -81,6 +91,10 @@ public class TourTemplate {
 
     public TourPace pace() {
         return pace;
+    }
+
+    public StaffAccount createdBy() {
+        return createdBy;
     }
 
     public Set<Tag> tags() {

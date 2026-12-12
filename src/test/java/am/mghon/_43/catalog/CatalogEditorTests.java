@@ -1,10 +1,14 @@
 package am.mghon._43.catalog;
 
+import am.mghon._43.staff.StaffAccountFixtures;
+import am.mghon._43.staff.StaffAccountRepository;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
@@ -14,6 +18,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
@@ -56,6 +61,8 @@ class CatalogEditorTests {
     @Autowired
     SeasonalRateRepository rates;
     @Autowired
+    TourOptionRepository options;
+    @Autowired
     CatalogEditorQueries queries;
     @Autowired
     CatalogService catalog;
@@ -65,6 +72,14 @@ class CatalogEditorTests {
     RegionRepository regions;
     @Autowired
     CountryRepository countries;
+    @Autowired
+    SubregionRepository subregions;
+    @Autowired
+    StaffAccountRepository staffAccounts;
+    @Autowired
+    am.mghon._43.staff.StaffAccountService staffService;
+    @Autowired
+    JdbcClient jdbc;
     @Autowired
     org.springframework.transaction.support.TransactionTemplate tx;
 
@@ -120,6 +135,36 @@ class CatalogEditorTests {
         assertEditError(REQUIRED_FOR_PUBLICATION, () -> editor.publishTranslation(templateId, EN, draft),
                 "title", "summary", "whomItSuits", "signatureExperience", "itinerary");
         assertTranslationStatus(templateId, EN, DRAFT);
+    }
+
+    @Test
+    void shouldSanitizeTourCopyAndKeepConfiguredActivityKeysAcrossEdits() {
+        long templateId = readyTemplate();
+        var initial = new TranslationCopy("Forest tour", "<b>Summary</b><script>hidden()</script>",
+                "<p>Travelers</p>", "<p>Picnic</p>", "<p>Forest trail</p>");
+        var draft = editor.saveTranslation(templateId, EN, Optional.empty(), initial);
+        assertThat(draft.copy().summary()).isEqualTo("<strong>Summary</strong>");
+        long optionId = optionEditor.create(templateId, "village",
+                new TourOption.Values(TourOption.Kind.SUBSTITUTION, "forest-trail",
+                        "Գյուղ", "Village walk", "Деревня", -15000L));
+
+        var formatted = new TranslationCopy(initial.title(), initial.summary(), initial.whomItSuits(),
+                initial.signatureExperience(), "<p><em>Forest</em>&nbsp;trail</p>");
+        var updated = editor.saveTranslation(templateId, EN, Optional.of(draft), formatted);
+        assertEditError(STALE_EDIT, () -> editor.saveTranslation(templateId, EN, Optional.of(draft), initial));
+        assertEditError(ITINERARY_REFERENCE,
+                () -> editor.saveTranslation(templateId, EN, Optional.of(updated),
+                        new TranslationCopy(initial.title(), initial.summary(), initial.whomItSuits(),
+                                initial.signatureExperience(), "<p>Mountain trail</p>")), "itinerary");
+        assertThat(optionEditor.find(templateId, optionId)).hasValueSatisfying(option -> {
+            assertThat(option.optionKey()).isEqualTo("village");
+            assertThat(option.values().deltaAmd()).isEqualTo(-15000L);
+        });
+
+        var empty = editor.saveTranslation(templateId, EN, Optional.of(updated),
+                new TranslationCopy(initial.title(), "<p>&nbsp;<br></p><script>hidden()</script>",
+                        initial.whomItSuits(), initial.signatureExperience(), formatted.itinerary()));
+        assertEditError(REQUIRED_FOR_PUBLICATION, () -> editor.publishTranslation(templateId, EN, empty), "summary");
     }
 
     @Test
@@ -369,6 +414,298 @@ class CatalogEditorTests {
                     .containsExactlyInAnyOrder(Optional.empty(), Optional.of(RATE_OVERLAP));
         }
         assertThat(rates.findCoveringDate(templateId, MAY)).isPresent();
+    }
+
+    @Test
+    void shouldRecordCreatorPreserveAfterDisablementAndHandleHistoricalNullCreator() {
+        String login = "tour-creator-" + UUID.randomUUID().toString().substring(0, 8);
+        staffAccounts.save(StaffAccountFixtures.editor(login));
+        long createdId = editor.createTemplate(DETAILS, Set.of(), login);
+        assertThat(queries.creatorLogin(createdId)).isEqualTo(login);
+        assertThat(editor.deletePreview(createdId, EN).creatorLogin()).isEqualTo(login);
+
+        staffService.disable(login);
+        assertThat(queries.creatorLogin(createdId)).isEqualTo(login);
+        assertThat(editor.deletePreview(createdId, EN).creatorLogin()).isEqualTo(login);
+
+        long historicalId = editor.createTemplate(DETAILS);
+        assertThat(queries.creatorLogin(historicalId)).isNull();
+        assertThat(editor.deletePreview(historicalId, EN).creatorLogin()).isNull();
+    }
+
+    @Test
+    void shouldHardDeleteUnreferencedTourWithOwnedChildrenWhilePreservingSharedTagsAndDestinations() {
+        long interestId = createTag(TagCategory.INTEREST);
+        long templateId = editor.createTemplate(DETAILS, Set.of(interestId));
+        long[] destinationIds = tx.execute(status -> {
+            var region = regions.saveAndFlush(new Region(UUID.randomUUID().toString(),
+                    new DestinationNames("Կովկաս", "Caucasus", "Кавказ"), 1, null));
+            var country = countries.saveAndFlush(new Country(region, UUID.randomUUID().toString(),
+                    new DestinationNames("Հայաստան", "Armenia", "Армения"), 1, null));
+            var subregion = subregions.saveAndFlush(new Subregion(country, UUID.randomUUID().toString(),
+                    new DestinationNames("Լոռի", "Lori", "Лори"), 1));
+            var template = templates.findById(templateId).orElseThrow();
+            template.assignCountries(Set.of(country));
+            template.assignSubregions(Set.of(subregion));
+            templates.saveAndFlush(template);
+            return new long[]{country.id(), subregion.id()};
+        });
+        publish(templateId, EN);
+        rateEditor.createRate(templateId, new RateValues(MAY, MAY.plusDays(3), 120_000L));
+        optionEditor.create(templateId, "opt-delete", new TourOption.Values(TourOption.Kind.EXTRA, null,
+                "Հ", "Extra", "Доп", 5_000L));
+
+        var preview = editor.deletePreview(templateId, EN);
+        assertThat(preview.dependencies()).isEmpty();
+        assertThat(preview.publishedLanguages()).containsExactly(EN);
+
+        editor.deleteTemplate(templateId, preview.revision());
+
+        assertThat(templates.findById(templateId)).isEmpty();
+        assertThat(translations.findByTemplateIdOrderByLanguage(templateId)).isEmpty();
+        assertThat(rates.findCoveringDate(templateId, MAY)).isEmpty();
+        assertThat(options.findAllByTemplateIdOrderById(templateId)).isEmpty();
+        assertThat(tags.findById(interestId)).isPresent();
+        assertThat(countries.findById(destinationIds[0])).isPresent();
+        assertThat(subregions.findById(destinationIds[1])).isPresent();
+    }
+
+    @Test
+    void shouldBlockTourDeleteWhenReferencedByInquiryAndExposeWithdrawalLanguages() {
+        long templateId = readyTemplate();
+        publish(templateId, EN);
+        jdbc.sql("""
+                INSERT INTO inquiry (submission_uuid, traveler_name, tour_template_id)
+                VALUES (:uuid, 'Referenced traveler', :tourId)
+                """).param("uuid", UUID.randomUUID()).param("tourId", templateId).update();
+
+        var preview = editor.deletePreview(templateId, EN);
+        assertThat(preview.dependencies()).containsExactly("inquiries");
+        assertThat(preview.publishedLanguages()).containsExactly(EN);
+
+        assertEditError(DELETE_BLOCKED, () -> editor.deleteTemplate(templateId, preview.revision()), "inquiries");
+        assertThat(templates.findById(templateId)).isPresent();
+        assertThat(catalog.publishedTour(templateId, Locale.ENGLISH)).isPresent();
+    }
+
+    @Test
+    void shouldInvalidateDeleteRevisionWhenAnyOwnedChildOrPublicationStateChanges() {
+        long templateId = readyTemplate();
+        String rev0 = editor.deletePreview(templateId, EN).revision();
+
+        var draft = editor.saveTranslation(templateId, EN, Optional.empty(), COPY);
+        assertEditError(STALE_EDIT, () -> editor.deleteTemplate(templateId, rev0));
+
+        String rev1 = editor.deletePreview(templateId, EN).revision();
+        editor.publishTranslation(templateId, EN, draft);
+        assertEditError(STALE_EDIT, () -> editor.deleteTemplate(templateId, rev1));
+
+        String rev2 = editor.deletePreview(templateId, EN).revision();
+        rateEditor.createRate(templateId, new RateValues(MAY, MAY.plusDays(2), 90_000L));
+        assertEditError(STALE_EDIT, () -> editor.deleteTemplate(templateId, rev2));
+
+        String rev3 = editor.deletePreview(templateId, EN).revision();
+        optionEditor.create(templateId, "opt-rev", new TourOption.Values(TourOption.Kind.EXTRA, null,
+                "Հ", "Option", "Опция", 1_000L));
+        assertEditError(STALE_EDIT, () -> editor.deleteTemplate(templateId, rev3));
+
+        String rev4 = editor.deletePreview(templateId, EN).revision();
+        editor.deleteTemplate(templateId, rev4);
+        assertThat(templates.findById(templateId)).isEmpty();
+    }
+
+    @Test
+    void shouldSerializeConcurrentTourPublishAndDeleteWithConflictOrNotFound() throws Exception {
+        long templateId = readyTemplate();
+        var draft = editor.saveTranslation(templateId, EN, Optional.empty(), COPY);
+        String deleteRev = editor.deletePreview(templateId, EN).revision();
+        var start = new CyclicBarrier(2);
+
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var publishCall = executor.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                try {
+                    editor.publishTranslation(templateId, EN, draft);
+                    return "PUBLISHED";
+                } catch (CatalogEditException error) {
+                    return error.code().name();
+                }
+            });
+            var deleteCall = executor.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                try {
+                    editor.deleteTemplate(templateId, deleteRev);
+                    return "DELETED";
+                } catch (CatalogEditException error) {
+                    return error.code().name();
+                }
+            });
+            String publishOutcome = publishCall.get(15, TimeUnit.SECONDS);
+            String deleteOutcome = deleteCall.get(15, TimeUnit.SECONDS);
+
+            if ("PUBLISHED".equals(publishOutcome)) {
+                assertThat(deleteOutcome).isEqualTo("STALE_EDIT");
+                assertTranslationStatus(templateId, EN, PUBLISHED);
+            } else {
+                assertThat(deleteOutcome).isEqualTo("DELETED");
+                assertThat(publishOutcome).isEqualTo("NOT_FOUND");
+                assertThat(templates.findById(templateId)).isEmpty();
+            }
+        }
+    }
+
+    @Test
+    void shouldSerializeConcurrentInquiryInsertRacingTourDelete() throws Exception {
+        long templateId = readyTemplate();
+        publish(templateId, EN);
+        String deleteRev = editor.deletePreview(templateId, EN).revision();
+        var start = new CyclicBarrier(2);
+
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var deleteCall = executor.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                try {
+                    editor.deleteTemplate(templateId, deleteRev);
+                    return "DELETED";
+                } catch (CatalogEditException error) {
+                    return error.code().name();
+                }
+            });
+            var inquiryCall = executor.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                try {
+                    jdbc.sql("""
+                            INSERT INTO inquiry (submission_uuid, traveler_name, tour_template_id)
+                            VALUES (:uuid, 'Racing traveler', :tourId)
+                            """).param("uuid", UUID.randomUUID()).param("tourId", templateId).update();
+                    return "CREATED";
+                } catch (DataIntegrityViolationException error) {
+                    return "FK_REJECTED";
+                }
+            });
+
+            String deleteOutcome = deleteCall.get(15, TimeUnit.SECONDS);
+            String inquiryOutcome = inquiryCall.get(15, TimeUnit.SECONDS);
+            if ("CREATED".equals(inquiryOutcome)) {
+                assertThat(deleteOutcome).isEqualTo("DELETE_BLOCKED");
+                assertThat(templates.findById(templateId)).isPresent();
+            } else {
+                assertThat(deleteOutcome).isEqualTo("DELETED");
+                assertThat(inquiryOutcome).isEqualTo("FK_REJECTED");
+                assertThat(templates.findById(templateId)).isEmpty();
+            }
+        }
+    }
+
+    @Test
+    void shouldDeleteUnusedTagAndRejectFixedPaceOrReferencedTags() {
+        // Unused tag deletes cleanly
+        long unusedId = createTag(TagCategory.INTEREST);
+        var unusedPreview = tagEditor.deletePreview(unusedId, EN);
+        assertThat(unusedPreview.fixedPace()).isFalse();
+        assertThat(unusedPreview.dependencies()).isEmpty();
+        tagEditor.deleteTag(unusedId, unusedPreview.revision());
+        assertThat(tags.findById(unusedId)).isEmpty();
+
+        // Fixed pace tag is protected
+        Tag relaxed = tags.findByCodeIn(Set.of(TourPace.RELAXED.tagCode())).getFirst();
+        var pacePreview = tagEditor.deletePreview(relaxed.id(), EN);
+        assertThat(pacePreview.fixedPace()).isTrue();
+        assertEditError(DELETE_BLOCKED, () -> tagEditor.deleteTag(relaxed.id(), pacePreview.revision()), "fixedTag");
+        assertThat(tags.findById(relaxed.id())).isPresent();
+
+        // Stale revision after concurrent tag edit is rejected
+        long editedTagId = createTag(TagCategory.INTEREST);
+        String staleRev = tagEditor.deletePreview(editedTagId, EN).revision();
+        tagEditor.updateTag(editedTagId, LABELS, new TagLabels("Արշավ", "Trekking", "Треккинг"));
+        assertEditError(STALE_EDIT, () -> tagEditor.deleteTag(editedTagId, staleRev));
+        assertThat(tags.findById(editedTagId)).isPresent();
+
+        // Tag linked to a tour template is blocked
+        long templateTagId = createTag(TagCategory.INTEREST);
+        long templateId = editor.createTemplate(DETAILS);
+        editor.assignTags(templateId, new TemplateValues(DETAILS, Set.of()), Set.of(templateTagId));
+        var templatePreview = tagEditor.deletePreview(templateTagId, EN);
+        assertThat(templatePreview.dependencies()).containsExactly("tourTemplates");
+        assertEditError(DELETE_BLOCKED, () -> tagEditor.deleteTag(templateTagId, templatePreview.revision()),
+                "tourTemplates");
+
+        // Tag linked to a questionnaire option mapping is blocked
+        long mappingTagId = createTag(TagCategory.INTEREST);
+        Tag mappingTag = tags.findById(mappingTagId).orElseThrow();
+        long optionId = jdbc.sql("SELECT id FROM questionnaire_option LIMIT 1").query(Long.class).single();
+        jdbc.sql("""
+                        INSERT INTO questionnaire_profile_mapping (option_id, category, tag_key, weight)
+                        VALUES (:optionId, :category, :code, 1.0)
+                        """).param("optionId", optionId).param("category", mappingTag.category().name())
+                .param("code", mappingTag.code()).update();
+        var mappingPreview = tagEditor.deletePreview(mappingTagId, EN);
+        assertThat(mappingPreview.dependencies()).containsExactly("optionMappings");
+        assertEditError(DELETE_BLOCKED, () -> tagEditor.deleteTag(mappingTagId, mappingPreview.revision()),
+                "optionMappings");
+
+        // Tag linked to a questionnaire scoring weight is blocked
+        long weightTagId = createTag(TagCategory.INTEREST);
+        Tag weightTag = tags.findById(weightTagId).orElseThrow();
+        jdbc.sql("""
+                INSERT INTO questionnaire_scoring_weight (category, tag_key, weight)
+                VALUES (:category, :code, 1.5)
+                """).param("category", weightTag.category().name()).param("code", weightTag.code()).update();
+        var weightPreview = tagEditor.deletePreview(weightTagId, EN);
+        assertThat(weightPreview.dependencies()).containsExactly("scoringWeights");
+        assertEditError(DELETE_BLOCKED, () -> tagEditor.deleteTag(weightTagId, weightPreview.revision()),
+                "scoringWeights");
+
+        // Tag linked to a retained legacy_region_mapping record is blocked
+        long legacyTagId = createTag(TagCategory.REGION);
+        jdbc.sql("INSERT INTO legacy_region_mapping (tag_id) VALUES (:tagId)").param("tagId", legacyTagId).update();
+        var legacyPreview = tagEditor.deletePreview(legacyTagId, EN);
+        assertThat(legacyPreview.dependencies()).containsExactly("migrationRecords");
+        assertEditError(DELETE_BLOCKED, () -> tagEditor.deleteTag(legacyTagId, legacyPreview.revision()),
+                "migrationRecords");
+    }
+
+    @Test
+    void shouldSerializeConcurrentTagReferenceAdditionRacingTagDelete() throws Exception {
+        long tagId = createTag(TagCategory.INTEREST);
+        Tag tag = tags.findById(tagId).orElseThrow();
+        String deleteRev = tagEditor.deletePreview(tagId, EN).revision();
+        var start = new CyclicBarrier(2);
+
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var deleteCall = executor.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                try {
+                    tagEditor.deleteTag(tagId, deleteRev);
+                    return "DELETED";
+                } catch (CatalogEditException error) {
+                    return error.code().name();
+                }
+            });
+            var weightCall = executor.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                try {
+                    jdbc.sql("""
+                            INSERT INTO questionnaire_scoring_weight (category, tag_key, weight)
+                            VALUES (:category, :code, 2.0)
+                            """).param("category", tag.category().name()).param("code", tag.code()).update();
+                    return "WEIGHT_ADDED";
+                } catch (DataIntegrityViolationException error) {
+                    return "FK_REJECTED";
+                }
+            });
+
+            String deleteOutcome = deleteCall.get(15, TimeUnit.SECONDS);
+            String weightOutcome = weightCall.get(15, TimeUnit.SECONDS);
+            if ("WEIGHT_ADDED".equals(weightOutcome)) {
+                assertThat(deleteOutcome).isIn("STALE_EDIT", "DELETE_BLOCKED");
+                assertThat(tags.findById(tagId)).isPresent();
+            } else {
+                assertThat(deleteOutcome).isEqualTo("DELETED");
+                assertThat(weightOutcome).isEqualTo("FK_REJECTED");
+                assertThat(tags.findById(tagId)).isEmpty();
+            }
+        }
     }
 
     private Optional<CatalogEditException.Code> raceRate(long templateId, RateValues values,

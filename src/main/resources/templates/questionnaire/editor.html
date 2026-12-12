@@ -2,14 +2,38 @@
 <html th:replace="~{editor/layout :: page(#{editor.questionnaire.title}, ~{::section})}"
       xmlns:th="http://www.thymeleaf.org">
 <section class="space-y-4">
+    <th:block th:replace="~{editor/layout :: domainError}"></th:block>
+    <div class="panel space-y-2" th:if="${definitionStatus != null}">
+        <p class="font-semibold" th:if="${definitionStatus.available()}"
+           th:text="#{editor.questionnaire.status.available}"></p>
+        <p class="font-semibold" th:text="#{editor.questionnaire.status.unavailable}"
+           th:unless="${definitionStatus.available()}"></p>
+        <th:block th:unless="${definitionStatus.available()}">
+            <p th:text="#{editor.questionnaire.status.reopenRequirements}"
+               th:unless="${definitionStatus.validToReopen()}"></p>
+            <form class="editor-actions" hx-boost="false" method="post" th:action="@{${reopenPath}}"
+                  th:if="${definitionStatus.validToReopen()}" th:object="${reopenForm}">
+                <input th:field="*{revision}" type="hidden">
+                <button class="button-primary" th:text="#{questionnaire.definition.reopen}" type="submit"></button>
+            </form>
+        </th:block>
+    </div>
     <h2 class="text-xl font-semibold" th:text="#{editor.questionnaire.questions}"></h2>
-    <a class="button-primary" th:href="@{/staff/editor/questionnaire/questions/0}"
-       th:text="#{editor.questionnaire.question.new}"></a>
+    <div class="editor-actions">
+        <a class="button-primary" th:href="@{/staff/editor/questionnaire/questions/0}"
+           th:text="#{editor.questionnaire.question.new}"></a>
+        <a class="button-secondary" th:href="@{${deletePath}}" th:if="${!questions.isEmpty()}"
+           th:text="#{editor.questionnaire.deleteAll}"></a>
+    </div>
     <p th:if="${questions.isEmpty()}" th:text="#{editor.questionnaire.questions.empty}"></p>
     <article class="editor-row space-y-4" th:each="question : ${questions}"
              th:with="questionPath=${path + '/questions/' + question.id()}">
-        <h3 class="font-semibold"><a class="underline" th:href="@{${questionPath}}"
-                                     th:text="${question.prompt(language)}"></a></h3>
+        <div class="editor-actions">
+            <h3 class="font-semibold"><a class="underline" th:href="@{${questionPath}}"
+                                         th:text="${question.prompt(language)}"></a></h3>
+            <a class="button-secondary" th:href="@{${questionPath + '/delete'}}"
+               th:text="#{editor.delete.action}"></a>
+        </div>
         <th:block th:unless="${question.answerType().name() == 'DATE_OR_MONTH'}">
             <a class="button-primary" th:href="@{${questionPath + '/options/0'}}"
                th:text="#{editor.questionnaire.option.new}"></a>
@@ -20,6 +44,8 @@
                     <a class="underline" th:href="@{${optionPath}}" th:text="${option.label(language)}"></a>
                     <span th:unless="${option.active()}">(<th:block
                             th:text="#{editor.questionnaire.option.inactive}"></th:block>)</span>
+                    <a class="underline" th:href="@{${optionPath + '/delete'}}"
+                       th:text="#{editor.delete.action}"></a>
                     <th:block th:if="${question.key() == 'traveler-region'}">
                         <p th:if="${option.targetType() != ''}">
                             <span th:text="#{${'editor.questionnaire.target.' + option.targetType()}}"></span>:

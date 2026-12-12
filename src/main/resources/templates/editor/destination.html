@@ -2,7 +2,16 @@
 <html th:replace="~{editor/layout :: page(#{${titleKey}}, ~{::section})}"
       xmlns:th="http://www.thymeleaf.org">
 <section class="space-y-4">
-    <a class="underline" th:href="@{${parentPath}}" th:if="${parentPath != null}" th:text="${parentName}"></a>
+    <div class="editor-actions" th:if="${parentPath != null or editing == true}">
+        <a class="underline" th:href="@{${parentPath}}" th:if="${parentPath != null}" th:text="${parentName}"></a>
+        <a class="underline" th:href="@{${deletePath}}" th:if="${editing == true}"
+           th:text="#{editor.delete.action}"></a>
+    </div>
+    <p th:if="${editing == true}">
+        <span th:text="#{editor.delete.createdBy}"></span>
+        <span th:if="${creatorLogin != null}" th:text="${creatorLogin}"></span>
+        <span th:if="${creatorLogin == null}" th:text="#{editor.delete.unknownCreator}"></span>
+    </p>
     <th:block th:replace="~{editor/layout :: domainError}"></th:block>
     <form class="space-y-4" enctype="multipart/form-data" hx-boost="false" method="post"
           th:action="@{${path}}" th:object="${form}">

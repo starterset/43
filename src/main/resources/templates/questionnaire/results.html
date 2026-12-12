@@ -108,7 +108,7 @@
                            th:text="#{questionnaire.results.selectionError}"></p>
                         <h3 class="font-semibold" data-preview-focus tabindex="-1"
                             th:text="#{questionnaire.results.preview}"></h3>
-                        <p class="whitespace-pre-line" th:text="${preview.itinerary()}"></p>
+                        <div class="rich-text" th:utext="${preview.itinerary()}"></div>
                         <th:block th:if="${preview.total() != null}">
                             <p class="font-semibold"
                                th:text="#{questionnaire.results.partyTotal(${preview.total()})}"></p>

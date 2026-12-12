@@ -2,6 +2,7 @@ package am.mghon._43.blog;
 
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.catalog.TranslationStatus;
+import am.mghon._43.foundation.RichText;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,7 +27,8 @@ public class BlogService {
     public Optional<ArticleDetail> detail(long id, Locale locale) {
         return translations.findByArticleIdAndLanguageAndStatus(id, TourLanguage.fromLocale(locale),
                         TranslationStatus.PUBLISHED)
-                .map(translation -> new ArticleDetail(id, translation.language(), translation.title(), translation.article().articleDate(), translation.body()));
+                .map(translation -> new ArticleDetail(id, translation.language(), translation.title(),
+                        translation.article().articleDate(), RichText.sanitizeForRender(translation.body())));
     }
 
     public record ArticleCard(long id, String title, String summary, LocalDate date) {

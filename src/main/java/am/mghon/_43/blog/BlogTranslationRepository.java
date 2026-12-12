@@ -20,6 +20,8 @@ interface BlogTranslationRepository extends JpaRepository<BlogTranslation, Long>
             """)
     List<ArticleCard> findCards(@Param("language") TourLanguage language, @Param("status") TranslationStatus status);
 
+    List<BlogTranslation> findByArticleIdOrderByLanguageAsc(long articleId);
+
     Optional<BlogTranslation> findByArticleIdAndLanguage(long id, TourLanguage language);
 
     Optional<BlogTranslation> findByArticleIdAndLanguageAndStatus(

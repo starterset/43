@@ -20,6 +20,8 @@ interface ServiceTranslationRepository extends JpaRepository<ServiceTranslation,
             """)
     List<ServiceCard> findCards(@Param("language") TourLanguage language, @Param("status") TranslationStatus status);
 
+    List<ServiceTranslation> findByTemplateIdOrderByLanguageAsc(long templateId);
+
     Optional<ServiceTranslation> findByTemplateIdAndLanguage(long id, TourLanguage language);
 
     Optional<ServiceTranslation> findByTemplateIdAndLanguageAndStatus(

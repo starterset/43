@@ -1,8 +1,10 @@
 package am.mghon._43.showcase;
 
 import am.mghon._43.catalog.CatalogEditException;
+import am.mghon._43.staff.StaffAccount;
 import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
+import am.mghon._43.staff.StaffAccountService;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -14,10 +16,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.testcontainers.junit.jupiter.Container;
@@ -25,11 +27,11 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -40,7 +42,6 @@ import static am.mghon._43.catalog.TranslationStatus.PUBLISHED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
-import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -64,8 +65,16 @@ class ServiceEditorTests {
     MockMvc mvc;
     @Autowired
     ServiceEditorService editor;
-    @MockitoBean
+    @Autowired
+    ServiceTemplateRepository templates;
+    @Autowired
+    ServiceTranslationRepository translations;
+    @Autowired
     StaffAccountRepository staffAccounts;
+    @Autowired
+    StaffAccountService staffService;
+    @Autowired
+    JdbcClient jdbc;
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry properties) {
@@ -75,8 +84,13 @@ class ServiceEditorTests {
     }
 
     static Stream<Arguments> blankCopy() {
-        return COPY_FIELDS.stream().flatMap(field ->
-                Stream.of(null, "", " \t\r\n").map(value -> Arguments.of(field, value)));
+        return COPY_FIELDS.stream().flatMap(field -> {
+            Stream<String> blank = Stream.of(null, "", " \t\r\n");
+            if (!field.equals("title")) {
+                blank = Stream.concat(blank, Stream.of("<p>&nbsp;<br></p><script>hidden()</script>"));
+            }
+            return blank.map(value -> Arguments.of(field, value));
+        });
     }
 
     private static MockHttpServletRequestBuilder copy(String path, String revision, String field, String value) {
@@ -100,9 +114,15 @@ class ServiceEditorTests {
 
     @BeforeEach
     void setUpAccounts() {
-        when(staffAccounts.findByLogin("editor")).thenReturn(Optional.of(StaffAccountFixtures.editor()));
-        when(staffAccounts.findByLogin("both")).thenReturn(Optional.of(StaffAccountFixtures.editorAndAgent()));
-        when(staffAccounts.findByLogin("agent")).thenReturn(Optional.of(StaffAccountFixtures.agent()));
+        ensureAccount("editor", StaffAccountFixtures::editor);
+        ensureAccount("both", StaffAccountFixtures::editorAndAgent);
+        ensureAccount("agent", StaffAccountFixtures::agent);
+    }
+
+    private void ensureAccount(String login, Supplier<StaffAccount> factory) {
+        if (staffAccounts.findByLogin(login).isEmpty()) {
+            staffAccounts.save(factory.get());
+        }
     }
 
     @Test
@@ -214,6 +234,21 @@ class ServiceEditorTests {
     }
 
     @Test
+    void shouldRedisplaySanitizedFormattedCopyOnStaleSave() throws Exception {
+        String shared = createService("editor");
+        String path = shared + "/translations/EN";
+        String original = revision(path);
+        mvc.perform(copy(path, original, "callToAction", "<p><b>Plan a visit</b></p>"))
+                .andExpect(redirectedUrl(path));
+        assertThat(editor.translation(id(shared), EN).orElseThrow().copy().callToAction())
+                .isEqualTo("<p><strong>Plan a visit</strong></p>");
+        mvc.perform(copy(path, original, "callToAction", "<em>Other copy</em><script>hidden()</script>"))
+                .andExpect(status().isConflict())
+                .andExpect(content().string(containsString("&lt;em&gt;Other copy&lt;/em&gt;")))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("hidden()"))));
+    }
+
+    @Test
     void shouldRejectInvalidTransitionsIncludingPublishedToDraft() throws Exception {
         String shared = createService("editor");
         String path = shared + "/translations/EN";
@@ -316,6 +351,154 @@ class ServiceEditorTests {
             assertThat(current.status()).isEqualTo(published ? PUBLISHED : DRAFT);
             assertThat(current.copy().title()).isEqualTo(published ? "Original" : "Updated draft");
             assertThat((published ? editResponse : publishResponse).getContentAsString()).contains(RELOAD);
+        }
+    }
+
+    @Test
+    void shouldRecordCreatorPreserveAfterDisablementAndRenderUnknownForHistoricalServices() throws Exception {
+        String creatorLogin = "svc-creator-" + UUID.randomUUID().toString().substring(0, 8);
+        staffAccounts.save(StaffAccountFixtures.editor(creatorLogin));
+        String shared = createService(creatorLogin);
+        staffService.disable(creatorLogin);
+
+        for (String path : List.of(shared, shared + "/delete")) {
+            mvc.perform(get(path).param("lang", "en").with(user("editor")))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(containsString(creatorLogin)));
+        }
+
+        long historicalId = editor.create("historical-" + UUID.randomUUID(), 5);
+        for (String path : List.of(ROOT + "/" + historicalId, ROOT + "/" + historicalId + "/delete")) {
+            mvc.perform(get(path).param("lang", "en").with(user("editor")))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(containsString("Unknown creator (historical record)")));
+        }
+    }
+
+    @Test
+    void shouldHardDeleteUnreferencedServiceWithTranslationsAndEnforceRolesCsrfAndGetSafety() throws Exception {
+        String shared = createService("editor");
+        long serviceId = id(shared);
+        saveCompleteCopy(shared + "/translations/EN", "Deletable service", "editor");
+        String deletePath = shared + "/delete";
+
+        mvc.perform(get(deletePath).with(user("agent"))).andExpect(status().isForbidden());
+        mvc.perform(post(deletePath).with(user("agent")).with(csrf()).param("revision", "x"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(deletePath).with(user("editor")).param("revision", "x"))
+                .andExpect(status().isForbidden());
+
+        // GET is side-effect free.
+        String deleteRev = revision(deletePath);
+        assertThat(templates.findById(serviceId)).isPresent();
+
+        // Intervening edit invalidates delete revision with 409.
+        saveCompleteCopy(shared + "/translations/EN", "Edited before delete", "editor");
+        mvc.perform(submit(deletePath, "both").param("revision", deleteRev))
+                .andExpect(status().isConflict())
+                .andExpect(content().string(containsString("Reload the confirmation page")));
+
+        // Valid confirmation deletes template and cascades translations.
+        mvc.perform(submit(deletePath, "both").param("revision", revision(deletePath)))
+                .andExpect(redirectedUrl(ROOT));
+        assertThat(templates.findById(serviceId)).isEmpty();
+        assertThat(translations.findByTemplateIdOrderByLanguageAsc(serviceId)).isEmpty();
+        mvc.perform(get(shared).with(user("editor"))).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void shouldBlockServiceDeleteWhenReferencedByInquiryAndOfferWithdrawal() throws Exception {
+        String shared = createService("editor");
+        long serviceId = id(shared);
+        String enPath = shared + "/translations/EN";
+        saveCompleteCopy(enPath, "Referenced service", "editor");
+        changeStatus(enPath, "publish", "editor");
+
+        jdbc.sql("""
+                INSERT INTO inquiry (submission_uuid, traveler_name, service_id)
+                VALUES (:uuid, 'Service traveler', :serviceId)
+                """).param("uuid", UUID.randomUUID()).param("serviceId", serviceId).update();
+
+        String deletePath = shared + "/delete";
+        mvc.perform(get(deletePath).param("lang", "en").with(user("editor")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Customer inquiries referencing this record")))
+                .andExpect(content().string(containsString("Withdraw")))
+                .andExpect(content().string(containsString(enPath)));
+        mvc.perform(submit(deletePath, "editor").param("revision", editor.deletePreview(serviceId, EN).revision()))
+                .andExpect(status().isConflict())
+                .andExpect(content().string(containsString("Customer inquiries referencing this record")))
+                .andExpect(content().string(containsString("Withdraw")))
+                .andExpect(content().string(containsString(enPath)));
+
+        // Withdrawal hides the public page while preserving the service and inquiry.
+        changeStatus(enPath, "withdraw", "editor");
+        mvc.perform(get("/services/" + serviceId).param("lang", "en")).andExpect(status().isNotFound());
+        assertThat(templates.findById(serviceId)).isPresent();
+    }
+
+    @Test
+    void shouldSerializeConcurrentServicePublishDeleteAndInquiryCreationRacingDelete() throws Exception {
+        // Race 1: Publish vs delete.
+        String shared = createService("editor");
+        String enPath = shared + "/translations/EN";
+        saveCompleteCopy(enPath, "Race service", "editor");
+        String pubRev = revision(enPath);
+        String delRev = revision(shared + "/delete");
+        var start1 = new CyclicBarrier(2);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var pubCall = executor.submit(() -> raceRequest(submit(enPath + "/publish", "both").param("revision", pubRev), start1));
+            var delCall = executor.submit(() -> raceRequest(submit(shared + "/delete", "editor").param("revision", delRev), start1));
+            int pubStatus = pubCall.get(15, TimeUnit.SECONDS).getStatus();
+            int delStatus = delCall.get(15, TimeUnit.SECONDS).getStatus();
+            if (pubStatus == 302) {
+                assertThat(delStatus).isEqualTo(409);
+                assertThat(editor.translation(id(shared), EN).orElseThrow().status()).isEqualTo(PUBLISHED);
+            } else {
+                assertThat(delStatus).isEqualTo(302);
+                assertThat(pubStatus).isEqualTo(404);
+                assertThat(templates.findById(id(shared))).isEmpty();
+            }
+        }
+
+        // Race 2: Inquiry creation referencing service_id racing service delete.
+        String racingShared = createService("editor");
+        long racingId = id(racingShared);
+        String racingEn = racingShared + "/translations/EN";
+        saveCompleteCopy(racingEn, "Callback race service", "editor");
+        changeStatus(racingEn, "publish", "editor");
+        String racingDeleteRev = revision(racingShared + "/delete");
+
+        var start2 = new CyclicBarrier(2);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var deleteCall = executor.submit(() -> raceRequest(
+                    submit(racingShared + "/delete", "editor")
+                            .cookie(new Cookie("language", "en"))
+                            .param("revision", racingDeleteRev), start2));
+            var inquiryCall = executor.submit(() -> {
+                start2.await(5, TimeUnit.SECONDS);
+                try {
+                    jdbc.sql("""
+                            INSERT INTO inquiry (submission_uuid, traveler_name, service_id)
+                            VALUES (:uuid, 'Racing Callback', :serviceId)
+                            """).param("uuid", UUID.randomUUID()).param("serviceId", racingId).update();
+                    return "CREATED";
+                } catch (org.springframework.dao.DataIntegrityViolationException error) {
+                    return "FK_REJECTED";
+                }
+            });
+
+            MockHttpServletResponse delResp = deleteCall.get(15, TimeUnit.SECONDS);
+            String inquiryOutcome = inquiryCall.get(15, TimeUnit.SECONDS);
+            if ("CREATED".equals(inquiryOutcome)) {
+                assertThat(delResp.getStatus()).isEqualTo(409);
+                assertThat(delResp.getContentAsString()).contains("Customer inquiries referencing this record");
+                assertThat(templates.findById(racingId)).isPresent();
+            } else {
+                assertThat(delResp.getStatus()).isEqualTo(302);
+                assertThat(inquiryOutcome).isEqualTo("FK_REJECTED");
+                assertThat(templates.findById(racingId)).isEmpty();
+            }
         }
     }
 

@@ -21,8 +21,18 @@ public final class QuestionnaireSession {
     final Map<String, QuestionnaireForm> answers = new HashMap<>();
     final Map<Long, ItinerarySelection> selections = new HashMap<>();
     UUID opaqueId;
+    Long definitionRevision;
     Shortlist shortlist;
     Shortlist displayed;
+
+    void reset(long definitionRevision) {
+        answers.clear();
+        selections.clear();
+        opaqueId = null;
+        shortlist = null;
+        displayed = null;
+        this.definitionRevision = definitionRevision;
+    }
 
     public static DisplayedResult displayedResult(HttpSession session) {
         if (session == null) {
@@ -55,7 +65,7 @@ public final class QuestionnaireSession {
         }
     }
 
-    public record Shortlist(UUID revision, TourLanguage language, TravelerProfile profile,
+    public record Shortlist(UUID revision, long definitionRevision, TourLanguage language, TravelerProfile profile,
                             LocalDate date, YearMonth month, List<Answer> answers,
                             Map<TravelerProfile.TagKey, BigInteger> weights, List<Recommendation> tours,
                             Map<Long, List<ItineraryOption>> options) {

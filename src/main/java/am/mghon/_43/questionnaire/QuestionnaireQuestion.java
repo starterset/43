@@ -122,6 +122,10 @@ public class QuestionnaireQuestion {
         return option;
     }
 
+    void removeOption(QuestionnaireOption option) {
+        options.remove(option);
+    }
+
     public enum Category {
         INTEREST, PACE, BUDGET_BAND, GROUP_TYPE, REGION, TRAVEL_DATES
     }

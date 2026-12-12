@@ -2,6 +2,8 @@ package am.mghon._43.blog;
 
 import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.TourLanguage;
+import am.mghon._43.foundation.DeleteConfirmationForm;
+import am.mghon._43.foundation.RichText;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -11,7 +13,10 @@ import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.*;
 
+import java.security.Principal;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 import static am.mghon._43.blog.BlogEditorForms.*;
 import static am.mghon._43.blog.BlogEditorService.*;
@@ -29,14 +34,6 @@ class BlogEditorController {
 
     BlogEditorController(BlogEditorService editor) {
         this.editor = editor;
-    }
-
-    private static String sharedPage(BlogArticle article, Model model) {
-        model.addAttribute("article", article);
-        model.addAttribute("path", article == null ? ROOT + "/new" : sharedPath(article.id()));
-        model.addAttribute("action", article == null ? ROOT : sharedPath(article.id()));
-        model.addAttribute("languages", TourLanguage.values());
-        return "editor/blog-article";
     }
 
     private static void showError(CatalogEditException error, Model model, HttpServletResponse response) {
@@ -79,10 +76,11 @@ class BlogEditorController {
 
     @PostMapping
     String create(@Valid @ModelAttribute("form") Create form, BindingResult binding,
-                  Model model, HttpServletResponse response) {
+                  Principal principal, Model model, HttpServletResponse response) {
         if (!binding.hasErrors()) {
             try {
-                return "redirect:" + sharedPath(editor.create(form.articleDate()));
+                String creator = principal == null ? null : principal.getName();
+                return "redirect:" + sharedPath(editor.create(form.articleDate(), creator));
             } catch (CatalogEditException error) {
                 showError(error, model, response);
             }
@@ -112,6 +110,40 @@ class BlogEditorController {
             }
         }
         return sharedPage(editor.article(id), model);
+    }
+
+    @GetMapping("/{id}/delete")
+    String confirmDelete(@PathVariable long id, Locale locale, Model model) {
+        DeletePreview preview = editor.deletePreview(id, TourLanguage.fromLocale(locale));
+        return deletePage(id, preview, model);
+    }
+
+    @PostMapping("/{id}/delete")
+    String delete(@PathVariable long id,
+                  @Valid @ModelAttribute("form") DeleteConfirmationForm form,
+                  BindingResult binding, Locale locale, Model model, HttpServletResponse response) {
+        if (binding.hasErrors()) {
+            response.setStatus(HttpStatus.CONFLICT.value());
+            model.addAttribute("domainError", "editor.delete.stale");
+            model.addAttribute("reloadRequired", true);
+        } else {
+            try {
+                editor.delete(id, form.revision());
+                return "redirect:" + ROOT;
+            } catch (CatalogEditException error) {
+                if (error.code() == NOT_FOUND) {
+                    throw error;
+                }
+                response.setStatus(HttpStatus.CONFLICT.value());
+                if (error.code() == STALE_EDIT) {
+                    model.addAttribute("domainError", "editor.delete.stale");
+                    model.addAttribute("reloadRequired", true);
+                } else {
+                    showError(error, model, response);
+                }
+            }
+        }
+        return deletePage(id, editor.deletePreview(id, TourLanguage.fromLocale(locale)), model);
     }
 
     @GetMapping(TRANSLATION_PATH)
@@ -149,6 +181,32 @@ class BlogEditorController {
         return translationPage(id, language, model);
     }
 
+    private String sharedPage(BlogArticle article, Model model) {
+        model.addAttribute("article", article);
+        model.addAttribute("path", article == null ? ROOT + "/new" : sharedPath(article.id()));
+        model.addAttribute("action", article == null ? ROOT : sharedPath(article.id()));
+        if (article != null) {
+            model.addAttribute("creatorLogin", editor.creatorLogin(article.id()));
+            model.addAttribute("deletePath", sharedPath(article.id()) + "/delete");
+        }
+        model.addAttribute("languages", TourLanguage.values());
+        return "editor/blog-article";
+    }
+
+    private String deletePage(long id, DeletePreview preview, Model model) {
+        model.addAttribute("path", sharedPath(id) + "/delete");
+        model.addAttribute("itemTypeKey", "editor.delete.item.blogArticle");
+        model.addAttribute("itemTitle", preview.title());
+        model.addAttribute("creatorLogin", preview.creatorLogin());
+        model.addAttribute("cancelPath", sharedPath(id));
+        model.addAttribute("dependencies", List.of());
+        model.addAttribute("canDelete", true);
+        model.addAttribute("offerWithdrawal", false);
+        model.addAttribute("withdrawalLinks", List.of());
+        model.addAttribute("form", new DeleteConfirmationForm(preview.revision()));
+        return "editor/delete-confirmation";
+    }
+
     private String translationPage(long id, TourLanguage language, Model model) {
         var current = editor.translation(id, language);
         String revision = translationRevision(current);
@@ -158,12 +216,17 @@ class BlogEditorController {
         }
         if (!model.containsAttribute("form")) {
             Copy copy = current.map(TranslationValues::copy).orElseGet(() -> new Copy(null, null, null));
-            model.addAttribute("form", new Translation(copy.title(), copy.summary(), copy.body(), revision));
+            model.addAttribute("form", new Translation(copy.title(), copy.summary(),
+                    RichText.sanitize(copy.body()), revision));
+        } else if (model.getAttribute("form") instanceof Translation submitted) {
+            model.addAttribute("form", new Translation(submitted.title(), submitted.summary(),
+                    RichText.sanitize(submitted.body()), submitted.revision()));
         }
         model.addAttribute("templateId", id);
         model.addAttribute("templatePath", sharedPath(id));
         model.addAttribute("templateLabel", "editor.blog.identifier");
         model.addAttribute("copyFields", List.of("summary", "body"));
+        model.addAttribute("richTextFields", Set.of("body"));
         model.addAttribute("language", language);
         model.addAttribute("path", translationPath(id, language));
         model.addAttribute("translationStatus", current.map(TranslationValues::status).orElse(null));

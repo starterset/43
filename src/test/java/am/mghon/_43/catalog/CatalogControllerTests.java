@@ -73,6 +73,24 @@ class CatalogControllerTests {
     }
 
     @Test
+    void shouldRenderSafeFormattedTourCopyOnListAndDetail() throws Exception {
+        long id = fixtures.fullMonth().id();
+        var translation = translations.findByTemplateIdAndLanguage(id, TourLanguage.EN).orElseThrow();
+        translation.changeCopy(translation.title(), "<p><b>Curated route</b><script>hidden()</script></p>",
+                "<p><em>Families</em></p>", "<blockquote>Mountain picnic</blockquote>",
+                "<ul><li>Day 1: [[first-stop|<u>Lake walk</u>]]</li></ul>");
+        mvc.perform(get("/tours/all").param("lang", "en"))
+                .andExpect(content().string(containsString("<strong>Curated route</strong>")))
+                .andExpect(content().string(not(containsString("hidden()"))));
+        mvc.perform(get("/tours/{id}", id).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("<em>Families</em>")))
+                .andExpect(content().string(containsString("<blockquote>Mountain picnic</blockquote>")))
+                .andExpect(content().string(containsString("<li>Day 1: <u>Lake walk</u></li>")))
+                .andExpect(content().string(not(containsString("[[first-stop"))));
+    }
+
+    @Test
     void shouldListOnlyPublishedToursInTheActiveLanguage() throws Exception {
         mvc.perform(get("/tours/all"))
                 .andExpect(status().isOk())

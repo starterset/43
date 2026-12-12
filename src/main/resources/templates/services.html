@@ -13,7 +13,7 @@
                 <a class="underline" th:href="@{/services/{id}(id=${service.id},lang=${#locale.language})}"
                    th:text="${service.title}"></a>
             </h2>
-            <p th:text="${service.summary}"></p>
+            <div class="rich-text" th:utext="${service.summary}"></div>
         </li>
     </ul>
 </main>

@@ -2,11 +2,10 @@ package am.mghon._43.questionnaire;
 
 import am.mghon._43.catalog.CatalogPricing;
 import am.mghon._43.catalog.TourLanguage;
+import am.mghon._43.foundation.DeleteConfirmationForm;
 import am.mghon._43.foundation.PartySize;
+import am.mghon._43.questionnaire.QuestionnaireEditorForms.*;
 import am.mghon._43.questionnaire.QuestionnaireEditorForms.Mapping;
-import am.mghon._43.questionnaire.QuestionnaireEditorForms.Option;
-import am.mghon._43.questionnaire.QuestionnaireEditorForms.Question;
-import am.mghon._43.questionnaire.QuestionnaireEditorForms.Weight;
 import am.mghon._43.questionnaire.QuestionnaireItinerary.SelectionForm;
 import am.mghon._43.questionnaire.QuestionnaireService.EditorError;
 import jakarta.servlet.http.HttpServletRequest;
@@ -27,6 +26,7 @@ import org.springframework.web.util.WebUtils;
 import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 @Controller
 class QuestionnaireController {
@@ -37,6 +37,10 @@ class QuestionnaireController {
     private static final String OPTIONS = EDITOR + "/questions/{questionId}/options/{id}";
     private static final String MAPPINGS = EDITOR + "/questions/{questionId}/options/{optionId}/mappings/{id}";
     private static final String WEIGHTS = EDITOR + "/weights/{id}";
+    private static final String DELETE_DEFINITION = EDITOR + "/delete";
+    private static final String REOPEN_DEFINITION = EDITOR + "/reopen";
+    private static final String DELETE_QUESTION = QUESTIONS + "/delete";
+    private static final String DELETE_OPTION = OPTIONS + "/delete";
     private final QuestionnaireService service;
 
     private final QuestionnaireItinerary itinerary;
@@ -50,11 +54,14 @@ class QuestionnaireController {
         return (QuestionnaireSession) session.getAttribute(QuestionnaireSession.ATTRIBUTE);
     }
 
-    private static QuestionnaireSession initializeSession(HttpSession session) {
+    private static QuestionnaireSession initializeSession(HttpSession session, long definitionRevision) {
         var state = state(session);
         if (state == null) {
             state = new QuestionnaireSession();
+            state.definitionRevision = definitionRevision;
             session.setAttribute(QuestionnaireSession.ATTRIBUTE, state);
+        } else if (state.definitionRevision == null) {
+            state.definitionRevision = definitionRevision;
         }
         return state;
     }
@@ -75,14 +82,17 @@ class QuestionnaireController {
     @GetMapping("/")
     String home(HttpSession session, Locale locale, Model model) {
         synchronized (WebUtils.getSessionMutex(session)) {
+            var definition = service.definition();
             var questions = service.questions();
+            boolean available = definition.available() && service.isDefinitionValid(questions);
             var state = state(session);
-            boolean resume = state != null && state.opaqueId != null;
+            boolean currentSession = state != null && Objects.equals(state.definitionRevision, definition.revision());
+            boolean resume = available && currentSession && state.opaqueId != null;
             model.addAttribute("resumeQuestionnaire", resume);
-            model.addAttribute("questionnaireUnavailable", questions.isEmpty());
-            if (!resume && !questions.isEmpty()) {
+            model.addAttribute("questionnaireUnavailable", !available);
+            if (!resume && available) {
                 var question = questions.getFirst();
-                addQuestionFields(question, locale, blankForm(question), List.of(), model);
+                addQuestionFields(question, definition.revision(), locale, blankForm(question), List.of(), model);
             }
             return "home";
         }
@@ -91,20 +101,35 @@ class QuestionnaireController {
     @GetMapping(ENTRY)
     String enter(HttpSession session, Model model) {
         synchronized (WebUtils.getSessionMutex(session)) {
+            var definition = service.definition();
             var questions = service.questions();
-            if (questions.isEmpty()) {
+            if (!definition.available() || !service.isDefinitionValid(questions)) {
                 model.addAttribute("path", ENTRY);
                 return "questionnaire/step";
             }
-            return advance(questions, service.firstPending(questions, initializeSession(session), false));
+            var state = initializeSession(session, definition.revision());
+            if (!Objects.equals(state.definitionRevision, definition.revision())) {
+                state.reset(definition.revision());
+            }
+            return advance(questions, service.firstPending(questions, state, false));
         }
     }
 
     @GetMapping(ENTRY + "/steps/{number}")
     String step(@PathVariable int number, HttpSession session, Locale locale, Model model) {
         synchronized (WebUtils.getSessionMutex(session)) {
-            var state = state(session);
+            var definition = service.definition();
             var questions = service.questions();
+            if (!definition.available() || !service.isDefinitionValid(questions)) {
+                return "redirect:" + ENTRY;
+            }
+            var state = state(session);
+            if (state != null && state.definitionRevision != null
+                    && !state.definitionRevision.equals(definition.revision())) {
+                state.reset(definition.revision());
+                return renderStep(questions, state, 1, definition.revision(), locale,
+                        blankForm(questions.getFirst()), List.of("questionnaire.definition.changed"), model);
+            }
             var redirect = guard(questions, state, number);
             if (redirect != null) {
                 return redirect;
@@ -112,18 +137,34 @@ class QuestionnaireController {
             var question = questions.get(number - 1);
             var form = state.answers.getOrDefault(question.key(),
                     blankForm(question));
-            return renderStep(questions, state, number, locale, form, List.of(), model);
+            return renderStep(questions, state, number, definition.revision(), locale, form, List.of(), model);
         }
     }
 
     @PostMapping(ENTRY + "/steps/{number}")
     String submit(@PathVariable int number, @ModelAttribute("submission") QuestionnaireForm form,
                   BindingResult binding, @RequestParam(defaultValue = "false") boolean skip,
+                  @RequestParam(required = false) Long definitionRevision,
                   HttpSession session, Locale locale, Model model) {
         synchronized (WebUtils.getSessionMutex(session)) {
-            var state = state(session);
+            var definition = service.definition();
             var questions = service.questions();
-            var redirect = state == null && number == 1 && !questions.isEmpty()
+            if (!definition.available() || !service.isDefinitionValid(questions)) {
+                return "redirect:" + ENTRY;
+            }
+            var state = state(session);
+            boolean staleSession = state != null && state.definitionRevision != null
+                    && !state.definitionRevision.equals(definition.revision());
+            boolean staleSubmission = definitionRevision != null
+                    && !definitionRevision.equals(definition.revision());
+            if (staleSession || staleSubmission) {
+                if (state != null) {
+                    state.reset(definition.revision());
+                }
+                return renderStep(questions, state, 1, definition.revision(), locale,
+                        blankForm(questions.getFirst()), List.of("questionnaire.definition.changed"), model);
+            }
+            var redirect = state == null && number == 1
                     ? null : guard(questions, state, number);
             if (redirect != null) {
                 return redirect;
@@ -135,9 +176,9 @@ class QuestionnaireController {
             var errors = binding.hasErrors() ? List.of("questionnaire.error.choice")
                     : service.errors(question, form);
             if (!errors.isEmpty()) {
-                return renderStep(questions, state, number, locale, form, errors, model);
+                return renderStep(questions, state, number, definition.revision(), locale, form, errors, model);
             }
-            service.saveAnswer(initializeSession(session), number, form);
+            service.saveAnswer(initializeSession(session, definition.revision()), number, form);
             return advance(questions, number + 1);
         }
     }
@@ -160,12 +201,26 @@ class QuestionnaireController {
             if (state == null) {
                 return "redirect:" + ENTRY;
             }
+            var definition = service.definition();
             var questions = service.questions();
-            if (questions.isEmpty()) {
+            if (!definition.available() || !service.isDefinitionValid(questions)) {
                 return "redirect:" + ENTRY;
+            }
+            boolean staleDefinition = state.definitionRevision != null
+                    && !state.definitionRevision.equals(definition.revision());
+            if (staleDefinition && form != null) {
+                if ("true".equals(request.getHeader("HX-Request"))) {
+                    response.setHeader("HX-Redirect", request.getContextPath() + RESULTS);
+                    return null;
+                }
+                return "redirect:" + RESULTS;
             }
             int pending = service.firstPending(questions, state, true);
             if (pending <= questions.size()) {
+                if (staleDefinition) {
+                    state.reset(definition.revision());
+                    return "redirect:" + ENTRY;
+                }
                 return advance(questions, pending);
             }
             if (state.opaqueId == null) {
@@ -173,7 +228,8 @@ class QuestionnaireController {
             }
 
             service.lockJourney(state.opaqueId);
-            var shortlist = service.shortlist(questions, state, locale);
+            var shortlist = service.shortlist(questions, state, definition.revision(), locale);
+            state.definitionRevision = definition.revision();
             if (form != null && !shortlist.revision().equals(form.revision())) {
                 if ("true".equals(request.getHeader("HX-Request"))) {
                     response.setHeader("HX-Redirect", request.getContextPath() + RESULTS);
@@ -217,9 +273,14 @@ class QuestionnaireController {
 
     @GetMapping(EDITOR)
     String editor(Locale locale, Model model) {
+        var status = service.editorDefinitionStatus();
         model.addAttribute("path", EDITOR);
         model.addAttribute("questions", service.editorQuestions());
         model.addAttribute("weights", service.editorWeights());
+        model.addAttribute("definitionStatus", status);
+        model.addAttribute("reopenForm", new Reopen(status.revision()));
+        model.addAttribute("reopenPath", REOPEN_DEFINITION);
+        model.addAttribute("deletePath", DELETE_DEFINITION);
         tagFields(locale, model);
         return "questionnaire/editor";
     }
@@ -248,6 +309,34 @@ class QuestionnaireController {
                 () -> service.saveQuestion(id, form));
     }
 
+    @GetMapping(DELETE_QUESTION)
+    String confirmDeleteQuestion(@PathVariable long id, Locale locale, Model model) {
+        var preview = service.questionDeletePreview(id, TourLanguage.fromLocale(locale));
+        return deleteConfirmationPage(EDITOR + "/questions/" + id + "/delete",
+                EDITOR + "/questions/" + id, "editor.delete.item.question", preview.title(),
+                "editor.delete.question", true, preview.revision(), model);
+    }
+
+    @PostMapping(DELETE_QUESTION)
+    String deleteQuestion(@PathVariable long id,
+                          @Valid @ModelAttribute("form") DeleteConfirmationForm form, BindingResult binding,
+                          Locale locale, HttpServletResponse response, Model model) {
+        if (!binding.hasErrors()) {
+            try {
+                service.deleteQuestion(id, form.revision());
+                return "redirect:" + EDITOR;
+            } catch (EditorError error) {
+                if ("missing".equals(error.getMessage())) {
+                    throw error;
+                }
+                applyDeleteError(error, response, model);
+            }
+        } else {
+            applyStaleDeleteError(response, model);
+        }
+        return confirmDeleteQuestion(id, locale, model);
+    }
+
     @GetMapping(OPTIONS)
     String editOption(@PathVariable long questionId, @PathVariable long id, Locale locale,
                       HttpServletRequest request, Model model) {
@@ -265,6 +354,81 @@ class QuestionnaireController {
         tagFields(locale, model);
         return saveEditorForm("option", id, binding, request, response, model,
                 () -> service.saveOption(questionId, id, form));
+    }
+
+    @GetMapping(DELETE_OPTION)
+    String confirmDeleteOption(@PathVariable long questionId, @PathVariable long id, Locale locale, Model model) {
+        var preview = service.optionDeletePreview(questionId, id, TourLanguage.fromLocale(locale));
+        String optionPath = EDITOR + "/questions/" + questionId + "/options/" + id;
+        return deleteConfirmationPage(optionPath + "/delete", optionPath,
+                "editor.delete.item.option", preview.title(), "editor.delete.option",
+                true, preview.revision(), model);
+    }
+
+    @PostMapping(DELETE_OPTION)
+    String deleteOption(@PathVariable long questionId, @PathVariable long id,
+                        @Valid @ModelAttribute("form") DeleteConfirmationForm form, BindingResult binding,
+                        Locale locale, HttpServletResponse response, Model model) {
+        if (!binding.hasErrors()) {
+            try {
+                service.deleteOption(questionId, id, form.revision());
+                return "redirect:" + EDITOR;
+            } catch (EditorError error) {
+                if ("missing".equals(error.getMessage())) {
+                    throw error;
+                }
+                applyDeleteError(error, response, model);
+            }
+        } else {
+            applyStaleDeleteError(response, model);
+        }
+        return confirmDeleteOption(questionId, id, locale, model);
+    }
+
+    @GetMapping(DELETE_DEFINITION)
+    String confirmDeleteDefinition(Model model) {
+        var preview = service.definitionDeletePreview();
+        return deleteConfirmationPage(DELETE_DEFINITION, EDITOR,
+                "editor.delete.item.questionnaire", null, "editor.delete.questionnaire",
+                preview.canDelete(), preview.revision(), model);
+    }
+
+    @PostMapping(DELETE_DEFINITION)
+    String deleteDefinition(@Valid @ModelAttribute("form") DeleteConfirmationForm form, BindingResult binding,
+                            HttpServletResponse response, Model model) {
+        if (!binding.hasErrors()) {
+            try {
+                service.deleteDefinition(form.revision());
+                return "redirect:" + EDITOR;
+            } catch (EditorError error) {
+                if ("missing".equals(error.getMessage())) {
+                    throw error;
+                }
+                applyDeleteError(error, response, model);
+            }
+        } else {
+            applyStaleDeleteError(response, model);
+        }
+        return confirmDeleteDefinition(model);
+    }
+
+    @PostMapping(REOPEN_DEFINITION)
+    String reopenDefinition(@Valid @ModelAttribute("form") Reopen form, BindingResult binding,
+                            Locale locale, HttpServletResponse response, Model model) {
+        if (!binding.hasErrors()) {
+            try {
+                service.reopenDefinition(form.revision());
+                return "redirect:" + EDITOR;
+            } catch (EditorError error) {
+                if ("missing".equals(error.getMessage())) {
+                    throw error;
+                }
+                applyDeleteError(error, response, model);
+            }
+        } else {
+            applyStaleDeleteError(response, model);
+        }
+        return editor(locale, model);
     }
 
     @GetMapping(MAPPINGS)
@@ -298,6 +462,36 @@ class QuestionnaireController {
                 () -> service.saveWeight(id, form));
     }
 
+    private void applyDeleteError(EditorError error, HttpServletResponse response, Model model) {
+        response.setStatus(HttpServletResponse.SC_CONFLICT);
+        if ("stale".equals(error.getMessage())) {
+            model.addAttribute("domainError", "editor.delete.stale");
+            model.addAttribute("reloadRequired", true);
+        } else {
+            model.addAttribute("domainError", "editor.questionnaire.validation." + error.getMessage());
+        }
+    }
+
+    private void applyStaleDeleteError(HttpServletResponse response, Model model) {
+        response.setStatus(HttpServletResponse.SC_CONFLICT);
+        model.addAttribute("domainError", "editor.delete.stale");
+        model.addAttribute("reloadRequired", true);
+    }
+
+    private String deleteConfirmationPage(String path, String cancelPath, String itemTypeKey, String itemTitle,
+                                          String warningMessageKey, boolean canDelete, String revision, Model model) {
+        model.addAttribute("path", path);
+        model.addAttribute("cancelPath", cancelPath);
+        model.addAttribute("itemTypeKey", itemTypeKey);
+        model.addAttribute("itemTitle", itemTitle);
+        model.addAttribute("hideCreator", true);
+        model.addAttribute("warningMessageKey", warningMessageKey);
+        model.addAttribute("dependencies", List.of());
+        model.addAttribute("canDelete", canDelete);
+        model.addAttribute("form", new DeleteConfirmationForm(revision));
+        return "editor/delete-confirmation";
+    }
+
     private void tagFields(Locale locale, Model model) {
         model.addAttribute("tags", service.editorTags());
         model.addAttribute("regions", service.editorRegions());
@@ -328,9 +522,13 @@ class QuestionnaireController {
     }
 
     private String editorForm(String kind, long id, HttpServletRequest request, Model model) {
+        String path = request.getRequestURI().substring(request.getContextPath().length());
         model.addAttribute("kind", kind);
         model.addAttribute("creating", id == 0);
-        model.addAttribute("path", request.getRequestURI().substring(request.getContextPath().length()));
+        model.addAttribute("path", path);
+        if (id > 0 && ("question".equals(kind) || "option".equals(kind))) {
+            model.addAttribute("deletePath", path + "/delete");
+        }
         model.addAttribute("categories", QuestionnaireQuestion.Category.values());
         model.addAttribute("answerTypes", QuestionnaireAnswerType.values());
         return "questionnaire/editor-form";
@@ -345,25 +543,29 @@ class QuestionnaireController {
     }
 
     private String renderStep(List<QuestionnaireQuestion> questions, QuestionnaireSession state, int number,
-                              Locale locale, QuestionnaireForm form, List<String> errors, Model model) {
-        addQuestionFields(questions.get(number - 1), locale, form, errors, model);
+                              long definitionRevision, Locale locale, QuestionnaireForm form,
+                              List<String> errors, Model model) {
+        addQuestionFields(questions.get(number - 1), definitionRevision, locale, form, errors, model);
         model.addAttribute("number", number);
         model.addAttribute("total", questions.size());
         model.addAttribute("last", number == questions.size());
         model.addAttribute("path", ENTRY + "/steps/" + number);
-        for (int index = number - 2; index >= 0; index--) {
-            var answer = state.answers.get(questions.get(index).key());
-            if (answer != null && (!answer.choices().isEmpty() || answer.isDateSelected())) {
-                model.addAttribute("previous", index + 1);
-                break;
+        if (state != null) {
+            for (int index = number - 2; index >= 0; index--) {
+                var answer = state.answers.get(questions.get(index).key());
+                if (answer != null && (!answer.choices().isEmpty() || answer.isDateSelected())) {
+                    model.addAttribute("previous", index + 1);
+                    break;
+                }
             }
         }
         return "questionnaire/step";
     }
 
-    private void addQuestionFields(QuestionnaireQuestion question, Locale locale, QuestionnaireForm form,
-                                   List<String> errors, Model model) {
+    private void addQuestionFields(QuestionnaireQuestion question, long definitionRevision, Locale locale,
+                                   QuestionnaireForm form, List<String> errors, Model model) {
         model.addAttribute("question", question);
+        model.addAttribute("definitionRevision", definitionRevision);
         model.addAttribute("language", TourLanguage.fromLocale(locale));
         model.addAttribute("dates", question.answerType() == QuestionnaireAnswerType.DATE_OR_MONTH);
         model.addAttribute("multiple", question.answerType() == QuestionnaireAnswerType.MULTIPLE_CHOICE);

@@ -1,5 +1,7 @@
 <th:block th:fragment="questionFields" xmlns:th="http://www.thymeleaf.org">
     <input name="questionKey" th:value="${question.key()}" type="hidden">
+    <input name="definitionRevision" th:if="${definitionRevision != null}" th:value="${definitionRevision}"
+           type="hidden">
     <fieldset class="min-w-0 space-y-4" id="questionnaire-question" tabindex="-1"
               th:aria-describedby="${errors.isEmpty() ? null : 'questionnaire-errors'}">
         <legend class="mb-3 text-subheading font-semibold wrap-anywhere" data-questionnaire-focus tabindex="-1"

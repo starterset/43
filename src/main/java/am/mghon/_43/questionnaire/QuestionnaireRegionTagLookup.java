@@ -36,4 +36,19 @@ class QuestionnaireRegionTagLookup implements LegacyRegionQuestionLookup {
         }
         return result;
     }
+
+    @Override
+    public List<Long> findOptionIdsTargetingRegion(long regionId) {
+        return questions.findOptionIdsTargetingRegion(regionId);
+    }
+
+    @Override
+    public List<Long> findOptionIdsTargetingCountry(long countryId) {
+        return questions.findOptionIdsTargetingCountry(countryId);
+    }
+
+    @Override
+    public List<Long> findOptionIdsTargetingSubregion(long subregionId) {
+        return questions.findOptionIdsTargetingSubregion(subregionId);
+    }
 }

@@ -7,10 +7,11 @@
     <a class="underline" th:href="@{/services(lang=${#locale.language})}" th:text="#{services.back}"></a>
     <article class="max-w-reading space-y-6">
         <h1 class="text-title font-serif font-semibold" th:text="${service.title}"></h1>
-        <p class="whitespace-pre-line" th:each="paragraph : ${paragraphs}" th:text="${paragraph}"></p>
+        <div class="rich-text" th:utext="${service.description}"></div>
+        <div class="rich-text" th:utext="${service.callToAction}"></div>
         <a class="button-primary"
            th:href="@{/callback(serviceId=${service.id},lang=${#locale.language})}"
-           th:text="${service.callToAction}"></a>
+           th:text="#{services.requestCallback}"></a>
     </article>
 </main>
 <footer th:replace="~{layout :: publicFooter}"></footer>

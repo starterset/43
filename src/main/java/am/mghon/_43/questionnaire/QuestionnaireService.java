@@ -28,7 +28,11 @@ import static am.mghon._43.questionnaire.QuestionnaireEditorForms.revision;
 
 @Service
 class QuestionnaireService {
+    private static final int MIN_ACTIVE_QUESTIONS = 6;
+    private static final int MAX_ACTIVE_QUESTIONS = 8;
+
     private final QuestionnaireQuestionRepository questions;
+    private final QuestionnaireDefinitionRepository definitions;
     private final QuestionnaireJourneyRepository journeys;
     private final RecommendationService recommendations;
     private final Validator validator;
@@ -40,12 +44,15 @@ class QuestionnaireService {
     private final CountryRepository countries;
     private final SubregionRepository subregions;
 
-    QuestionnaireService(QuestionnaireQuestionRepository questions, QuestionnaireJourneyRepository journeys,
+    QuestionnaireService(QuestionnaireQuestionRepository questions,
+                         QuestionnaireDefinitionRepository definitions,
+                         QuestionnaireJourneyRepository journeys,
                          RecommendationService recommendations, Validator validator, Clock clock,
                          TagRepository tags, QuestionnaireScoringWeightRepository weights,
                          TourOptionRepository tourOptions, RegionRepository regions,
                          CountryRepository countries, SubregionRepository subregions) {
         this.questions = questions;
+        this.definitions = definitions;
         this.journeys = journeys;
         this.recommendations = recommendations;
         this.validator = validator;
@@ -86,6 +93,32 @@ class QuestionnaireService {
         return revision(mapping.id(), mapping.tagKey().category(), mapping.tagKey().key(), decimal(mapping.weight()));
     }
 
+    private static String optionDeleteRevision(QuestionnaireQuestion question, QuestionnaireOption option) {
+        var mappingRevisions = option.mappings().stream()
+                .sorted(Comparator.comparing(QuestionnaireProfileMapping::id))
+                .map(QuestionnaireService::mappingRevision)
+                .toList();
+        return revision(question.id(), question.active(), question.required(),
+                option.id(), option.key(), option.displayOrder(), option.active(),
+                option.label(TourLanguage.HY), option.label(TourLanguage.EN), option.label(TourLanguage.RU),
+                option.targetKey(), mappingRevisions);
+    }
+
+    private static String questionDeleteRevision(QuestionnaireQuestion question) {
+        var optionRevisions = question.options().stream()
+                .sorted(Comparator.comparing(QuestionnaireOption::id))
+                .map(opt -> optionDeleteRevision(question, opt))
+                .toList();
+        return revision(questionForm(question).revision(), optionRevisions);
+    }
+
+    private static String definitionRevision(QuestionnaireDefinition definition, List<QuestionnaireQuestion> all) {
+        var questionRevisions = all.stream()
+                .map(QuestionnaireService::questionDeleteRevision)
+                .toList();
+        return revision(definition.available(), definition.revision(), questionRevisions);
+    }
+
     private static BigDecimal decimal(BigDecimal value) {
         return value == null ? null : value.stripTrailingZeros();
     }
@@ -94,6 +127,44 @@ class QuestionnaireService {
         if (!stored.equals(submitted)) {
             throw new EditorError("stale");
         }
+    }
+
+    QuestionnaireDefinition definition() {
+        return definitions.findById(QuestionnaireDefinition.SINGLETON_ID)
+                .orElseGet(QuestionnaireDefinition::unavailable);
+    }
+
+    boolean isDefinitionValid(List<QuestionnaireQuestion> activeQuestions) {
+        int count = activeQuestions.size();
+        if (count < MIN_ACTIVE_QUESTIONS || count > MAX_ACTIVE_QUESTIONS) {
+            return false;
+        }
+        for (var question : activeQuestions) {
+            if (question.answerType() == QuestionnaireAnswerType.DATE_OR_MONTH) {
+                if (!question.options().isEmpty()) {
+                    return false;
+                }
+            } else if (question.required() && question.activeOptions().isEmpty()) {
+                return false;
+            }
+            if (question.isRegionChoice()) {
+                for (var opt : question.activeOptions()) {
+                    if (!"no-preference".equals(opt.key()) && opt.geographicTarget().isEmpty()) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    @Transactional(readOnly = true)
+    DefinitionStatus editorDefinitionStatus() {
+        var def = definition();
+        var all = editorQuestions();
+        var active = all.stream().filter(QuestionnaireQuestion::active).toList();
+        return new DefinitionStatus(def.available(), isDefinitionValid(active), active.size(),
+                definitionRevision(def, all));
     }
 
     List<QuestionnaireQuestion> questions() {
@@ -197,7 +268,7 @@ class QuestionnaireService {
     }
 
     QuestionnaireSession.Shortlist shortlist(List<QuestionnaireQuestion> questions,
-                                             QuestionnaireSession state, Locale locale) {
+                                             QuestionnaireSession state, long definitionRevision, Locale locale) {
         var language = TourLanguage.fromLocale(locale);
         var mappings = new ArrayList<AnswerMapping>();
         var answers = new ArrayList<QuestionnaireSession.Answer>();
@@ -235,7 +306,8 @@ class QuestionnaireService {
         var answersSnapshot = List.copyOf(answers);
         var profile = new TravelerProfile(mappings, Optional.ofNullable(target));
         var stored = state.shortlist;
-        if (stored != null && stored.language() == language
+        if (stored != null && stored.definitionRevision() == definitionRevision
+                && stored.language() == language
                 && stored.profile().equals(profile)
                 && stored.answers().equals(answersSnapshot)
                 && Objects.equals(stored.date(), date)
@@ -259,8 +331,8 @@ class QuestionnaireService {
                     }).filter(option -> option.activityKey() == null || option.activityLabel() != null).toList();
                 }));
         state.selections.keySet().retainAll(options.keySet());
-        state.shortlist = new QuestionnaireSession.Shortlist(UUID.randomUUID(), language, profile, date, month,
-                answersSnapshot, match.weights(), match.tours(), options);
+        state.shortlist = new QuestionnaireSession.Shortlist(UUID.randomUUID(), definitionRevision, language, profile,
+                date, month, answersSnapshot, match.weights(), match.tours(), options);
         return state.shortlist;
     }
 
@@ -295,6 +367,7 @@ class QuestionnaireService {
 
     @Transactional
     void saveQuestion(long id, Question form) {
+        var definition = lockDefinition();
         var current = id == 0 ? null : lockQuestion(id);
         if (current != null) {
             requireRevision(form.revision(), questionForm(current).revision());
@@ -316,6 +389,7 @@ class QuestionnaireService {
         if (current != null) {
             current.update(form.category(), form.answerType(), form.order(), form.active(), form.required(),
                     form.hy(), form.en(), form.ru());
+            syncDefinition(definition);
             return;
         }
         try {
@@ -328,6 +402,7 @@ class QuestionnaireService {
             }
             throw error;
         }
+        syncDefinition(definition);
     }
 
     @Transactional(readOnly = true)
@@ -355,6 +430,7 @@ class QuestionnaireService {
 
     @Transactional
     void saveOption(long questionId, long id, Option form) {
+        var definition = lockDefinition();
         var question = lockQuestion(questionId);
         var current = id == 0 ? null : option(question, id);
         if (current != null) {
@@ -396,6 +472,7 @@ class QuestionnaireService {
         if (question.active() && question.required() && question.activeOptions().isEmpty()) {
             throw new EditorError("requiredChoiceOptions");
         }
+        syncDefinition(definition);
     }
 
     private Object resolveGeographicTarget(String rawTarget) {
@@ -427,6 +504,7 @@ class QuestionnaireService {
 
     @Transactional
     void saveMapping(long questionId, long optionId, long id, Mapping form) {
+        var definition = lockDefinition();
         var question = lockQuestion(questionId);
         var option = option(question, optionId);
         var current = id == 0 ? null : mapping(option, id);
@@ -439,6 +517,7 @@ class QuestionnaireService {
         }
         if (form.remove() && current != null) {
             option.removeMapping(current);
+            syncDefinition(definition);
             return;
         }
         var key = tagKey(selectedTag(form.tagId()));
@@ -453,6 +532,73 @@ class QuestionnaireService {
         } else {
             current.update(key, form.weight());
         }
+        syncDefinition(definition);
+    }
+
+    @Transactional(readOnly = true)
+    DeletePreview optionDeletePreview(long questionId, long optionId, TourLanguage language) {
+        var question = questions.findById(questionId).orElseThrow(EditorError::missing);
+        var current = option(question, optionId);
+        return new DeletePreview(current.label(language), optionDeleteRevision(question, current));
+    }
+
+    @Transactional
+    void deleteOption(long questionId, long optionId, String submittedRevision) {
+        var definition = lockDefinition();
+        var question = lockQuestion(questionId);
+        var current = option(question, optionId);
+        requireRevision(submittedRevision, optionDeleteRevision(question, current));
+        question.removeOption(current);
+        syncDefinition(definition);
+    }
+
+    @Transactional(readOnly = true)
+    DeletePreview questionDeletePreview(long questionId, TourLanguage language) {
+        var question = questions.findById(questionId).orElseThrow(EditorError::missing);
+        return new DeletePreview(question.prompt(language), questionDeleteRevision(question));
+    }
+
+    @Transactional
+    void deleteQuestion(long questionId, String submittedRevision) {
+        var definition = lockDefinition();
+        var question = lockQuestion(questionId);
+        requireRevision(submittedRevision, questionDeleteRevision(question));
+        questions.delete(question);
+        syncDefinition(definition);
+    }
+
+    @Transactional(readOnly = true)
+    DefinitionDeletePreview definitionDeletePreview() {
+        var def = definition();
+        var all = editorQuestions();
+        return new DefinitionDeletePreview(!all.isEmpty(), definitionRevision(def, all));
+    }
+
+    @Transactional
+    void deleteDefinition(String submittedRevision) {
+        var definition = lockDefinition();
+        var all = editorQuestions();
+        requireRevision(submittedRevision, definitionRevision(definition, all));
+        if (all.isEmpty()) {
+            throw new EditorError("stale");
+        }
+        questions.deleteAll(all);
+        questions.flush();
+        definition.markUnavailable();
+        definition.bumpRevision();
+    }
+
+    @Transactional
+    void reopenDefinition(String submittedRevision) {
+        var definition = lockDefinition();
+        var all = editorQuestions();
+        requireRevision(submittedRevision, definitionRevision(definition, all));
+        var active = all.stream().filter(QuestionnaireQuestion::active).toList();
+        if (!isDefinitionValid(active)) {
+            throw new EditorError("cannotReopen");
+        }
+        definition.markAvailable();
+        definition.bumpRevision();
     }
 
     Weight weightForm(long tagId) {
@@ -482,6 +628,19 @@ class QuestionnaireService {
         return tags.findById(id).orElseThrow(() -> new EditorError("tag"));
     }
 
+    private QuestionnaireDefinition lockDefinition() {
+        return definitions.findForUpdateById(QuestionnaireDefinition.SINGLETON_ID)
+                .orElseThrow(EditorError::missing);
+    }
+
+    private void syncDefinition(QuestionnaireDefinition definition) {
+        questions.flush();
+        if (!isDefinitionValid(questions())) {
+            definition.markUnavailable();
+        }
+        definition.bumpRevision();
+    }
+
     private QuestionnaireQuestion lockQuestion(long id) {
         return questions.findForUpdateById(id).orElseThrow(EditorError::missing);
     }
@@ -497,5 +656,14 @@ class QuestionnaireService {
     }
 
     record JourneyCounts(long starts, long completions, long zeroMatches) {
+    }
+
+    record DefinitionStatus(boolean available, boolean validToReopen, int activeQuestionCount, String revision) {
+    }
+
+    record DeletePreview(String title, String revision) {
+    }
+
+    record DefinitionDeletePreview(boolean canDelete, String revision) {
     }
 }

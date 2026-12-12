@@ -124,7 +124,7 @@
         </fieldset>
         <section class="panel space-y-4" th:if="${selectedTour != null and questionnaireInquiry != true}">
             <h2 class="text-subheading font-semibold" th:text="#{inquiry.itinerary.review}"></h2>
-            <p class="whitespace-pre-wrap" th:text="${selectedTour.itinerary}"></p>
+            <div class="rich-text" th:utext="${selectedTour.itinerary}"></div>
             <div th:replace="~{:: estimate(${directTotal}, ${directPerPerson})}"></div>
         </section>
         <section class="panel space-y-4" th:if="${questionnaireInquiry == true and baseItinerary == null}">
@@ -145,7 +145,7 @@
                     <a class="underline" href="#itinerary-options" th:text="#{${inquiryError}}"></a>
                 </p>
                 <div class="panel space-y-4">
-                    <p class="whitespace-pre-wrap" th:text="${reviewedItinerary ?: baseItinerary}"></p>
+                    <div class="rich-text" th:utext="${reviewedItinerary ?: baseItinerary}"></div>
                     <ul th:if="${reviewedChoices != null and !reviewedChoices.isEmpty()}">
                         <li th:each="choice : ${reviewedChoices}"
                             th:text="|${choice.label} (#{inquiry.detail.delta(${choice.deltaAmd})})|"></li>

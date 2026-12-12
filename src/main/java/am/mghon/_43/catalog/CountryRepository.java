@@ -3,6 +3,7 @@ package am.mghon._43.catalog;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -12,6 +13,16 @@ import java.util.Optional;
 public interface CountryRepository extends JpaRepository<Country, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Country> findForUpdateById(long id);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("delete from Country c where c.id = :id")
+    int deleteByIdReturningCount(@Param("id") long id);
+
+    @Query("select c.id from Country c where c.region.id = :regionId order by c.id")
+    List<Long> findIdsByRegionIdOrderById(@Param("regionId") long regionId);
+
+    @Query("select t.id from Country c join c.templates t where c.id = :countryId order by t.id")
+    List<Long> findAssignedTourIds(@Param("countryId") long countryId);
 
     @Query("""
             select c.id as id, c.names as names

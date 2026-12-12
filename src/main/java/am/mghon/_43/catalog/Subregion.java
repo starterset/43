@@ -1,5 +1,6 @@
 package am.mghon._43.catalog;
 
+import am.mghon._43.staff.StaffAccount;
 import jakarta.persistence.*;
 
 import java.util.HashSet;
@@ -25,6 +26,10 @@ public class Subregion {
     @JoinColumn(name = "country_id", nullable = false)
     private Country country;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "created_by", updatable = false)
+    private StaffAccount createdBy;
+
     @ManyToMany(mappedBy = "subregions")
     private Set<TourTemplate> templates = new HashSet<>();
 
@@ -32,10 +37,16 @@ public class Subregion {
     }
 
     public Subregion(Country country, String subregionKey, DestinationNames names, int displayOrder) {
+        this(country, subregionKey, names, displayOrder, null);
+    }
+
+    public Subregion(Country country, String subregionKey, DestinationNames names, int displayOrder,
+                     StaffAccount createdBy) {
         this.country = country;
         this.subregionKey = subregionKey;
         this.names = names;
         this.displayOrder = displayOrder;
+        this.createdBy = createdBy;
     }
 
     void update(DestinationNames names, int displayOrder) {
@@ -61,5 +72,9 @@ public class Subregion {
 
     public Country country() {
         return country;
+    }
+
+    public StaffAccount createdBy() {
+        return createdBy;
     }
 }

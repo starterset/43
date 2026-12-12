@@ -176,7 +176,7 @@ class InquiryController {
         model.addAttribute("questionnaireInquiry", true);
         if (context.tour() != null) {
             model.addAttribute("selectedTour", context.tour());
-            model.addAttribute("baseItinerary", TourItinerary.render(context.tour().itinerary(), Map.of()));
+            model.addAttribute("baseItinerary", TourItinerary.renderHtml(context.tour().itinerary(), Map.of()));
             model.addAttribute("swapGroups", context.swapGroups());
             model.addAttribute("extras", context.extras());
         }
@@ -242,11 +242,12 @@ class InquiryController {
                 response.setStatus(HttpStatus.CONFLICT.value());
                 yield "inquiry-refresh";
             }
-            case "inquiry.error.refresh", "inquiry.error.shortlist", "inquiry.error.serviceSelection" -> {
+            case "inquiry.error.refresh", "inquiry.error.shortlist", "inquiry.error.serviceSelection",
+                 "questionnaire.definition.changed" -> {
                 response.setStatus(HttpStatus.BAD_REQUEST.value());
                 yield "inquiry-refresh";
             }
-            case "inquiry.error.unavailable" -> {
+            case "inquiry.error.unavailable", "questionnaire.definition.unavailable" -> {
                 response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
                 yield "inquiry-refresh";
             }
@@ -291,7 +292,7 @@ class InquiryController {
                 renderAssisted(model, context);
                 if (tourTemplateId != null) {
                     var preview = assisted.customize(context, form.selectedOptionKeys(), Integer.parseInt(form.partySize()));
-                    model.addAttribute("reviewedItinerary", preview.itinerary());
+                    model.addAttribute("reviewedItinerary", preview.itineraryHtml());
                     model.addAttribute("adjustedEstimate", preview.estimate());
                     model.addAttribute("reviewedChoices", preview.choices());
                 }
@@ -300,8 +301,10 @@ class InquiryController {
                 if ("inquiry.error.shortlist".equals(rejection.getMessage())) {
                     return "redirect:/questionnaire";
                 }
-                response.setStatus("inquiry.error.unavailable".equals(rejection.getMessage())
-                        ? HttpStatus.SERVICE_UNAVAILABLE.value() : HttpStatus.BAD_REQUEST.value());
+                boolean unavailable = "inquiry.error.unavailable".equals(rejection.getMessage())
+                        || "questionnaire.definition.unavailable".equals(rejection.getMessage());
+                response.setStatus(unavailable ? HttpStatus.SERVICE_UNAVAILABLE.value()
+                        : HttpStatus.BAD_REQUEST.value());
                 model.addAttribute("questionnaireInquiry", true);
                 model.addAttribute("inquiryError", rejection.getMessage());
                 return "inquiry-refresh";
@@ -416,7 +419,7 @@ class InquiryController {
                 if (context.tour() != null && partySize != null) {
                     try {
                         var preview = assisted.customize(context, form.selectedOptionKeys(), partySize);
-                        model.addAttribute("reviewedItinerary", preview.itinerary());
+                        model.addAttribute("reviewedItinerary", preview.itineraryHtml());
                         model.addAttribute("adjustedEstimate", preview.estimate());
                         model.addAttribute("reviewedChoices", preview.choices());
                     } catch (InquiryService.Rejected invalidOptions) {
@@ -490,7 +493,7 @@ class InquiryController {
                 return redirect;
             } catch (AssistedInquiry.ReviewRequired review) {
                 renderAssisted(model, review.context);
-                model.addAttribute("reviewedItinerary", review.snapshot.itinerary());
+                model.addAttribute("reviewedItinerary", review.itineraryHtml);
                 model.addAttribute("adjustedEstimate", review.snapshot.adjustedEstimate());
                 model.addAttribute("reviewedChoices", review.snapshot.choices());
                 model.addAttribute("itineraryReview", review.token);
@@ -532,7 +535,7 @@ class InquiryController {
                     && !"inquiry.error.options".equals(model.getAttribute("inquiryError"))) {
                 try {
                     var preview = assisted.customize(context, form.selectedOptionKeys(), partySize);
-                    model.addAttribute("reviewedItinerary", preview.itinerary());
+                    model.addAttribute("reviewedItinerary", preview.itineraryHtml());
                     model.addAttribute("adjustedEstimate", preview.estimate());
                     model.addAttribute("reviewedChoices", preview.choices());
                     model.addAttribute("itineraryReview", form.itineraryReview());

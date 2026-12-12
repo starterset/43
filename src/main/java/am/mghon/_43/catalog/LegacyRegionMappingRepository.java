@@ -37,4 +37,13 @@ public interface LegacyRegionMappingRepository extends JpaRepository<LegacyRegio
             order by t.id
             """)
     List<TourTemplate> findToursWithTagCategory(@Param("category") TagCategory category);
+
+    @Query("select m.tagId from LegacyRegionMapping m where m.targetRegion.id = :regionId order by m.tagId")
+    List<Long> findTagIdsByTargetRegionId(@Param("regionId") long regionId);
+
+    @Query("select m.tagId from LegacyRegionMapping m where m.targetCountry.id = :countryId order by m.tagId")
+    List<Long> findTagIdsByTargetCountryId(@Param("countryId") long countryId);
+
+    @Query("select m.tagId from LegacyRegionMapping m where m.targetSubregion.id = :subregionId order by m.tagId")
+    List<Long> findTagIdsByTargetSubregionId(@Param("subregionId") long subregionId);
 }

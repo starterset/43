@@ -7,6 +7,12 @@ import java.util.Set;
 public interface LegacyRegionQuestionLookup {
     Map<String, List<OptionLink>> findOptionsForRegionTags(Set<String> tagCodes);
 
+    List<Long> findOptionIdsTargetingRegion(long regionId);
+
+    List<Long> findOptionIdsTargetingCountry(long countryId);
+
+    List<Long> findOptionIdsTargetingSubregion(long subregionId);
+
     record OptionLink(long questionId, String questionKey, long optionId, String optionKey,
                       String labelHy, String labelEn, String labelRu) {
         public String label(TourLanguage language) {

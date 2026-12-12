@@ -20,11 +20,115 @@
                    th:field="*{title}">
             <th:block th:replace="~{editor/layout :: fieldError('title')}"></th:block>
         </div>
-        <div th:each="field : ${copyFields ?: {'summary', 'whomItSuits', 'signatureExperience', 'itinerary'}}">
-            <label th:for="${field}" th:text="#{${'editor.field.' + field}}"></label>
+        <div th:each="field : ${copyFields ?: {'summary', 'whomItSuits', 'signatureExperience', 'itinerary'}}"
+             th:with="isRichText=${richTextFields != null and richTextFields.contains(field)},
+                      hasFieldErr=${#fields.hasErrors(field)},
+                      hasDomainErr=${errorFields != null and errorFields.contains(field)}">
+            <label th:for="${field}" th:id="${'editor-label-' + field}" th:text="#{${'editor.field.' + field}}"></label>
             <p th:if="${field == 'itinerary'}" th:text="#{editor.itinerary.activityHelp}"></p>
-            <textarea class="field" rows="4" th:attr="aria-invalid=${#fields.hasErrors(field) or (errorFields != null and errorFields.contains(field)) ? true : null},
-                            aria-describedby=${#fields.hasErrors(field) ? 'editor-error-' + field : ((errorFields != null and errorFields.contains(field)) ? 'editor-domain-error' : null)}"
+            <th:block th:if="${isRichText}">
+                <div class="rich-text-field space-y-2" data-rich-text-field
+                     th:attr="data-field=${field},
+                              data-label-id=${'editor-label-' + field},
+                              data-invalid-link-message=#{editor.richText.error.invalidLink}">
+                    <p class="text-small" data-rich-text-source-help th:id="${'editor-source-help-' + field}"
+                       th:text="#{editor.richText.sourceHelp}"></p>
+                    <div class="rich-text-shell" data-rich-text-shell hidden>
+                        <div class="rich-text-toolbar" data-rich-text-toolbar role="toolbar"
+                             th:aria-label="#{editor.richText.toolbar}">
+                            <button class="rich-text-btn focus-ring" data-rt-cmd="bold" th:aria-label="#{editor.richText.bold}"
+                                    th:title="#{editor.richText.bold}" type="button">
+                                <span aria-hidden="true" class="font-bold">B</span>
+                            </button>
+                            <button class="rich-text-btn focus-ring" data-rt-cmd="italic" th:aria-label="#{editor.richText.italic}"
+                                    th:title="#{editor.richText.italic}" type="button">
+                                <span aria-hidden="true" class="italic">I</span>
+                            </button>
+                            <button class="rich-text-btn focus-ring" data-rt-cmd="underline" th:aria-label="#{editor.richText.underline}"
+                                    th:title="#{editor.richText.underline}"
+                                    type="button">
+                                <span aria-hidden="true" class="underline">U</span>
+                            </button>
+                            <button class="rich-text-btn focus-ring" data-rt-cmd="paragraph" th:aria-label="#{editor.richText.paragraph}"
+                                    th:title="#{editor.richText.paragraph}"
+                                    type="button">
+                                <span aria-hidden="true">&para;</span>
+                            </button>
+                            <button class="rich-text-btn focus-ring" data-rt-cmd="header" data-rt-value="2"
+                                    th:aria-label="#{editor.richText.heading2}"
+                                    th:title="#{editor.richText.heading2}" type="button">
+                                <span aria-hidden="true">H2</span>
+                            </button>
+                            <button class="rich-text-btn focus-ring" data-rt-cmd="header" data-rt-value="3"
+                                    th:aria-label="#{editor.richText.heading3}"
+                                    th:title="#{editor.richText.heading3}" type="button">
+                                <span aria-hidden="true">H3</span>
+                            </button>
+                            <button class="rich-text-btn focus-ring" data-rt-cmd="softbreak" th:aria-label="#{editor.richText.lineBreak}"
+                                    th:title="#{editor.richText.lineBreak}"
+                                    type="button">
+                                <span aria-hidden="true">&crarr;</span>
+                            </button>
+                            <button class="rich-text-btn focus-ring" data-rt-cmd="list" data-rt-value="bullet"
+                                    th:aria-label="#{editor.richText.bulletList}"
+                                    th:title="#{editor.richText.bulletList}"
+                                    type="button">
+                                <span aria-hidden="true">&bull;</span>
+                            </button>
+                            <button class="rich-text-btn focus-ring" data-rt-cmd="list" data-rt-value="ordered"
+                                    th:aria-label="#{editor.richText.orderedList}"
+                                    th:title="#{editor.richText.orderedList}"
+                                    type="button">
+                                <span aria-hidden="true">1.</span>
+                            </button>
+                            <button class="rich-text-btn focus-ring" data-rt-cmd="blockquote" th:aria-label="#{editor.richText.blockquote}"
+                                    th:title="#{editor.richText.blockquote}"
+                                    type="button">
+                                <span aria-hidden="true">&ldquo;&rdquo;</span>
+                            </button>
+                            <button class="rich-text-btn focus-ring" data-rt-cmd="link" th:aria-label="#{editor.richText.link}"
+                                    th:title="#{editor.richText.link}" type="button">
+                                <span aria-hidden="true">URL</span>
+                            </button>
+                            <button class="rich-text-btn focus-ring" data-rt-cmd="clean" th:aria-label="#{editor.richText.clearFormatting}"
+                                    th:title="#{editor.richText.clearFormatting}"
+                                    type="button">
+                                <span aria-hidden="true">&times;</span>
+                            </button>
+                        </div>
+                        <div class="rich-text-link-dialog space-y-2" data-rich-text-link-dialog hidden
+                             role="region" th:aria-label="#{editor.richText.linkDialog}">
+                            <div>
+                                <label th:for="${'editor-link-url-' + field}"
+                                       th:text="#{editor.richText.linkUrl}"></label>
+                                <input class="field" data-rich-text-link-input th:id="${'editor-link-url-' + field}"
+                                       th:placeholder="#{editor.richText.linkPlaceholder}" type="url">
+                                <p class="field-error" data-rich-text-link-error hidden role="alert"></p>
+                            </div>
+                            <div class="editor-actions">
+                                <button class="button-primary" data-rich-text-link-apply th:text="#{editor.richText.linkApply}"
+                                        type="button"></button>
+                                <button class="button-secondary" data-rich-text-link-remove hidden th:text="#{editor.richText.linkRemove}"
+                                        type="button"></button>
+                                <button class="button-secondary" data-rich-text-link-cancel th:text="#{editor.richText.linkCancel}"
+                                        type="button"></button>
+                            </div>
+                        </div>
+                        <div class="rich-text-editor" data-rich-text-editor></div>
+                    </div>
+                    <textarea class="field" data-rich-text-source rows="8" th:attr="aria-invalid=${hasFieldErr or hasDomainErr ? true : null},
+                                       aria-describedby=${hasFieldErr ? 'editor-error-' + field : (hasDomainErr ? 'editor-domain-error' : 'editor-source-help-' + field)}"
+                              th:id="${field}" th:if="${richTextCopy != null}" th:name="${field}"
+                              th:text="${richTextCopy.get(field)}"></textarea>
+                    <textarea class="field" data-rich-text-source rows="8" th:attr="aria-invalid=${hasFieldErr or hasDomainErr ? true : null},
+                                       aria-describedby=${hasFieldErr ? 'editor-error-' + field : (hasDomainErr ? 'editor-domain-error' : 'editor-source-help-' + field)}"
+                              th:field="*{__${field}__}"
+                              th:unless="${richTextCopy != null}"></textarea>
+                </div>
+            </th:block>
+            <textarea class="field" rows="4" th:attr="aria-invalid=${hasFieldErr or hasDomainErr ? true : null},
+                               aria-describedby=${hasFieldErr ? 'editor-error-' + field : (hasDomainErr ? 'editor-domain-error' : null)}"
+                      th:unless="${isRichText}"
                       th:field="*{__${field}__}"></textarea>
             <th:block th:replace="~{editor/layout :: fieldError(${field})}"></th:block>
         </div>
@@ -46,5 +150,10 @@
         <input name="revision" th:value="${currentRevision}" type="hidden">
         <button class="button-secondary" th:text="#{editor.withdraw}"></button>
     </form>
+    <th:block th:if="${richTextFields != null and !#sets.isEmpty(richTextFields)}">
+        <link rel="stylesheet" th:href="@{/assets/quill.snow.css}">
+        <script defer th:src="@{/assets/quill.js}"></script>
+        <script defer th:src="@{/assets/rich-text.js}"></script>
+    </th:block>
 </section>
 </html>

@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -25,9 +26,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.FutureTask;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
@@ -53,6 +52,10 @@ class QuestionnaireConcurrencyTests {
     TourTranslationRepository translations;
     @Autowired
     QuestionnaireJourneyRepository journeys;
+    @Autowired
+    QuestionnaireQuestionRepository questions;
+    @Autowired
+    JdbcClient jdbc;
     @MockitoSpyBean
     QuestionnaireService service;
     @Autowired
@@ -148,6 +151,124 @@ class QuestionnaireConcurrencyTests {
             assertThat(journeys.findByOpaqueId(firstId.get()).orElseThrow().zeroMatch()).isFalse();
             assertThat(service.journeyCounts()).isEqualTo(new QuestionnaireService.JourneyCounts(1, 1, 0));
         }
+    }
+
+    @Test
+    void shouldSerializeConcurrentQuestionEditAndDeleteViaDefinitionLock() throws Exception {
+        withRestoredQuestionnaireDefinition(() -> {
+            var pace = questions.findByKey("traveler-pace").orElseThrow();
+            long paceId = pace.id();
+            var editForm = service.questionForm(paceId);
+            String deleteRev = service.questionDeletePreview(paceId, TourLanguage.EN).revision();
+            var start = new CyclicBarrier(2);
+
+            try (var executor = Executors.newFixedThreadPool(2)) {
+                var editCall = executor.submit(() -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    try {
+                        service.saveQuestion(paceId, new QuestionnaireEditorForms.Question(
+                                editForm.key(), editForm.category(), editForm.answerType(), editForm.order(),
+                                editForm.active(), editForm.required(),
+                                "Թարմացված", "Updated prompt", "Обновлённый", editForm.revision()));
+                        return "EDITED";
+                    } catch (QuestionnaireService.EditorError error) {
+                        return error.getMessage();
+                    }
+                });
+                var deleteCall = executor.submit(() -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    try {
+                        service.deleteQuestion(paceId, deleteRev);
+                        return "DELETED";
+                    } catch (QuestionnaireService.EditorError error) {
+                        return error.getMessage();
+                    }
+                });
+
+                String editOutcome = editCall.get(15, TimeUnit.SECONDS);
+                String deleteOutcome = deleteCall.get(15, TimeUnit.SECONDS);
+                if ("EDITED".equals(editOutcome)) {
+                    assertThat(deleteOutcome).isEqualTo("stale");
+                    assertThat(questions.findById(paceId)).isPresent();
+                } else {
+                    assertThat(deleteOutcome).isEqualTo("DELETED");
+                    assertThat(editOutcome).isEqualTo("missing");
+                    assertThat(questions.findById(paceId)).isEmpty();
+                    assertThat(service.definition().available()).isFalse();
+                }
+            }
+        });
+    }
+
+    @Test
+    void shouldSerializeConcurrentOptionEditAndWholeDefinitionDelete() throws Exception {
+        withRestoredQuestionnaireDefinition(() -> {
+            var interests = questions.findByKey("traveler-interests").orElseThrow();
+            var firstOption = interests.options().getFirst();
+            long questionId = interests.id();
+            long optionId = firstOption.id();
+            var optionForm = service.optionForm(questionId, optionId);
+            String defDeleteRev = service.definitionDeletePreview().revision();
+            var start = new CyclicBarrier(2);
+
+            try (var executor = Executors.newFixedThreadPool(2)) {
+                var optionEditCall = executor.submit(() -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    try {
+                        service.saveOption(questionId, optionId, new QuestionnaireEditorForms.Option(
+                                optionForm.key(), optionForm.order(), optionForm.active(),
+                                "Թարմացված տարբերակ", "Updated option", "Обновлённый вариант",
+                                optionForm.target(), optionForm.revision()));
+                        return "OPTION_EDITED";
+                    } catch (QuestionnaireService.EditorError error) {
+                        return error.getMessage();
+                    }
+                });
+                var defDeleteCall = executor.submit(() -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    try {
+                        service.deleteDefinition(defDeleteRev);
+                        return "DEFINITION_DELETED";
+                    } catch (QuestionnaireService.EditorError error) {
+                        return error.getMessage();
+                    }
+                });
+
+                String optionOutcome = optionEditCall.get(15, TimeUnit.SECONDS);
+                String defOutcome = defDeleteCall.get(15, TimeUnit.SECONDS);
+                if ("OPTION_EDITED".equals(optionOutcome)) {
+                    assertThat(defOutcome).isEqualTo("stale");
+                    assertThat(questions.count()).isEqualTo(6L);
+                } else {
+                    assertThat(defOutcome).isEqualTo("DEFINITION_DELETED");
+                    assertThat(optionOutcome).isEqualTo("missing");
+                    assertThat(questions.count()).isZero();
+                    assertThat(service.definition().available()).isFalse();
+                }
+            }
+        });
+    }
+
+    private void withRestoredQuestionnaireDefinition(ThrowingRunnable action) throws Exception {
+        jdbc.sql("CREATE TABLE _tmp_q AS TABLE questionnaire_question").update();
+        jdbc.sql("CREATE TABLE _tmp_o AS TABLE questionnaire_option").update();
+        jdbc.sql("CREATE TABLE _tmp_m AS TABLE questionnaire_profile_mapping").update();
+        jdbc.sql("CREATE TABLE _tmp_d AS TABLE questionnaire_definition").update();
+        try {
+            action.run();
+        } finally {
+            jdbc.sql("DELETE FROM questionnaire_question").update();
+            jdbc.sql("INSERT INTO questionnaire_question OVERRIDING SYSTEM VALUE SELECT * FROM _tmp_q").update();
+            jdbc.sql("INSERT INTO questionnaire_option OVERRIDING SYSTEM VALUE SELECT * FROM _tmp_o").update();
+            jdbc.sql("INSERT INTO questionnaire_profile_mapping OVERRIDING SYSTEM VALUE SELECT * FROM _tmp_m").update();
+            jdbc.sql("UPDATE questionnaire_definition d SET available = b.available, revision = b.revision FROM _tmp_d b WHERE d.id = b.id").update();
+            jdbc.sql("DROP TABLE IF EXISTS _tmp_m, _tmp_o, _tmp_q, _tmp_d").update();
+        }
+    }
+
+    @FunctionalInterface
+    private interface ThrowingRunnable {
+        void run() throws Exception;
     }
 
     private HttpResponse<String> get(HttpClient client, String path) throws Exception {

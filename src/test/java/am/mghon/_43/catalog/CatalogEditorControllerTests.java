@@ -8,6 +8,7 @@ import am.mghon._43.inquiry.InquiryWorkflowRepository;
 import am.mghon._43.inquiry.LeadNotificationRepository;
 import am.mghon._43.pages.SitePageEditorService;
 import am.mghon._43.pages.SitePageService;
+import am.mghon._43.questionnaire.QuestionnaireDefinitionRepository;
 import am.mghon._43.questionnaire.QuestionnaireJourneyRepository;
 import am.mghon._43.questionnaire.QuestionnaireQuestionRepository;
 import am.mghon._43.questionnaire.QuestionnaireScoringWeightRepository;
@@ -38,8 +39,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-import static am.mghon._43.catalog.CatalogEditException.Code.RATE_OVERLAP;
-import static am.mghon._43.catalog.CatalogEditException.Code.REQUIRED_FOR_PUBLICATION;
+import static am.mghon._43.catalog.CatalogEditException.Code.*;
 import static am.mghon._43.catalog.SeasonalRateEditorService.RateValues;
 import static am.mghon._43.catalog.TagEditorService.TagLabels;
 import static am.mghon._43.catalog.TourEditorService.*;
@@ -115,6 +115,8 @@ class CatalogEditorControllerTests {
     @MockitoBean
     QuestionnaireQuestionRepository questions;
     @MockitoBean
+    QuestionnaireDefinitionRepository questionnaireDefinitions;
+    @MockitoBean
     SeasonalRateRepository rateRepository;
     @MockitoBean
     CatalogEditorQueries queries;
@@ -130,7 +132,7 @@ class CatalogEditorControllerTests {
     TourOptionRepository optionRepository;
 
     private static Stream<Arguments> editorGetRequests() {
-        return withEachAccount(Stream.of(TAGS, TAGS + "/new", TAGS + "/7", TOURS, TOURS + "/new",
+        return withEachAccount(Stream.of(TAGS, TAGS + "/new", TAGS + "/7", TAGS + "/7/delete", TOURS, TOURS + "/new",
                 TOURS + "/3", TRANSLATION, RATES, RATES + "/11", OPTIONS, OPTIONS + "/12"));
     }
 
@@ -165,6 +167,8 @@ class CatalogEditorControllerTests {
         when(queries.tags()).thenReturn(List.of(tag));
         when(queries.tagGroups()).thenReturn(List.of(new CatalogEditorQueries.TagGroup(TagCategory.INTEREST, List.of(tag))));
         when(queries.tag(7)).thenReturn(tag);
+        when(tags.deletePreview(eq(7L), any())).thenReturn(new TagEditorService.TagDeletePreview(
+                7L, "walk", "Walking", false, "a".repeat(64), List.of()));
         when(queries.templates(TourLanguage.HY)).thenReturn(List.of(new CatalogEditorQueries.TemplateRow(3L, "Քայլարշավ")));
         when(queries.template(3)).thenReturn(TEMPLATE);
         var rate = new SeasonalRate(new TourTemplate(TourPace.RELAXED, Set.of(), Set.of(5)),
@@ -418,7 +422,7 @@ class CatalogEditorControllerTests {
     void shouldSaveTemplateFieldsAndTagsTogetherAndRejectInvalidMonthsOrForgedTags() throws Exception {
         formHtml(TOURS + "/new");
         var values = new TemplateValues(new TemplateDetails(TourPace.ACTIVE, Set.of(5, 6)), Set.of(7L));
-        when(tours.createTemplate(values.details(), values.tagIds())).thenReturn(3L);
+        when(tours.createTemplate(values.details(), values.tagIds(), "editor")).thenReturn(3L);
         mvc.perform(submit(TOURS + "/new").param("pace", "ACTIVE").param("suitableMonths", "5", "6")
                         .param("tagIds", "7"))
                 .andExpect(redirectedUrl(TOURS + "/3"));
@@ -430,7 +434,7 @@ class CatalogEditorControllerTests {
                 .andExpect(status().isOk()).andExpect(content().string(containsString("Choose a valid option.")));
 
         var forgedValues = new TemplateValues(new TemplateDetails(TourPace.RELAXED, Set.of(5)), Set.of(999L));
-        when(tours.createTemplate(forgedValues.details(), forgedValues.tagIds()))
+        when(tours.createTemplate(forgedValues.details(), forgedValues.tagIds(), "editor"))
                 .thenThrow(new CatalogEditException(CatalogEditException.Code.INVALID_VALUE, "tagIds"));
         mvc.perform(submit(TOURS + "/new").param("pace", "RELAXED").param("suitableMonths", "5")
                         .param("tagIds", "999"))
@@ -514,6 +518,151 @@ class CatalogEditorControllerTests {
         mvc.perform(rateSubmit(RATES, "bad"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Enter a valid value.")));
+    }
+
+    @Test
+    void shouldEnforceRolesCsrfGetSafetyAndConfirmationOnTourDelete() throws Exception {
+        String deletePath = TOURS + "/3/delete";
+        var preview = new DeletePreview(3L, "Valley walk", "alice", "a".repeat(64), List.of(), List.of(TourLanguage.EN));
+        when(tours.deletePreview(3L, TourLanguage.EN)).thenReturn(preview);
+
+        // Role enforcement and GET safety
+        mvc.perform(get(deletePath).with(anonymous())).andExpect(redirectedUrl("/staff/login"));
+        mvc.perform(get(deletePath).with(user("agent"))).andExpect(status().isForbidden());
+        mvc.perform(get(deletePath).with(user("disabled"))).andExpect(status().isForbidden());
+        mvc.perform(get(deletePath).with(user("editor")).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("name=\"_csrf\"")))
+                .andExpect(content().string(containsString("alice")))
+                .andExpect(content().string(containsString("Valley walk")));
+        mvc.perform(get(deletePath).with(user("both")).param("lang", "en"))
+                .andExpect(status().isOk());
+        verify(tours, never()).deleteTemplate(anyLong(), any());
+
+        // Historical unknown creator fallback
+        when(tours.deletePreview(3L, TourLanguage.EN))
+                .thenReturn(new DeletePreview(3L, "Valley walk", null, "a".repeat(64), List.of(), List.of()));
+        mvc.perform(get(deletePath).with(user("editor")).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Unknown creator (historical record)")));
+
+        // POST role and CSRF checks
+        mvc.perform(post(deletePath).with(user("agent")).with(csrf()).param("revision", "a".repeat(64)))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(deletePath).with(user("editor")).param("revision", "a".repeat(64)))
+                .andExpect(status().isForbidden());
+
+        // Missing/blank revision returns 409 with reload prompt
+        mvc.perform(submit(deletePath).param("revision", " "))
+                .andExpect(status().isConflict())
+                .andExpect(content().string(containsString("Reload the confirmation page")));
+
+        // Stale revision returns 409
+        doThrow(new CatalogEditException(STALE_EDIT)).when(tours).deleteTemplate(3L, "stale");
+        mvc.perform(submit(deletePath).param("revision", "stale"))
+                .andExpect(status().isConflict())
+                .andExpect(content().string(containsString("Reload the confirmation page")));
+
+        // Blocked by inquiry returns 409 with withdrawal offer and published translation link
+        when(tours.deletePreview(3L, TourLanguage.EN)).thenReturn(
+                new DeletePreview(3L, "Valley walk", "alice", "b".repeat(64), List.of("inquiries"), List.of(TourLanguage.EN)));
+        doThrow(new CatalogEditException(DELETE_BLOCKED, "inquiries")).when(tours).deleteTemplate(3L, "b".repeat(64));
+        mvc.perform(submit(deletePath).param("revision", "b".repeat(64)))
+                .andExpect(status().isConflict())
+                .andExpect(content().string(containsString("Customer inquiries referencing this record")))
+                .andExpect(content().string(containsString("Withdraw")))
+                .andExpect(content().string(containsString(TOURS + "/3/translations/EN")));
+
+        // Not found returns 404
+        doThrow(new CatalogEditException(NOT_FOUND)).when(tours).deleteTemplate(3L, "gone");
+        mvc.perform(submit(deletePath).param("revision", "gone"))
+                .andExpect(status().isNotFound());
+
+        // Valid confirmation redirects to list
+        doNothing().when(tours).deleteTemplate(3L, "c".repeat(64));
+        mvc.perform(submit(deletePath).param("revision", "c".repeat(64)))
+                .andExpect(redirectedUrl(TOURS));
+        verify(tours).deleteTemplate(3L, "c".repeat(64));
+    }
+
+    @Test
+    void shouldConfirmAndHandleErrorsWhenDeletingTag() throws Exception {
+        String deletePath = TAGS + "/7/delete";
+
+        // GET edit page shows delete link for non-pace tag
+        mvc.perform(get(TAGS + "/7").with(user("editor")).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(deletePath)));
+
+        // GET edit page for fixed pace tag shows protection notice and hides delete link
+        var paceTag = new Tag("relaxed", TagCategory.PACE, "Հանգիստ", "Relaxed", "Спокойный");
+        ReflectionTestUtils.setField(paceTag, "id", 8L);
+        when(queries.tag(8)).thenReturn(paceTag);
+        mvc.perform(get(TAGS + "/8").with(user("editor")).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Fixed pace tags cannot be deleted.")))
+                .andExpect(content().string(not(containsString(TAGS + "/8/delete"))));
+
+        // GET confirmation page is side-effect free and shows confirmation form
+        mvc.perform(get(deletePath).with(user("editor")).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Confirm deletion")))
+                .andExpect(content().string(containsString("Walking (walk)")))
+                .andExpect(content().string(containsString("name=\"_csrf\"")))
+                .andExpect(content().string(containsString("name=\"revision\"")));
+        verify(tags, never()).deleteTag(anyLong(), any());
+
+        // POST role and CSRF checks
+        mvc.perform(post(deletePath).with(anonymous()).with(csrf()).param("revision", "a".repeat(64)))
+                .andExpect(status().isFound()).andExpect(redirectedUrl("/staff/login"));
+        mvc.perform(post(deletePath).with(user("agent")).with(csrf()).param("revision", "a".repeat(64)))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(deletePath).with(user("editor")).param("revision", "a".repeat(64)))
+                .andExpect(status().isForbidden());
+
+        // Fixed pace tag confirmation page and POST are blocked
+        when(tags.deletePreview(8L, TourLanguage.EN)).thenReturn(new TagEditorService.TagDeletePreview(
+                8L, "relaxed", "Relaxed", true, "p".repeat(64), List.of()));
+        mvc.perform(get(TAGS + "/8/delete").with(user("editor")).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Fixed pace tags cannot be deleted.")))
+                .andExpect(content().string(not(containsString("Delete permanently"))));
+        doThrow(new CatalogEditException(DELETE_BLOCKED, "fixedTag")).when(tags).deleteTag(8L, "p".repeat(64));
+        mvc.perform(submit(TAGS + "/8/delete").param("revision", "p".repeat(64)))
+                .andExpect(status().isConflict())
+                .andExpect(content().string(containsString("Fixed pace tags cannot be deleted.")));
+
+        // Blocking references display each blocking reference type
+        var allDeps = List.of("tourTemplates", "optionMappings", "scoringWeights", "migrationRecords");
+        when(tags.deletePreview(7L, TourLanguage.EN)).thenReturn(new TagEditorService.TagDeletePreview(
+                7L, "walk", "Walking", false, "b".repeat(64), allDeps));
+        doThrow(new CatalogEditException(DELETE_BLOCKED, allDeps)).when(tags).deleteTag(7L, "b".repeat(64));
+        mvc.perform(submit(deletePath).param("revision", "b".repeat(64)))
+                .andExpect(status().isConflict())
+                .andExpect(content().string(containsString("This tag cannot be deleted while it is still referenced")))
+                .andExpect(content().string(containsString("Tours tagged with this tag")))
+                .andExpect(content().string(containsString("Questionnaire option mappings using this tag")))
+                .andExpect(content().string(containsString("Questionnaire scoring weights using this tag")))
+                .andExpect(content().string(containsString("Retained legacy region migration records using this tag")));
+
+        // Stale revision returns 409
+        when(tags.deletePreview(7L, TourLanguage.EN)).thenReturn(new TagEditorService.TagDeletePreview(
+                7L, "walk", "Walking", false, "c".repeat(64), List.of()));
+        doThrow(new CatalogEditException(STALE_EDIT)).when(tags).deleteTag(7L, "stale");
+        mvc.perform(submit(deletePath).param("revision", "stale"))
+                .andExpect(status().isConflict())
+                .andExpect(content().string(containsString("Reload the confirmation page")));
+
+        // Not found returns 404
+        doThrow(new CatalogEditException(NOT_FOUND)).when(tags).deleteTag(7L, "gone");
+        mvc.perform(submit(deletePath).param("revision", "gone"))
+                .andExpect(status().isNotFound());
+
+        // Valid confirmation deletes and redirects to tags list
+        doNothing().when(tags).deleteTag(7L, "c".repeat(64));
+        mvc.perform(submit(deletePath).param("revision", "c".repeat(64)))
+                .andExpect(redirectedUrl(TAGS));
+        verify(tags).deleteTag(7L, "c".repeat(64));
     }
 
     private String formHtml(String path) throws Exception {

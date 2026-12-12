@@ -12,7 +12,7 @@
       id="questionnaire-content">
     <h1 class="font-serif text-title font-semibold" tabindex="-1" th:text="#{questionnaire.title}"></h1>
     <div class="panel space-y-4" th:unless="${question != null}">
-        <p th:text="#{questionnaire.unavailable}"></p>
+        <p th:text="#{questionnaire.definition.unavailable}"></p>
         <div class="flex flex-wrap gap-3">
             <a class="button-primary" th:href="@{/tours}" th:text="#{home.browseDestinations}"></a>
             <a class="button-secondary" th:href="@{/callback}" th:text="#{questionnaire.send}"></a>

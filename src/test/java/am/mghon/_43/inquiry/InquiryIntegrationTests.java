@@ -163,6 +163,9 @@ class InquiryIntegrationTests {
     void resetDatabaseAndClock() {
         new TransactionTemplate(transactions).executeWithoutResult(transaction ->
                 entityManager.createQuery("delete from InquiryWorkflow").executeUpdate());
+        jdbc.sql("DELETE FROM tour_template_subregion").update();
+        jdbc.sql("DELETE FROM tour_template_country").update();
+        jdbc.sql("DELETE FROM subregion").update();
         jdbc.sql("DELETE FROM country").update();
         jdbc.sql("DELETE FROM region").update();
         jdbc.sql("UPDATE tour_translation SET status = 'WITHDRAWN' WHERE title LIKE 'Heritage package %'").update();
@@ -991,7 +994,7 @@ class InquiryIntegrationTests {
                   "rankedResults":[{"templateId":999,"language":"EN","title":"Archived heritage tour",
                                     "reasons":[{"category":"INTEREST","key":"heritage","text":"Historic sites"}],
                                     "estimate":{"kind":"PRICE","amd":120000,"rateId":88,"basis":"MONTH"}}],
-                  "itinerary":"Day 1: Museum visit",
+                  "itinerary":"Day 1: Museum visit <img src=x onerror=alert(1)>",
                   "choices":[
                     {"key":"museum","kind":"SUBSTITUTION","activityKey":"first-stop","label":"Museum visit","deltaAmd":-5000},
                     {"key":"picnic","kind":"EXTRA","label":"Picnic lunch","deltaAmd":3000}
@@ -1016,7 +1019,9 @@ class InquiryIntegrationTests {
         assertThat(selectedSnapshot.selectedOptionKeys()).containsExactlyInAnyOrder("museum", "picnic");
         assertThat(renderSnapshot(selectedTour, agent))
                 .contains("Archived heritage tour", "Cultural heritage", "Historic sites",
-                        "Day 1: Museum visit", "Picnic lunch", "120,000 AMD", "118,000 AMD", "59,000 AMD");
+                        "Day 1: Museum visit &lt;img src=x onerror=alert(1)&gt;",
+                        "Picnic lunch", "120,000 AMD", "118,000 AMD", "59,000 AMD")
+                .doesNotContain("<img src=x");
 
         var referralSnapshot = service.detail(referral).orElseThrow().snapshot();
         assertThat(referralSnapshot.service()).isNull();
@@ -1774,6 +1779,145 @@ class InquiryIntegrationTests {
                 .isEqualTo(new InquiryConversionService.CohortCounts(3, 2, 1));
     }
 
+    @Test
+    void shouldRejectStaleAssistedInquiryAndPreserveAttributionAndReplayAfterDefinitionIsCleared() throws Exception {
+        jdbc.sql("CREATE TABLE _tmp_q AS TABLE questionnaire_question").update();
+        jdbc.sql("CREATE TABLE _tmp_o AS TABLE questionnaire_option").update();
+        jdbc.sql("CREATE TABLE _tmp_m AS TABLE questionnaire_profile_mapping").update();
+        jdbc.sql("CREATE TABLE _tmp_d AS TABLE questionnaire_definition").update();
+        Long tour = null;
+        UUID committedCompletionId = null;
+        UUID staleCompletionId = null;
+        try {
+            Instant start = NOW.minusSeconds(60);
+            Instant end = NOW.plusSeconds(60);
+            tour = mayTour("natural-landscapes");
+            String editorLogin = provision("questionnaire-editor", "EDITOR");
+
+            // Traveler 1 completes questionnaire and commits an assisted inquiry
+            var committedSession = displayResults("natural-landscapes", "2027-05");
+            committedCompletionId = QuestionnaireSession.displayedResult(committedSession).completionId();
+            String committedKey = assistedKey(committedSession, tour);
+            var preview = mvc.perform(assistedRequest(committedKey, tour, "2027-05").session(committedSession))
+                    .andExpect(status().isOk()).andReturn().getModelAndView();
+            String reviewToken = (String) preview.getModel().get("itineraryReview");
+            String confirmationUrl = mvc.perform(assistedRequest(committedKey, tour, "2027-05")
+                            .session(committedSession).param("itineraryReview", reviewToken))
+                    .andExpect(status().isSeeOther()).andReturn().getResponse().getRedirectedUrl();
+
+            // Traveler 2 completes questionnaire and opens callback before definition edits (uncommitted)
+            var staleSession = displayResults("natural-landscapes", "2027-05");
+            staleCompletionId = QuestionnaireSession.displayedResult(staleSession).completionId();
+            UUID staleShortlistRev = QuestionnaireSession.displayedResult(staleSession).shortlist().revision();
+            String staleSelectionRev = QuestionnaireSession.displayedResult(staleSession).selection(tour).revision();
+            String staleKey = assistedKey(staleSession, tour);
+            var stalePreview = mvc.perform(assistedRequest(staleKey, tour, "2027-05").session(staleSession))
+                    .andExpect(status().isOk()).andReturn().getModelAndView();
+            String staleReviewToken = (String) stalePreview.getModel().get("itineraryReview");
+            reset(turnstile);
+            when(turnstile.verify("challenge")).thenReturn(true);
+
+            // Editor edits a question (definition stays available, bumps revision)
+            long paceId = jdbc.sql("SELECT id FROM questionnaire_question WHERE question_key = 'traveler-pace'")
+                    .query(Long.class).single();
+            String pacePath = "/staff/editor/questionnaire/questions/" + paceId;
+            String paceRev = extractRevision(mvc.perform(get(pacePath).with(user(editorLogin))
+                            .cookie(new Cookie("language", "en")))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+            mvc.perform(post(pacePath).with(user(editorLogin)).with(csrf()).cookie(new Cookie("language", "en"))
+                            .param("key", "traveler-pace").param("category", "PACE")
+                            .param("answerType", "SINGLE_CHOICE").param("order", "20")
+                            .param("active", "true").param("required", "false")
+                            .param("hy", "Թարմացված տեմպ").param("en", "Updated pace").param("ru", "Обновлённый темп")
+                            .param("revision", paceRev))
+                    .andExpect(redirectedUrl("/staff/editor/questionnaire"));
+
+            // Stale session is rejected on GET and uncommitted POST before Turnstile
+            mvc.perform(get("/callback").param("questionnaire", "true")
+                            .param("tourTemplateId", Long.toString(tour))
+                            .param("revision", staleShortlistRev.toString())
+                            .param("selectionRevision", staleSelectionRev)
+                            .session(staleSession).cookie(new Cookie("language", "en")))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(content().string(containsString("The questionnaire was updated while you were answering.")));
+            mvc.perform(assistedRequest(staleKey, tour, "2027-05").session(staleSession)
+                            .param("itineraryReview", staleReviewToken))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(content().string(containsString("The questionnaire was updated while you were answering.")));
+            verifyNoInteractions(turnstile);
+
+            // Editor deletes the whole questionnaire definition
+            String deleteDefPath = "/staff/editor/questionnaire/delete";
+            String defRev = extractRevision(mvc.perform(get(deleteDefPath).with(user(editorLogin))
+                            .cookie(new Cookie("language", "en")))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+            mvc.perform(post(deleteDefPath).with(user(editorLogin)).with(csrf()).cookie(new Cookie("language", "en"))
+                            .param("revision", defRev))
+                    .andExpect(redirectedUrl("/staff/editor/questionnaire"));
+
+            // Uncommitted assisted inquiry is rejected as unavailable (503) before Turnstile
+            mvc.perform(get("/callback").param("questionnaire", "true")
+                            .param("tourTemplateId", Long.toString(tour))
+                            .param("revision", staleShortlistRev.toString())
+                            .param("selectionRevision", staleSelectionRev)
+                            .session(staleSession).cookie(new Cookie("language", "en")))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(content().string(containsString("The questionnaire is currently unavailable.")));
+            mvc.perform(assistedRequest(staleKey, tour, "2027-05").session(staleSession)
+                            .param("itineraryReview", staleReviewToken))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(content().string(containsString("The questionnaire is currently unavailable.")));
+            verifyNoInteractions(turnstile);
+
+            // Committed replay resolves FIRST even after the definition is cleared
+            mvc.perform(assistedRequest(committedKey, tour, "2027-05").session(committedSession)
+                            .param("itineraryReview", reviewToken))
+                    .andExpect(status().isSeeOther())
+                    .andExpect(redirectedUrl(confirmationUrl));
+            mvc.perform(assistedRequest(committedKey, tour, "2027-05").session(committedSession)
+                            .param("itineraryReview", reviewToken).param("travelerName", "Different Name"))
+                    .andExpect(status().isConflict());
+            verifyNoInteractions(turnstile);
+
+            // Preserved attribution, journeys, and cohort outcomes after definition deletion
+            assertThat(attributedCompletion()).isEqualTo(committedCompletionId);
+            assertThat(conversions.countCompletions(start, end))
+                    .isEqualTo(new InquiryConversionService.CohortCounts(2, 1, 0));
+
+            // Direct callback stays available while questionnaire is unavailable
+            mvc.perform(get("/callback").cookie(new Cookie("language", "en")))
+                    .andExpect(status().isOk());
+            assertThat(submitInquiry()).isPositive();
+        } finally {
+            if (tour != null) {
+                jdbc.sql("UPDATE tour_translation SET status = 'WITHDRAWN' WHERE tour_template_id = :id")
+                        .param("id", tour).update();
+            }
+            if (committedCompletionId != null) {
+                jdbc.sql("DELETE FROM inquiry WHERE questionnaire_completion_id = :id")
+                        .param("id", committedCompletionId).update();
+                jdbc.sql("DELETE FROM questionnaire_journey WHERE opaque_id = :id")
+                        .param("id", committedCompletionId).update();
+            }
+            if (staleCompletionId != null) {
+                jdbc.sql("DELETE FROM questionnaire_journey WHERE opaque_id = :id")
+                        .param("id", staleCompletionId).update();
+            }
+            jdbc.sql("DELETE FROM questionnaire_question").update();
+            jdbc.sql("INSERT INTO questionnaire_question OVERRIDING SYSTEM VALUE SELECT * FROM _tmp_q").update();
+            jdbc.sql("INSERT INTO questionnaire_option OVERRIDING SYSTEM VALUE SELECT * FROM _tmp_o").update();
+            jdbc.sql("INSERT INTO questionnaire_profile_mapping OVERRIDING SYSTEM VALUE SELECT * FROM _tmp_m").update();
+            jdbc.sql("UPDATE questionnaire_definition d SET available = b.available, revision = b.revision FROM _tmp_d b WHERE d.id = b.id").update();
+            jdbc.sql("DROP TABLE IF EXISTS _tmp_m, _tmp_o, _tmp_q, _tmp_d").update();
+        }
+    }
+
+    private String extractRevision(String html) {
+        var matcher = Pattern.compile("name=\"revision\"[^>]*value=\"([^\"]+)\"").matcher(html);
+        assertThat(matcher.find()).isTrue();
+        return matcher.group(1);
+    }
+
     private UUID attributedCompletion() {
         return entityManager.createQuery("select i.questionnaireCompletionId from Inquiry i", UUID.class)
                 .getSingleResult();
@@ -1790,7 +1934,8 @@ class InquiryIntegrationTests {
             var tour = new TourTemplate(TourPace.RELAXED, Set.of(tag), Set.of());
             entityManager.persist(tour);
             entityManager.persist(new TourTranslation(tour, TourLanguage.EN, TranslationStatus.PUBLISHED,
-                    "Heritage route", "Summary", "Travelers", "Picnic", "Day 1: [[forest-trail|Forest trail]]"));
+                    "Heritage route", "Summary", "Travelers", "Picnic",
+                    "<p>Day 1: <em>[[forest</em>-trail|Forest trail]]</p>"));
             entityManager.persist(new SeasonalRate(tour, LocalDate.of(2027, 5, 1), LocalDate.of(2027, 5, 31), 100000));
             return tour.id();
         });

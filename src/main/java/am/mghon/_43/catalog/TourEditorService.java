@@ -1,26 +1,50 @@
 package am.mghon._43.catalog;
 
+import am.mghon._43.foundation.EditorRevision;
+import am.mghon._43.foundation.RichText;
+import am.mghon._43.inquiry.InquiryRepository;
+import am.mghon._43.staff.StaffAccount;
+import am.mghon._43.staff.StaffAccountRepository;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.*;
 import java.util.stream.Collectors;
 
 import static am.mghon._43.catalog.CatalogEditException.Code.*;
 import static am.mghon._43.catalog.TranslationStatus.*;
+import static am.mghon._43.foundation.EditorRevision.revision;
 
 @Service
-@Transactional
 public class TourEditorService {
     private final TourTemplateRepository templates;
     private final TourTranslationRepository translations;
     private final TagRepository tags;
+    private final SeasonalRateRepository rates;
+    private final TourOptionRepository options;
+    private final InquiryRepository inquiries;
+    private final StaffAccountRepository staffAccounts;
+    private final TransactionOperations writeTx;
 
     public TourEditorService(TourTemplateRepository templates, TourTranslationRepository translations,
-                             TagRepository tags) {
+                             TagRepository tags, SeasonalRateRepository rates,
+                             TourOptionRepository options, InquiryRepository inquiries,
+                             StaffAccountRepository staffAccounts,
+                             ObjectProvider<PlatformTransactionManager> transactionManager) {
         this.templates = templates;
         this.translations = translations;
         this.tags = tags;
+        this.rates = rates;
+        this.options = options;
+        this.inquiries = inquiries;
+        this.staffAccounts = staffAccounts;
+        PlatformTransactionManager manager = transactionManager.getIfAvailable();
+        this.writeTx = manager == null ? TransactionOperations.withoutTransaction() : new TransactionTemplate(manager);
     }
 
     private static void validateMonths(TemplateDetails details) {
@@ -34,16 +58,16 @@ public class TourEditorService {
         if (copy.title().isBlank()) {
             missing.add("title");
         }
-        if (copy.summary().isBlank()) {
+        if (RichText.isBlank(copy.summary())) {
             missing.add("summary");
         }
-        if (copy.whomItSuits().isBlank()) {
+        if (RichText.isBlank(copy.whomItSuits())) {
             missing.add("whomItSuits");
         }
-        if (copy.signatureExperience().isBlank()) {
+        if (RichText.isBlank(copy.signatureExperience())) {
             missing.add("signatureExperience");
         }
-        if (copy.itinerary().isBlank()) {
+        if (RichText.isBlank(TourItinerary.renderHtml(copy.itinerary(), Map.of()))) {
             missing.add("itinerary");
         }
         rejectMissingFields(missing);
@@ -80,15 +104,36 @@ public class TourEditorService {
         return combined;
     }
 
+    private static String resolveTitle(List<TourTranslation> allTranslations, TourLanguage language) {
+        return allTranslations.stream()
+                .filter(translation -> translation.language() == language && !translation.title().isBlank())
+                .map(TourTranslation::title)
+                .findFirst()
+                .orElseGet(() -> allTranslations.stream()
+                        .filter(translation -> !translation.title().isBlank())
+                        .min(Comparator.comparing(translation -> translation.language().name()))
+                        .map(TourTranslation::title)
+                        .orElse(null));
+    }
+
+    @Transactional
     public long createTemplate(TemplateDetails details) {
-        return createTemplate(details, Set.of());
+        return createTemplate(details, Set.of(), null);
     }
 
+    @Transactional
     public long createTemplate(TemplateDetails details, Set<Long> tagIds) {
-        validateMonths(details);
-        return templates.save(new TourTemplate(details.pace(), resolveTags(tagIds), details.suitableMonths())).id();
+        return createTemplate(details, tagIds, null);
     }
 
+    @Transactional
+    public long createTemplate(TemplateDetails details, Set<Long> tagIds, String creatorLogin) {
+        validateMonths(details);
+        return templates.save(new TourTemplate(details.pace(), resolveTags(tagIds), details.suitableMonths(),
+                resolveCreator(creatorLogin))).id();
+    }
+
+    @Transactional
     public void updateTemplate(long templateId, TemplateValues original, TemplateValues values) {
         TourTemplate template = lockCurrentTemplate(templateId, original);
         TemplateDetails details = values.details();
@@ -99,6 +144,7 @@ public class TourEditorService {
         template.assignTags(assigned);
     }
 
+    @Transactional
     public void updateTemplate(long templateId, TemplateValues original, TemplateDetails details) {
         TourTemplate template = lockCurrentTemplate(templateId, original);
         validateMonths(details);
@@ -106,6 +152,7 @@ public class TourEditorService {
         template.changeDetails(details.pace(), details.suitableMonths());
     }
 
+    @Transactional
     public void assignTags(long templateId, TemplateValues original, Set<Long> tagIds) {
         TourTemplate template = lockCurrentTemplate(templateId, original);
         Set<Tag> assigned = mergeHistoricalRegionTags(template, resolveTags(tagIds));
@@ -122,6 +169,7 @@ public class TourEditorService {
         return assigned;
     }
 
+    @Transactional
     public TranslationValues saveTranslation(long templateId, TourLanguage language,
                                              Optional<TranslationValues> original, TranslationCopy copy) {
         TourTemplate template = lockTemplate(templateId);
@@ -129,12 +177,14 @@ public class TourEditorService {
         if (!current.map(TranslationValues::from).equals(original)) {
             throw new CatalogEditException(STALE_EDIT);
         }
+        copy = copy.sanitized();
         if (current.isEmpty()) {
             var draft = new TourTranslation(template, language, DRAFT, copy.title(), copy.summary(),
                     copy.whomItSuits(), copy.signatureExperience(), copy.itinerary());
             return TranslationValues.from(translations.save(draft));
         }
         TourTranslation translation = current.orElseThrow();
+        validateItineraryReferences(templateId, translation.itinerary(), copy.itinerary());
         if (translation.status() == PUBLISHED) {
             validatePublication(template, copy);
         }
@@ -143,6 +193,23 @@ public class TourEditorService {
         return TranslationValues.from(translation);
     }
 
+    private void validateItineraryReferences(long templateId, String previous, String proposed) {
+        var previousActivities = TourItinerary.activities(previous);
+        var proposedActivities = TourItinerary.activities(proposed);
+        if (proposedActivities.keySet().containsAll(previousActivities.keySet())) {
+            return;
+        }
+        boolean orphaned = options.findAllByTemplateIdOrderById(templateId).stream()
+                .map(TourOption::values)
+                .filter(option -> option.kind() == TourOption.Kind.SUBSTITUTION)
+                .map(TourOption.Values::activityKey)
+                .anyMatch(key -> previousActivities.containsKey(key) && !proposedActivities.containsKey(key));
+        if (orphaned) {
+            throw new CatalogEditException(ITINERARY_REFERENCE, "itinerary");
+        }
+    }
+
+    @Transactional
     public TranslationValues publishTranslation(long templateId, TourLanguage language, TranslationValues original) {
         TourTemplate template = lockTemplate(templateId);
         TourTranslation translation = currentTranslation(templateId, language, original);
@@ -154,6 +221,7 @@ public class TourEditorService {
         return TranslationValues.from(translation);
     }
 
+    @Transactional
     public TranslationValues withdrawTranslation(long templateId, TourLanguage language, TranslationValues original) {
         lockTemplate(templateId);
         TourTranslation translation = currentTranslation(templateId, language, original);
@@ -162,6 +230,103 @@ public class TourEditorService {
         }
         translation.changeStatus(WITHDRAWN);
         return TranslationValues.from(translation);
+    }
+
+    @Transactional(readOnly = true)
+    public DeletePreview deletePreview(long templateId, TourLanguage language) {
+        TourTemplate template = templates.findById(templateId).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
+        List<TourTranslation> allTranslations = translations.findByTemplateIdOrderByLanguage(templateId);
+        String creatorLogin = template.createdBy() == null ? null : template.createdBy().login();
+        List<String> dependencies = inquiries.existsByTourTemplateId(templateId) ? List.of("inquiries") : List.of();
+        List<TourLanguage> published = allTranslations.stream()
+                .filter(translation -> translation.status() == PUBLISHED)
+                .map(TourTranslation::language)
+                .toList();
+        return new DeletePreview(templateId, resolveTitle(allTranslations, language), creatorLogin,
+                wholeObjectRevision(template, allTranslations), dependencies, published);
+    }
+
+    public void deleteTemplate(long templateId, String submittedRevision) {
+        try {
+            writeTx.executeWithoutResult(status -> {
+                TourTemplate template = lockTemplate(templateId);
+                List<TourTranslation> allTranslations = translations.findByTemplateIdOrderByLanguage(templateId);
+                if (!EditorRevision.matches(submittedRevision, wholeObjectRevision(template, allTranslations))) {
+                    throw new CatalogEditException(STALE_EDIT);
+                }
+                if (inquiries.existsByTourTemplateId(templateId)) {
+                    throw new CatalogEditException(DELETE_BLOCKED, "inquiries");
+                }
+                if (!template.subregions().isEmpty()) {
+                    template.assignSubregions(Set.of());
+                    templates.flush();
+                }
+                if (templates.deleteByIdReturningCount(templateId) != 1) {
+                    throw new CatalogEditException(NOT_FOUND);
+                }
+            });
+        } catch (DataIntegrityViolationException error) {
+            if (CatalogEditException.foreignKeyConstraint(error).isPresent()) {
+                throw new CatalogEditException(DELETE_BLOCKED, "inquiries");
+            }
+            throw error;
+        }
+    }
+
+    private String wholeObjectRevision(TourTemplate template, List<TourTranslation> allTranslations) {
+        long templateId = template.id();
+        List<Object> translationSnapshots = allTranslations.stream()
+                .sorted(Comparator.comparing(translation -> translation.language().name()))
+                .map(translation -> (Object) Arrays.asList(
+                        translation.language(),
+                        translation.status(),
+                        translation.title(),
+                        translation.summary(),
+                        translation.whomItSuits(),
+                        translation.signatureExperience(),
+                        translation.itinerary()))
+                .toList();
+        List<Object> rateSnapshots = rates.findByTemplateIdOrderByStartDateAsc(templateId).stream()
+                .sorted(Comparator.comparing(SeasonalRate::startDate).thenComparing(SeasonalRate::id))
+                .map(rate -> (Object) Arrays.asList(
+                        rate.id(),
+                        rate.startDate(),
+                        rate.endDate(),
+                        rate.amountAmd()))
+                .toList();
+        List<Object> optionSnapshots = options.findAllByTemplateIdOrderById(templateId).stream()
+                .map(option -> {
+                    var values = option.values();
+                    return (Object) Arrays.asList(
+                            option.id(),
+                            option.optionKey(),
+                            values.kind(),
+                            values.activityKey(),
+                            values.hy(),
+                            values.en(),
+                            values.ru(),
+                            values.deltaAmd());
+                })
+                .toList();
+        return revision(
+                templateId,
+                template.pace(),
+                template.createdBy() == null ? null : template.createdBy().id(),
+                template.suitableMonths().stream().sorted().toList(),
+                template.tags().stream().map(Tag::id).sorted().toList(),
+                template.countries().stream().map(Country::id).sorted().toList(),
+                template.subregions().stream().map(Subregion::id).sorted().toList(),
+                translationSnapshots,
+                rateSnapshots,
+                optionSnapshots);
+    }
+
+    private StaffAccount resolveCreator(String creatorLogin) {
+        if (creatorLogin == null || creatorLogin.isBlank()) {
+            return null;
+        }
+        return staffAccounts.findByLogin(creatorLogin)
+                .orElseThrow(() -> new IllegalStateException("Authenticated staff account not found: " + creatorLogin));
     }
 
     private TourTemplate lockTemplate(long templateId) {
@@ -188,6 +353,13 @@ public class TourEditorService {
     private void validateSharedEdit(TourTemplate template, TemplateDetails details, Set<Tag> assigned) {
         if (translations.existsByTemplateIdAndStatus(template.id(), PUBLISHED)) {
             rejectMissingFields(missingSharedFields(template, details, assigned));
+        }
+    }
+
+    public record DeletePreview(long id, String title, String creatorLogin, String revision,
+                                List<String> dependencies, List<TourLanguage> publishedLanguages) {
+        public boolean canDelete() {
+            return dependencies.isEmpty();
         }
     }
 
@@ -223,6 +395,11 @@ public class TourEditorService {
             whomItSuits = Objects.requireNonNullElse(whomItSuits, "");
             signatureExperience = Objects.requireNonNullElse(signatureExperience, "");
             itinerary = Objects.requireNonNullElse(itinerary, "");
+        }
+
+        TranslationCopy sanitized() {
+            return new TranslationCopy(title, RichText.sanitize(summary), RichText.sanitize(whomItSuits),
+                    RichText.sanitize(signatureExperience), RichText.sanitize(itinerary));
         }
     }
 

@@ -1,5 +1,6 @@
 package am.mghon._43.staff;
 
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -9,6 +10,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -22,24 +24,30 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.io.Console;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 import static am.mghon._43.staff.StaffRole.AGENT;
 import static am.mghon._43.staff.StaffRole.EDITOR;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.authenticated;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.unauthenticated;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(properties = {
         "inquiry.notifications.scheduled=false",
+        "inquiry.submission-secret=test-only-key-with-at-least-32-bytes",
         "inquiry.retention.cron=-"
 })
 @AutoConfigureMockMvc
@@ -201,6 +209,167 @@ class StaffIntegrationTests {
         assertThatThrownBy(() -> command.execute(new String[]{"provision", "no-terminal", "agent"}, null))
                 .isInstanceOf(IllegalStateException.class);
         assertThat(repository.findByLogin("no-terminal")).isEmpty();
+    }
+
+    @Test
+    void shouldPreserveCreatorAttributionAcrossDemotionAndDisablementAndDenyFormerCreatorDelete() throws Exception {
+        service.provision("author-ed", "initial password".toCharArray(), Set.of(EDITOR));
+        service.provision("peer-both", "initial password".toCharArray(), Set.of(EDITOR, AGENT));
+        MockHttpSession authorSession = signedInSession("author-ed");
+        MockHttpSession peerSession = signedInSession("peer-both");
+
+        String tourPath = mvc.perform(post("/staff/editor/tours/new").session(authorSession).with(csrf())
+                        .param("pace", "RELAXED").param("suitableMonths", "5"))
+                .andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl();
+        String regionPath = mvc.perform(multipart("/staff/editor/destinations/new").session(authorSession).with(csrf())
+                        .param("hy", "Ռ").param("en", "Authored Region").param("ru", "Регион").param("displayOrder", "1"))
+                .andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl();
+        String servicePath = mvc.perform(post("/staff/editor/services").session(authorSession).with(csrf())
+                        .param("serviceKey", "authored-" + UUID.randomUUID()).param("order", "1"))
+                .andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl();
+        String blogPath = mvc.perform(post("/staff/editor/blog").session(authorSession).with(csrf())
+                        .param("articleDate", "2030-05-01"))
+                .andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl();
+
+        // Demoting the creator to agent-only blocks deleting even content they created.
+        command.execute(new String[]{"assign-roles", "author-ed", "agent"}, null);
+        for (String path : List.of(tourPath, regionPath, servicePath, blogPath)) {
+            mvc.perform(get(path + "/delete").session(authorSession)).andExpect(status().isForbidden());
+            mvc.perform(post(path + "/delete").session(authorSession).with(csrf()).param("revision", "x"))
+                    .andExpect(status().isForbidden());
+        }
+
+        // Disabling the creator preserves attribution on edit and delete confirmation pages.
+        command.execute(new String[]{"disable", "author-ed"}, null);
+        for (String path : List.of(tourPath, regionPath, servicePath, blogPath)) {
+            mvc.perform(get(path).session(peerSession).param("lang", "en"))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(containsString("author-ed")));
+            String deleteHtml = mvc.perform(get(path + "/delete").session(peerSession).param("lang", "en"))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(containsString("author-ed")))
+                    .andReturn().getResponse().getContentAsString();
+            var revMatcher = Pattern.compile("name=\"revision\" value=\"([a-f0-9]{64})\"").matcher(deleteHtml);
+            assertThat(revMatcher.find()).as("revision on %s/delete", path).isTrue();
+            mvc.perform(post(path + "/delete").session(peerSession).with(csrf())
+                            .param("revision", revMatcher.group(1)))
+                    .andExpect(status().is3xxRedirection());
+        }
+    }
+
+    @Test
+    void shouldSerializePublicTourCallbackRacingTourDeleteAndKeepHistoricalAgentInquiryReadable() throws Exception {
+        service.provision("race-both", "initial password".toCharArray(), Set.of(EDITOR, AGENT));
+        MockHttpSession session = signedInSession("race-both");
+
+        long tagId = jdbc.sql("""
+                INSERT INTO tag (code, category, label_hy, label_en, label_ru)
+                VALUES (:code, 'INTEREST', 'Հ', 'Race Interest', 'Интерес') RETURNING id
+                """).param("code", "race-int-" + UUID.randomUUID()).query(Long.class).single();
+        long regionId = jdbc.sql("""
+                INSERT INTO region (region_key, name_hy, name_en, name_ru, display_order)
+                VALUES (:key, 'Ռ', 'Race Region', 'Регион', 1) RETURNING id
+                """).param("key", "race-reg-" + UUID.randomUUID()).query(Long.class).single();
+        long countryId = jdbc.sql("""
+                INSERT INTO country (region_id, country_key, name_hy, name_en, name_ru, display_order)
+                VALUES (:regionId, :key, 'Ե', 'Race Country', 'Страна', 1) RETURNING id
+                """).param("regionId", regionId).param("key", "race-cty-" + UUID.randomUUID()).query(Long.class).single();
+        long tourId = jdbc.sql("INSERT INTO tour_template (pace) VALUES ('MODERATE') RETURNING id")
+                .query(Long.class).single();
+        jdbc.sql("INSERT INTO tour_template_season (tour_template_id, month_number) VALUES (:id, 6)")
+                .param("id", tourId).update();
+        jdbc.sql("INSERT INTO tour_template_tag (tour_template_id, tag_id) VALUES (:id, :tagId)")
+                .param("id", tourId).param("tagId", tagId).update();
+        jdbc.sql("INSERT INTO tour_template_country (tour_template_id, country_id) VALUES (:id, :countryId)")
+                .param("id", tourId).param("countryId", countryId).update();
+        jdbc.sql("""
+                INSERT INTO tour_translation
+                    (tour_template_id, language, status, title, summary, whom_it_suits, signature_experience, itinerary)
+                VALUES (:id, 'EN', 'PUBLISHED', 'Race Tour', 'Summary', 'All', 'View', 'Day 1')
+                """).param("id", tourId).update();
+
+        String deletePath = "/staff/editor/tours/" + tourId + "/delete";
+        String deleteHtml = mvc.perform(get(deletePath).session(session).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var revMatcher = Pattern.compile("name=\"revision\" value=\"([a-f0-9]{64})\"").matcher(deleteHtml);
+        assertThat(revMatcher.find()).isTrue();
+        String deleteRev = revMatcher.group(1);
+
+        var start = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var deleteCall = pool.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return mvc.perform(post(deletePath).session(session).with(csrf())
+                                .cookie(new Cookie("language", "en")).param("revision", deleteRev))
+                        .andReturn().getResponse();
+            });
+            var inquiryCall = pool.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                try {
+                    jdbc.sql("""
+                            INSERT INTO inquiry (submission_uuid, traveler_name, tour_template_id)
+                            VALUES (:uuid, 'Tour Race Traveler', :tourId)
+                            """).param("uuid", UUID.randomUUID()).param("tourId", tourId).update();
+                    return "CREATED";
+                } catch (org.springframework.dao.DataIntegrityViolationException error) {
+                    return "FK_REJECTED";
+                }
+            });
+            MockHttpServletResponse delResp = deleteCall.get(15, TimeUnit.SECONDS);
+            String inquiryOutcome = inquiryCall.get(15, TimeUnit.SECONDS);
+            if ("CREATED".equals(inquiryOutcome)) {
+                assertThat(delResp.getStatus()).isEqualTo(409);
+                assertThat(delResp.getContentAsString()).contains("Customer inquiries referencing this record");
+            } else {
+                assertThat(delResp.getStatus()).isEqualTo(302);
+                assertThat(inquiryOutcome).isEqualTo("FK_REJECTED");
+                assertThat(jdbc.sql("SELECT count(*) FROM tour_template WHERE id = :id")
+                        .param("id", tourId).query(Long.class).single()).isZero();
+            }
+        }
+
+        // Historical agent detail must still render cleanly after related unreferenced content (destination) is deleted.
+        long goneRegionId = jdbc.sql("""
+                INSERT INTO region (region_key, name_hy, name_en, name_ru, display_order)
+                VALUES (:key, 'Հ', 'Vanished Region', 'Регион', 9) RETURNING id
+                """).param("key", "gone-reg-" + UUID.randomUUID()).query(Long.class).single();
+        long goneCountryId = jdbc.sql("""
+                INSERT INTO country (region_id, country_key, name_hy, name_en, name_ru, display_order)
+                VALUES (:regionId, :key, 'Ե', 'Vanished Country', 'Страна', 9) RETURNING id
+                """).param("regionId", goneRegionId).param("key", "gone-cty-" + UUID.randomUUID()).query(Long.class).single();
+        long historicalInquiryId = jdbc.sql("""
+                INSERT INTO inquiry (submission_uuid, traveler_name)
+                VALUES (:uuid, 'Historical Traveler') RETURNING id
+                """).param("uuid", UUID.randomUUID()).query(Long.class).single();
+        jdbc.sql("INSERT INTO inquiry_contact (inquiry_id, method, contact_value) VALUES (:id, 'EMAIL', 'hist@example.com')")
+                .param("id", historicalInquiryId).update();
+        jdbc.sql("INSERT INTO inquiry_consent (inquiry_id, consented_at, notice_version) VALUES (:id, now(), 1)")
+                .param("id", historicalInquiryId).update();
+        String snapshotPayload = "{\"destination\":\"Vanished Country\",\"destinationKey\":\"country/" + goneCountryId
+                + "\",\"partySize\":3,\"preferredMonth\":\"2027-08\"}";
+        jdbc.sql("INSERT INTO inquiry_snapshot (inquiry_id, schema_version, payload) VALUES (:id, 5, CAST(:payload AS jsonb))")
+                .param("id", historicalInquiryId).param("payload", snapshotPayload).update();
+
+        String goneCountryDelete = "/staff/editor/destinations/" + goneRegionId + "/countries/" + goneCountryId + "/delete";
+        String goneCountryHtml = mvc.perform(get(goneCountryDelete).session(session).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var goneCountryRev = Pattern.compile("name=\"revision\" value=\"([a-f0-9]{64})\"").matcher(goneCountryHtml);
+        assertThat(goneCountryRev.find()).isTrue();
+        mvc.perform(post(goneCountryDelete).session(session).with(csrf()).param("revision", goneCountryRev.group(1)))
+                .andExpect(status().is3xxRedirection());
+
+        String goneRegionDelete = "/staff/editor/destinations/" + goneRegionId + "/delete";
+        String goneRegionHtml = mvc.perform(get(goneRegionDelete).session(session).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var goneRegionRev = Pattern.compile("name=\"revision\" value=\"([a-f0-9]{64})\"").matcher(goneRegionHtml);
+        assertThat(goneRegionRev.find()).isTrue();
+        mvc.perform(post(goneRegionDelete).session(session).with(csrf()).param("revision", goneRegionRev.group(1)))
+                .andExpect(status().is3xxRedirection());
+
+        mvc.perform(get("/staff/agent/inquiries/" + historicalInquiryId).session(session).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Historical Traveler")))
+                .andExpect(content().string(containsString("Vanished Country")));
     }
 
     private Console terminal(char[] password) {

@@ -3,6 +3,7 @@ package am.mghon._43.catalog;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -12,6 +13,10 @@ import java.util.Optional;
 public interface RegionRepository extends JpaRepository<Region, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Region> findForUpdateById(long id);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("delete from Region r where r.id = :id")
+    int deleteByIdReturningCount(@Param("id") long id);
 
     @Query("""
             select r.id as id, r.names as names

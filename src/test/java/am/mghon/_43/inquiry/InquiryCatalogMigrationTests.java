@@ -165,4 +165,171 @@ class InquiryCatalogMigrationTests {
         }
     }
 
+    @Test
+    void shouldRecordNullableIndexedCreatorsWithStaffAccountForeignKeysOnAllEditorialTables(@Autowired JdbcClient jdbc) {
+        for (String table : java.util.List.of("tour_template", "region", "country", "subregion",
+                "service_template", "blog_article")) {
+            assertThat(jdbc.sql("""
+                    SELECT count(*) FROM pg_indexes WHERE tablename = :table AND indexname = :index
+                    """).param("table", table).param("index", table + "_created_by_idx").query(Long.class).single())
+                    .as("index on %s.created_by", table)
+                    .isEqualTo(1L);
+        }
+
+        long staffId = jdbc.sql("""
+                INSERT INTO staff_account (login, password_hash, enabled)
+                VALUES ('v19-creator', '{bcrypt}hash', true) RETURNING id
+                """).query(Long.class).single();
+
+        // Historical rows allow NULL created_by, while populated values reference staff_account with ON DELETE RESTRICT.
+        long tourId = jdbc.sql("INSERT INTO tour_template (pace) VALUES ('RELAXED') RETURNING id")
+                .query(Long.class).single();
+        assertThat(jdbc.sql("SELECT created_by FROM tour_template WHERE id = :id").param("id", tourId)
+                .query(Long.class).optional()).isEmpty();
+        jdbc.sql("UPDATE tour_template SET created_by = :staffId WHERE id = :id")
+                .param("staffId", staffId).param("id", tourId).update();
+
+        assertThatThrownBy(() -> jdbc.sql("UPDATE tour_template SET created_by = -1 WHERE id = :id")
+                .param("id", tourId).update())
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("tour_template_created_by_fkey");
+
+        long regionId = jdbc.sql("""
+                INSERT INTO region (region_key, name_hy, name_en, name_ru, display_order, created_by)
+                VALUES ('v19-region', 'Ռ', 'Region', 'Регион', 1, :staffId) RETURNING id
+                """).param("staffId", staffId).query(Long.class).single();
+        long countryId = jdbc.sql("""
+                INSERT INTO country (region_id, country_key, name_hy, name_en, name_ru, display_order, created_by)
+                VALUES (:regionId, 'v19-country', 'Ե', 'Country', 'Страна', 1, :staffId) RETURNING id
+                """).param("regionId", regionId).param("staffId", staffId).query(Long.class).single();
+        jdbc.sql("""
+                INSERT INTO subregion (country_id, subregion_key, name_hy, name_en, name_ru, display_order, created_by)
+                VALUES (:countryId, 'v19-subregion', 'Ե', 'Subregion', 'Субрегион', 1, :staffId)
+                """).param("countryId", countryId).param("staffId", staffId).update();
+        jdbc.sql("""
+                INSERT INTO service_template (service_key, display_order, created_by)
+                VALUES ('v19-service', 1, :staffId)
+                """).param("staffId", staffId).update();
+        jdbc.sql("""
+                INSERT INTO blog_article (article_date, created_by)
+                VALUES (DATE '2030-01-01', :staffId)
+                """).param("staffId", staffId).update();
+
+        assertThatThrownBy(() -> jdbc.sql("DELETE FROM staff_account WHERE id = :id").param("id", staffId).update())
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void shouldCascadeOwnedEditorialChildrenAndRestrictDependenciesOnDelete(@Autowired JdbcClient jdbc) {
+        long regionId = jdbc.sql("""
+                INSERT INTO region (region_key, name_hy, name_en, name_ru, display_order)
+                VALUES ('v20-region', 'Ռ', 'V20 Region', 'Регион', 1) RETURNING id
+                """).query(Long.class).single();
+        long countryId = jdbc.sql("""
+                INSERT INTO country (region_id, country_key, name_hy, name_en, name_ru, display_order)
+                VALUES (:regionId, 'v20-country', 'Ե', 'V20 Country', 'Страна', 1) RETURNING id
+                """).param("regionId", regionId).query(Long.class).single();
+        long subregionId = jdbc.sql("""
+                INSERT INTO subregion (country_id, subregion_key, name_hy, name_en, name_ru, display_order)
+                VALUES (:countryId, 'v20-subregion', 'Ե', 'V20 Subregion', 'Субрегион', 1) RETURNING id
+                """).param("countryId", countryId).query(Long.class).single();
+        long tagId = jdbc.sql("""
+                INSERT INTO tag (code, category, label_hy, label_en, label_ru)
+                VALUES ('v20-tag', 'INTEREST', 'Հ', 'V20 Tag', 'Тег') RETURNING id
+                """).query(Long.class).single();
+
+        long tourId = jdbc.sql("INSERT INTO tour_template (pace) VALUES ('MODERATE') RETURNING id")
+                .query(Long.class).single();
+        jdbc.sql("""
+                INSERT INTO tour_translation
+                    (tour_template_id, language, status, title, summary, whom_it_suits, signature_experience, itinerary)
+                VALUES (:tourId, 'EN', 'DRAFT', 'T', 'S', 'W', 'E', 'I')
+                """).param("tourId", tourId).update();
+        jdbc.sql("""
+                INSERT INTO tour_option (tour_template_id, option_key, kind, label_hy, label_en, label_ru, delta_amd)
+                VALUES (:tourId, 'opt-1', 'EXTRA', 'Հ', 'Option', 'Опция', 1000)
+                """).param("tourId", tourId).update();
+        jdbc.sql("""
+                INSERT INTO seasonal_rate (tour_template_id, start_date, end_date, amount_amd)
+                VALUES (:tourId, DATE '2027-05-01', DATE '2027-05-10', 100000)
+                """).param("tourId", tourId).update();
+        jdbc.sql("INSERT INTO tour_template_season (tour_template_id, month_number) VALUES (:tourId, 5)")
+                .param("tourId", tourId).update();
+        jdbc.sql("INSERT INTO tour_template_tag (tour_template_id, tag_id) VALUES (:tourId, :tagId)")
+                .param("tourId", tourId).param("tagId", tagId).update();
+        jdbc.sql("INSERT INTO tour_template_country (tour_template_id, country_id) VALUES (:tourId, :countryId)")
+                .param("tourId", tourId).param("countryId", countryId).update();
+        jdbc.sql("""
+                INSERT INTO tour_template_subregion (tour_template_id, country_id, subregion_id)
+                VALUES (:tourId, :countryId, :subregionId)
+                """).param("tourId", tourId).param("countryId", countryId).param("subregionId", subregionId).update();
+
+        // Removing a country directly while a subregion assignment exists still fails.
+        assertThatThrownBy(() -> jdbc.sql("""
+                DELETE FROM tour_template_country WHERE tour_template_id = :tourId AND country_id = :countryId
+                """).param("tourId", tourId).param("countryId", countryId).update())
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("tour_template_subregion_tour_template_id_country_id_fkey");
+
+        // V20 replaces V15 country-side CASCADE with RESTRICT so assigned tours block country deletion.
+        long assignedOnlyCountryId = jdbc.sql("""
+                INSERT INTO country (region_id, country_key, name_hy, name_en, name_ru, display_order)
+                VALUES (:regionId, 'v20-country-assigned', 'Ե', 'V20 Assigned Country', 'Страна 2', 2) RETURNING id
+                """).param("regionId", regionId).query(Long.class).single();
+        jdbc.sql("INSERT INTO tour_template_country (tour_template_id, country_id) VALUES (:tourId, :countryId)")
+                .param("tourId", tourId).param("countryId", assignedOnlyCountryId).update();
+        assertThatThrownBy(() -> jdbc.sql("DELETE FROM country WHERE id = :countryId")
+                .param("countryId", assignedOnlyCountryId).update())
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("tour_template_country_country_id_fkey");
+
+        // Inquiry FK still blocks tour deletion.
+        long inquiryId = jdbc.sql("""
+                INSERT INTO inquiry (submission_uuid, traveler_name, tour_template_id)
+                VALUES (:uuid, 'Blocked tour', :tourId) RETURNING id
+                """).param("uuid", UUID.randomUUID()).param("tourId", tourId).query(Long.class).single();
+        assertThatThrownBy(() -> jdbc.sql("DELETE FROM tour_template WHERE id = :tourId")
+                .param("tourId", tourId).update())
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("inquiry_tour_template_id_fkey");
+
+        // Unlinking the inquiry allows deleting the tour, cascading all owned children while preserving tag & destinations.
+        jdbc.sql("DELETE FROM inquiry WHERE id = :id").param("id", inquiryId).update();
+        assertThat(jdbc.sql("DELETE FROM tour_template WHERE id = :tourId").param("tourId", tourId).update())
+                .isEqualTo(1);
+        for (String childTable : java.util.List.of("tour_translation", "tour_option", "seasonal_rate",
+                "tour_template_season", "tour_template_tag", "tour_template_country", "tour_template_subregion")) {
+            assertThat(jdbc.sql("SELECT count(*) FROM " + childTable + " WHERE tour_template_id = :tourId")
+                    .param("tourId", tourId).query(Long.class).single())
+                    .as("cascaded rows in %s", childTable).isZero();
+        }
+        assertThat(jdbc.sql("SELECT count(*) FROM tag WHERE id = :id").param("id", tagId).query(Long.class).single())
+                .isEqualTo(1L);
+        assertThat(jdbc.sql("SELECT count(*) FROM country WHERE id = :id").param("id", countryId).query(Long.class).single())
+                .isEqualTo(1L);
+
+        // Service and blog translations cascade on parent delete.
+        long serviceId = jdbc.sql("""
+                INSERT INTO service_template (service_key, display_order) VALUES ('v20-service', 1) RETURNING id
+                """).query(Long.class).single();
+        jdbc.sql("""
+                INSERT INTO service_translation (service_template_id, language, status, title)
+                VALUES (:id, 'EN', 'DRAFT', 'Service title')
+                """).param("id", serviceId).update();
+        assertThat(jdbc.sql("DELETE FROM service_template WHERE id = :id").param("id", serviceId).update()).isEqualTo(1);
+        assertThat(jdbc.sql("SELECT count(*) FROM service_translation WHERE service_template_id = :id")
+                .param("id", serviceId).query(Long.class).single()).isZero();
+
+        long articleId = jdbc.sql("INSERT INTO blog_article (article_date) VALUES (DATE '2030-01-01') RETURNING id")
+                .query(Long.class).single();
+        jdbc.sql("""
+                INSERT INTO blog_translation (blog_article_id, language, status, title, summary, body)
+                VALUES (:id, 'EN', 'DRAFT', 'Title', 'Summary', 'Body')
+                """).param("id", articleId).update();
+        assertThat(jdbc.sql("DELETE FROM blog_article WHERE id = :id").param("id", articleId).update()).isEqualTo(1);
+        assertThat(jdbc.sql("SELECT count(*) FROM blog_translation WHERE blog_article_id = :id")
+                .param("id", articleId).query(Long.class).single()).isZero();
+    }
+
 }
+

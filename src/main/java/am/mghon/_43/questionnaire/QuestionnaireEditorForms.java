@@ -67,4 +67,7 @@ final class QuestionnaireEditorForms {
                   @PositiveOrZero(message = NONNEGATIVE) @Digits(integer = 131072, fraction = 16383, message = RANGE)
                   BigDecimal weight, String revision) {
     }
+
+    record Reopen(@NotBlank(message = "{editor.delete.stale}") String revision) {
+    }
 }

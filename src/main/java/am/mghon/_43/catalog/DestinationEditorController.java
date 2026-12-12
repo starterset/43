@@ -1,5 +1,6 @@
 package am.mghon._43.catalog;
 
+import am.mghon._43.foundation.DeleteConfirmationForm;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.groups.Default;
@@ -10,6 +11,8 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.*;
 
+import java.security.Principal;
+import java.util.List;
 import java.util.Locale;
 
 import static am.mghon._43.catalog.CatalogEditException.Code.*;
@@ -65,6 +68,20 @@ class DestinationEditorController {
 
     private static String assignmentPath(long tourId) {
         return "/staff/editor/tours/" + tourId + "/countries";
+    }
+
+    private static String deleteSuccessRedirect(long regionId, Long countryId, Long subregionId) {
+        if (countryId == null) {
+            return DESTINATIONS;
+        }
+        return subregionId == null ? regionPath(regionId) : countryPath(regionId, countryId);
+    }
+
+    private static String deleteItemTypeKey(Long countryId, Long subregionId) {
+        if (countryId == null) {
+            return "editor.delete.item.region";
+        }
+        return subregionId == null ? "editor.delete.item.country" : "editor.delete.item.subregion";
     }
 
     private static TourLanguage language(Locale locale) {
@@ -128,17 +145,18 @@ class DestinationEditorController {
     String create(@PathVariable(required = false) Long regionId,
                   @PathVariable(required = false) Long countryId,
                   @Valid @ModelAttribute("form") DestinationForm form,
-                  BindingResult binding, Locale locale, Model model) {
+                  BindingResult binding, Principal principal, Locale locale, Model model) {
         if (!binding.hasErrors()) {
             try {
+                String creator = principal == null ? null : principal.getName();
                 if (countryId != null) {
                     return "redirect:" + subregionPath(regionId, countryId,
-                            editor.createSubregion(regionId, countryId, form));
+                            editor.createSubregion(regionId, countryId, form, creator));
                 }
                 var cover = DestinationCoverUpload.read(form.cover());
                 return "redirect:" + (regionId == null
-                        ? regionPath(editor.createRegion(form, cover))
-                        : countryPath(regionId, editor.createCountry(regionId, form, cover)));
+                        ? regionPath(editor.createRegion(form, cover, creator))
+                        : countryPath(regionId, editor.createCountry(regionId, form, cover, creator)));
             } catch (DestinationCoverUpload.InvalidCover error) {
                 binding.rejectValue("cover", error.messageKey());
             }
@@ -196,6 +214,65 @@ class DestinationEditorController {
         return editPage(regionId, countryId, subregionId, state(regionId, countryId, subregionId), locale, model);
     }
 
+    @GetMapping({
+            "/destinations/{regionId}/delete",
+            "/destinations/{regionId}/countries/{countryId}/delete",
+            "/destinations/{regionId}/countries/{countryId}/subregions/{subregionId}/delete"
+    })
+    String confirmDelete(@PathVariable long regionId,
+                         @PathVariable(required = false) Long countryId,
+                         @PathVariable(required = false) Long subregionId,
+                         Locale locale, Model model) {
+        var preview = deletePreview(regionId, countryId, subregionId, language(locale));
+        return deletePage(regionId, countryId, subregionId, preview, preview.dependencies(), model);
+    }
+
+    @PostMapping({
+            "/destinations/{regionId}/delete",
+            "/destinations/{regionId}/countries/{countryId}/delete",
+            "/destinations/{regionId}/countries/{countryId}/subregions/{subregionId}/delete"
+    })
+    String delete(@PathVariable long regionId,
+                  @PathVariable(required = false) Long countryId,
+                  @PathVariable(required = false) Long subregionId,
+                  @Valid @ModelAttribute("form") DeleteConfirmationForm form,
+                  BindingResult binding, Locale locale, Model model, HttpServletResponse response) {
+        List<String> extraDependencies = List.of();
+        if (binding.hasErrors()) {
+            response.setStatus(HttpServletResponse.SC_CONFLICT);
+            model.addAttribute("domainError", "editor.delete.stale");
+            model.addAttribute("reloadRequired", true);
+        } else {
+            try {
+                if (countryId == null) {
+                    editor.deleteRegion(regionId, form.revision());
+                } else if (subregionId == null) {
+                    editor.deleteCountry(regionId, countryId, form.revision());
+                } else {
+                    editor.deleteSubregion(regionId, countryId, subregionId, form.revision());
+                }
+                return "redirect:" + deleteSuccessRedirect(regionId, countryId, subregionId);
+            } catch (CatalogEditException error) {
+                if (error.code() == NOT_FOUND) {
+                    throw error;
+                }
+                response.setStatus(HttpServletResponse.SC_CONFLICT);
+                if (error.code() == STALE_EDIT) {
+                    model.addAttribute("domainError", "editor.delete.stale");
+                    model.addAttribute("reloadRequired", true);
+                } else if (error.code() == DELETE_BLOCKED) {
+                    model.addAttribute("domainError", "editor.delete.blocked");
+                    extraDependencies = error.fields();
+                } else {
+                    showError(error, model, response);
+                }
+            }
+        }
+        var preview = deletePreview(regionId, countryId, subregionId, language(locale));
+        List<String> dependencies = preview.dependencies().isEmpty() ? extraDependencies : preview.dependencies();
+        return deletePage(regionId, countryId, subregionId, preview, dependencies, model);
+    }
+
     @GetMapping("/tours/{tourId}/countries")
     String assignment(@PathVariable long tourId, Locale locale, Model model) {
         model.addAttribute("form", editor.assignment(tourId));
@@ -222,6 +299,33 @@ class DestinationEditorController {
         model.addAttribute("domainError", "editor.error.NOT_FOUND");
         model.addAttribute("path", DESTINATIONS);
         return "editor/destinations";
+    }
+
+    private DestinationEditorService.DeletePreview deletePreview(long regionId, Long countryId, Long subregionId,
+                                                                 TourLanguage language) {
+        if (countryId == null) {
+            return editor.regionDeletePreview(regionId, language);
+        }
+        return subregionId == null
+                ? editor.countryDeletePreview(regionId, countryId, language)
+                : editor.subregionDeletePreview(regionId, countryId, subregionId, language);
+    }
+
+    private String deletePage(long regionId, Long countryId, Long subregionId,
+                              DestinationEditorService.DeletePreview preview,
+                              List<String> dependencies, Model model) {
+        String itemPath = editPath(regionId, countryId, subregionId);
+        model.addAttribute("path", itemPath + "/delete");
+        model.addAttribute("itemTypeKey", deleteItemTypeKey(countryId, subregionId));
+        model.addAttribute("itemTitle", preview.name());
+        model.addAttribute("creatorLogin", preview.creatorLogin());
+        model.addAttribute("cancelPath", itemPath);
+        model.addAttribute("dependencies", dependencies);
+        model.addAttribute("canDelete", dependencies.isEmpty());
+        model.addAttribute("offerWithdrawal", false);
+        model.addAttribute("withdrawalLinks", List.of());
+        model.addAttribute("form", new DeleteConfirmationForm(preview.revision()));
+        return "editor/delete-confirmation";
     }
 
     private String reconciliationPage(Locale locale, Model model) {
@@ -256,7 +360,10 @@ class DestinationEditorController {
 
     private String editPage(long regionId, Long countryId, Long subregionId, DestinationEditorService.State state,
                             Locale locale, Model model) {
-        model.addAttribute("path", editPath(regionId, countryId, subregionId));
+        String itemPath = editPath(regionId, countryId, subregionId);
+        model.addAttribute("path", itemPath);
+        model.addAttribute("deletePath", itemPath + "/delete");
+        model.addAttribute("creatorLogin", state.creatorLogin());
         model.addAttribute("editing", true);
         model.addAttribute("hasCover", state.cover() != null);
         var language = language(locale);
