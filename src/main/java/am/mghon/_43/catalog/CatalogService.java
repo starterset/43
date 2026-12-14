@@ -34,8 +34,8 @@ public class CatalogService {
     }
 
     List<TourCard> list(Locale locale) {
-        return translations.findByLanguageAndStatusOrderByTitleAscTemplateIdAsc(TourLanguage.fromLocale(locale),
-                        TranslationStatus.PUBLISHED).stream()
+        return translations.findByLanguageAndStatusAndTemplateCountriesIsNotEmptyOrderByTitleAscTemplateIdAsc(
+                        TourLanguage.fromLocale(locale), TranslationStatus.PUBLISHED).stream()
                 .map(CatalogService::tourCard)
                 .toList();
     }
@@ -105,7 +105,7 @@ public class CatalogService {
     }
 
     private Optional<TourTranslation> publishedTranslation(long id, Locale locale) {
-        return translations.findByTemplateIdAndLanguageAndStatus(id, TourLanguage.fromLocale(locale),
+        return translations.findByTemplateIdAndLanguageAndStatusAndTemplateCountriesIsNotEmpty(id, TourLanguage.fromLocale(locale),
                 TranslationStatus.PUBLISHED);
     }
 
@@ -138,12 +138,9 @@ public class CatalogService {
 
     public DestinationOptions destinationOptions(Long tourTemplateId, Locale locale) {
         var language = TourLanguage.fromLocale(locale);
-        List<CountryRepository.DestinationOptionRow> assigned = tourTemplateId != null
+        boolean packageCallback = tourTemplateId != null;
+        List<CountryRepository.DestinationOptionRow> rows = packageCallback
                 ? countries.assignedDestinations(tourTemplateId)
-                : List.of();
-        boolean restrictedToAssigned = !assigned.isEmpty();
-        List<CountryRepository.DestinationOptionRow> rows = restrictedToAssigned
-                ? assigned
                 : countries.allDestinations();
         var byRegion = new LinkedHashMap<Long, List<CountryRepository.DestinationOptionRow>>();
         var regionLabels = new LinkedHashMap<Long, String>();
@@ -160,8 +157,8 @@ public class CatalogService {
                                         row.getCountryNames().in(language)))
                                 .toList()))
                 .toList();
-        boolean allowDiscuss = !restrictedToAssigned;
-        String prefilledKey = restrictedToAssigned && rows.size() == 1
+        boolean allowDiscuss = !packageCallback;
+        String prefilledKey = packageCallback && rows.size() == 1
                 ? countryDestinationKey(rows.getFirst().getCountryId())
                 : null;
         return new DestinationOptions(allowDiscuss, prefilledKey, groups);
@@ -170,11 +167,8 @@ public class CatalogService {
     public DestinationResolution resolveDestination(String rawDestination, Long tourTemplateId, Locale locale) {
         String key = rawDestination == null ? "" : rawDestination.strip();
         var language = TourLanguage.fromLocale(locale);
-        List<CountryRepository.DestinationOptionRow> assigned = tourTemplateId != null
-                ? countries.assignedDestinations(tourTemplateId)
-                : List.of();
         if (DISCUSS_DESTINATION_KEY.equals(key)) {
-            if (!assigned.isEmpty()) {
+            if (tourTemplateId != null) {
                 return new DestinationResolution.Invalid();
             }
             return new DestinationResolution.Resolved(DISCUSS_DESTINATION_KEY,
@@ -188,7 +182,8 @@ public class CatalogService {
         if (country == null) {
             return new DestinationResolution.Unavailable();
         }
-        if (!assigned.isEmpty() && assigned.stream().noneMatch(row -> row.getCountryId() == countryId)) {
+        if (tourTemplateId != null && countries.assignedDestinations(tourTemplateId).stream()
+                .noneMatch(row -> row.getCountryId() == countryId)) {
             return new DestinationResolution.Invalid();
         }
         return new DestinationResolution.Resolved(countryDestinationKey(countryId), country.names().in(language));

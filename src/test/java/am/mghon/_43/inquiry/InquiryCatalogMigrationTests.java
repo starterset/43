@@ -1,7 +1,9 @@
 package am.mghon._43.inquiry;
 
-import jakarta.persistence.EntityManager;
+import am.mghon._43.PostgresIntegrationTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -9,7 +11,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -18,9 +19,8 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@Testcontainers
+@PostgresIntegrationTest
 @SpringBootTest(properties = {
-        "spring.flyway.locations=classpath:db/migration,classpath:db/slice3-upgrade",
         "inquiry.retention.cron=-", "inquiry.notifications.scheduled=false"
 })
 class InquiryCatalogMigrationTests {
@@ -34,21 +34,20 @@ class InquiryCatalogMigrationTests {
         properties.add("spring.datasource.password", postgres::getPassword);
     }
 
-    @Test
-    void shouldKeepLegacyInquiryReadableAfterCatalogMigration(@Autowired InquiryDetailsRepository inquiries,
-                                                              @Autowired JsonMapper json,
-                                                              @Autowired EntityManager entities) {
-        var uuid = UUID.fromString("ca131000-0000-4000-8000-000000000001");
-        var detail = inquiries.findBySubmissionUuid(uuid).orElseThrow().detail(json);
-        assertThat(detail.tourTemplateId()).isNull();
-        assertThat(detail.serviceId()).isNull();
-        assertThat(detail.snapshot()).isEqualTo(new InquirySnapshot("Armenia", 2, null, null, "2027-05"));
-        var stored = entities.createQuery("select i.schemaVersion, i.snapshotJson from Inquiry i where i.id = :id",
-                Object[].class).setParameter("id", detail.id()).getSingleResult();
-        assertThat(stored[0]).isEqualTo(1);
-        assertThat(json.readTree((String) stored[1])).isEqualTo(json.readTree("""
-                {"destination":"Armenia","partySize":2,"preferredMonth":"2027-05"}
-                """));
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 3, 4})
+    void shouldRejectSnapshotVersionsBelowFive(int version, @Autowired JdbcClient jdbc) {
+        long inquiryId = jdbc.sql("""
+                INSERT INTO inquiry (submission_uuid, traveler_name)
+                VALUES (:uuid, 'Snapshot traveler') RETURNING id
+                """).param("uuid", UUID.randomUUID()).query(Long.class).single();
+
+        assertThatThrownBy(() -> jdbc.sql("""
+                INSERT INTO inquiry_snapshot (inquiry_id, schema_version, payload)
+                VALUES (:id, :version, CAST(:payload AS jsonb))
+                """).param("id", inquiryId).param("version", version).param("payload", "{}").update())
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("inquiry_snapshot_schema_version_check");
     }
 
     @Test
@@ -77,15 +76,18 @@ class InquiryCatalogMigrationTests {
     }
 
     @Test
-    void shouldAllowTelegramPhoneWhilePreservingLegacyContactMethodsAndRejectingUnknownOnes(@Autowired JdbcClient jdbc) {
-        long legacyTelegramId = jdbc.sql("""
+    void shouldAcceptBothTelegramContactMethodsAndRejectUnknownOnes(@Autowired JdbcClient jdbc) {
+        long telegramUsernameId = jdbc.sql("""
                 INSERT INTO inquiry (submission_uuid, traveler_name)
-                VALUES (:uuid, 'Legacy Telegram traveler') RETURNING id
+                VALUES (:uuid, 'Telegram username traveler') RETURNING id
                 """).param("uuid", UUID.randomUUID()).query(Long.class).single();
         jdbc.sql("""
                 INSERT INTO inquiry_contact (inquiry_id, method, contact_value)
-                VALUES (:id, 'TELEGRAM', 'legacy_user')
-                """).param("id", legacyTelegramId).update();
+                VALUES (:id, 'TELEGRAM', 'telegram_user')
+                """).param("id", telegramUsernameId).update();
+
+        assertThat(jdbc.sql("SELECT method FROM inquiry_contact WHERE inquiry_id = :id")
+                .param("id", telegramUsernameId).query(String.class).single()).isEqualTo("TELEGRAM");
 
         long telegramPhoneId = jdbc.sql("""
                 INSERT INTO inquiry (submission_uuid, traveler_name)
@@ -112,7 +114,7 @@ class InquiryCatalogMigrationTests {
     }
 
     @Test
-    void shouldDecodeVersionFiveSnapshotsAlongsideLegacyVersionsAndRejectInvalidPayloads(
+    void shouldReadVersionFiveSnapshotAndRejectInvalidDestinationPayloads(
             @Autowired InquiryDetailsRepository inquiries, @Autowired JsonMapper json, @Autowired JdbcClient jdbc) {
         UUID v5Uuid = UUID.randomUUID();
         long v5Id = jdbc.sql("""
@@ -136,8 +138,12 @@ class InquiryCatalogMigrationTests {
 
         var detail = inquiries.findBySubmissionUuid(v5Uuid).orElseThrow().detail(json);
         assertThat(detail.schemaVersion()).isEqualTo(5);
-        assertThat(detail.snapshot().destination()).isEqualTo("Armenia");
-        assertThat(detail.snapshot().destinationKey()).isEqualTo("country/17");
+        assertThat(detail.tourTemplateId()).isNull();
+        assertThat(detail.serviceId()).isNull();
+        assertThat(detail.snapshot())
+                .extracting(InquirySnapshot::destination, InquirySnapshot::destinationKey, InquirySnapshot::partySize,
+                        InquirySnapshot::startDate, InquirySnapshot::endDate, InquirySnapshot::preferredMonth)
+                .containsExactly("Armenia", "country/17", 2, null, null, "2027-05");
 
         for (String invalidPayload : java.util.List.of(
                 """
@@ -160,8 +166,8 @@ class InquiryCatalogMigrationTests {
                         """
         )) {
             assertThatThrownBy(() -> InquirySnapshot.decode(5, invalidPayload, json))
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessage("Inquiry Snapshot version 5 requires a destination and canonical destination key");
+                    .hasRootCauseExactlyInstanceOf(IllegalArgumentException.class)
+                    .hasRootCauseMessage("Snapshot requires a destination label and canonical destination key");
         }
     }
 
@@ -178,10 +184,10 @@ class InquiryCatalogMigrationTests {
 
         long staffId = jdbc.sql("""
                 INSERT INTO staff_account (login, password_hash, enabled)
-                VALUES ('v19-creator', '{bcrypt}hash', true) RETURNING id
+                VALUES ('creator-creator', '{bcrypt}hash', true) RETURNING id
                 """).query(Long.class).single();
 
-        // Historical rows allow NULL created_by, while populated values reference staff_account with ON DELETE RESTRICT.
+        // A creator is optional. A staff account used as a creator cannot be deleted.
         long tourId = jdbc.sql("INSERT INTO tour_template (pace) VALUES ('RELAXED') RETURNING id")
                 .query(Long.class).single();
         assertThat(jdbc.sql("SELECT created_by FROM tour_template WHERE id = :id").param("id", tourId)
@@ -196,19 +202,19 @@ class InquiryCatalogMigrationTests {
 
         long regionId = jdbc.sql("""
                 INSERT INTO region (region_key, name_hy, name_en, name_ru, display_order, created_by)
-                VALUES ('v19-region', 'Ռ', 'Region', 'Регион', 1, :staffId) RETURNING id
+                VALUES ('creator-region', 'Ռ', 'Region', 'Регион', 1, :staffId) RETURNING id
                 """).param("staffId", staffId).query(Long.class).single();
         long countryId = jdbc.sql("""
                 INSERT INTO country (region_id, country_key, name_hy, name_en, name_ru, display_order, created_by)
-                VALUES (:regionId, 'v19-country', 'Ե', 'Country', 'Страна', 1, :staffId) RETURNING id
+                VALUES (:regionId, 'creator-country', 'Ե', 'Country', 'Страна', 1, :staffId) RETURNING id
                 """).param("regionId", regionId).param("staffId", staffId).query(Long.class).single();
         jdbc.sql("""
                 INSERT INTO subregion (country_id, subregion_key, name_hy, name_en, name_ru, display_order, created_by)
-                VALUES (:countryId, 'v19-subregion', 'Ե', 'Subregion', 'Субрегион', 1, :staffId)
+                VALUES (:countryId, 'creator-subregion', 'Ե', 'Subregion', 'Субрегион', 1, :staffId)
                 """).param("countryId", countryId).param("staffId", staffId).update();
         jdbc.sql("""
                 INSERT INTO service_template (service_key, display_order, created_by)
-                VALUES ('v19-service', 1, :staffId)
+                VALUES ('creator-service', 1, :staffId)
                 """).param("staffId", staffId).update();
         jdbc.sql("""
                 INSERT INTO blog_article (article_date, created_by)
@@ -223,19 +229,19 @@ class InquiryCatalogMigrationTests {
     void shouldCascadeOwnedEditorialChildrenAndRestrictDependenciesOnDelete(@Autowired JdbcClient jdbc) {
         long regionId = jdbc.sql("""
                 INSERT INTO region (region_key, name_hy, name_en, name_ru, display_order)
-                VALUES ('v20-region', 'Ռ', 'V20 Region', 'Регион', 1) RETURNING id
+                VALUES ('delete-region', 'Ռ', 'Region', 'Регион', 1) RETURNING id
                 """).query(Long.class).single();
         long countryId = jdbc.sql("""
                 INSERT INTO country (region_id, country_key, name_hy, name_en, name_ru, display_order)
-                VALUES (:regionId, 'v20-country', 'Ե', 'V20 Country', 'Страна', 1) RETURNING id
+                VALUES (:regionId, 'delete-country', 'Ե', 'Country', 'Страна', 1) RETURNING id
                 """).param("regionId", regionId).query(Long.class).single();
         long subregionId = jdbc.sql("""
                 INSERT INTO subregion (country_id, subregion_key, name_hy, name_en, name_ru, display_order)
-                VALUES (:countryId, 'v20-subregion', 'Ե', 'V20 Subregion', 'Субрегион', 1) RETURNING id
+                VALUES (:countryId, 'delete-subregion', 'Ե', 'Subregion', 'Субрегион', 1) RETURNING id
                 """).param("countryId", countryId).query(Long.class).single();
         long tagId = jdbc.sql("""
                 INSERT INTO tag (code, category, label_hy, label_en, label_ru)
-                VALUES ('v20-tag', 'INTEREST', 'Հ', 'V20 Tag', 'Тег') RETURNING id
+                VALUES ('delete-tag', 'INTEREST', 'Հ', 'Tag', 'Тег') RETURNING id
                 """).query(Long.class).single();
 
         long tourId = jdbc.sql("INSERT INTO tour_template (pace) VALUES ('MODERATE') RETURNING id")
@@ -271,10 +277,10 @@ class InquiryCatalogMigrationTests {
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("tour_template_subregion_tour_template_id_country_id_fkey");
 
-        // V20 replaces V15 country-side CASCADE with RESTRICT so assigned tours block country deletion.
+        // Assigned tours block country deletion.
         long assignedOnlyCountryId = jdbc.sql("""
                 INSERT INTO country (region_id, country_key, name_hy, name_en, name_ru, display_order)
-                VALUES (:regionId, 'v20-country-assigned', 'Ե', 'V20 Assigned Country', 'Страна 2', 2) RETURNING id
+                VALUES (:regionId, 'delete-country-assigned', 'Ե', 'Assigned Country', 'Страна 2', 2) RETURNING id
                 """).param("regionId", regionId).query(Long.class).single();
         jdbc.sql("INSERT INTO tour_template_country (tour_template_id, country_id) VALUES (:tourId, :countryId)")
                 .param("tourId", tourId).param("countryId", assignedOnlyCountryId).update();
@@ -310,7 +316,7 @@ class InquiryCatalogMigrationTests {
 
         // Service and blog translations cascade on parent delete.
         long serviceId = jdbc.sql("""
-                INSERT INTO service_template (service_key, display_order) VALUES ('v20-service', 1) RETURNING id
+                INSERT INTO service_template (service_key, display_order) VALUES ('delete-service', 1) RETURNING id
                 """).query(Long.class).single();
         jdbc.sql("""
                 INSERT INTO service_translation (service_template_id, language, status, title)

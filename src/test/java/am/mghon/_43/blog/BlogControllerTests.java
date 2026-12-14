@@ -1,5 +1,6 @@
 package am.mghon._43.blog;
 
+import am.mghon._43.PostgresIntegrationTest;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
@@ -18,7 +19,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.nio.charset.StandardCharsets;
@@ -45,7 +45,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "inquiry.notifications.scheduled=false"
 })
 @AutoConfigureMockMvc
-@Testcontainers
+@PostgresIntegrationTest
 @Transactional
 class BlogControllerTests {
     @Container

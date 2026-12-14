@@ -1,0 +1,398 @@
+{
+  "tags": [
+    {
+      "code": "cultural-heritage",
+      "category": "INTEREST",
+      "hy": "Մշակութային ժառանգություն",
+      "en": "Cultural heritage",
+      "ru": "Культурное наследие"
+    },
+    {
+      "code": "natural-landscapes",
+      "category": "INTEREST",
+      "hy": "Բնապատկերներ",
+      "en": "Natural landscapes",
+      "ru": "Природные пейзажи"
+    },
+    {
+      "code": "local-cuisine",
+      "category": "INTEREST",
+      "hy": "Տեղական խոհանոց",
+      "en": "Local cuisine",
+      "ru": "Местная кухня"
+    },
+    {
+      "code": "economy-budget",
+      "category": "BUDGET_BAND",
+      "hy": "Խնայող",
+      "en": "Economy",
+      "ru": "Экономный"
+    },
+    {
+      "code": "standard-budget",
+      "category": "BUDGET_BAND",
+      "hy": "Միջին",
+      "en": "Midrange",
+      "ru": "Средний"
+    },
+    {
+      "code": "premium-budget",
+      "category": "BUDGET_BAND",
+      "hy": "Բարձր",
+      "en": "Premium",
+      "ru": "Премиум"
+    },
+    {
+      "code": "solo-travel",
+      "category": "GROUP_TYPE",
+      "hy": "Մենակ",
+      "en": "Solo",
+      "ru": "В одиночку"
+    },
+    {
+      "code": "couples-travel",
+      "category": "GROUP_TYPE",
+      "hy": "Զույգով",
+      "en": "As a couple",
+      "ru": "Вдвоём"
+    },
+    {
+      "code": "family-travel",
+      "category": "GROUP_TYPE",
+      "hy": "Ընտանիքով",
+      "en": "With family",
+      "ru": "С семьёй"
+    },
+    {
+      "code": "small-group-travel",
+      "category": "GROUP_TYPE",
+      "hy": "Փոքր խմբով",
+      "en": "With a small group",
+      "ru": "Небольшой группой"
+    }
+  ],
+  "questions": [
+    {
+      "key": "traveler-interests",
+      "category": "INTEREST",
+      "answerType": "MULTIPLE_CHOICE",
+      "order": 10,
+      "active": true,
+      "required": true,
+      "hy": "Ի՞նչ եք սիրում անել ճանապարհորդելիս։",
+      "en": "What do you enjoy when you travel?",
+      "ru": "Что вам нравится делать в путешествиях?",
+      "options": [
+        {
+          "key": "cultural-heritage",
+          "order": 10,
+          "active": true,
+          "mappings": [
+            {
+              "tag": "cultural-heritage",
+              "weight": 1
+            }
+          ],
+          "hy": "Մշակութային ժառանգություն",
+          "en": "Cultural heritage",
+          "ru": "Культурное наследие"
+        },
+        {
+          "key": "natural-landscapes",
+          "order": 20,
+          "active": true,
+          "mappings": [
+            {
+              "tag": "natural-landscapes",
+              "weight": 1
+            }
+          ],
+          "hy": "Բնապատկերներ",
+          "en": "Natural landscapes",
+          "ru": "Природные пейзажи"
+        },
+        {
+          "key": "local-cuisine",
+          "order": 30,
+          "active": true,
+          "mappings": [
+            {
+              "tag": "local-cuisine",
+              "weight": 1
+            }
+          ],
+          "hy": "Տեղական խոհանոց",
+          "en": "Local cuisine",
+          "ru": "Местная кухня"
+        }
+      ]
+    },
+    {
+      "key": "traveler-pace",
+      "category": "PACE",
+      "answerType": "SINGLE_CHOICE",
+      "order": 20,
+      "active": true,
+      "required": false,
+      "hy": "Ի՞նչ տեմպ եք նախընտրում։",
+      "en": "What pace do you prefer?",
+      "ru": "Какой темп вы предпочитаете?",
+      "options": [
+        {
+          "key": "relaxed",
+          "order": 10,
+          "active": true,
+          "mappings": [
+            {
+              "tag": "relaxed",
+              "weight": 1
+            }
+          ]
+        },
+        {
+          "key": "moderate",
+          "order": 20,
+          "active": true,
+          "mappings": [
+            {
+              "tag": "moderate",
+              "weight": 1
+            }
+          ]
+        },
+        {
+          "key": "active",
+          "order": 30,
+          "active": true,
+          "mappings": [
+            {
+              "tag": "active",
+              "weight": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "traveler-budget",
+      "category": "BUDGET_BAND",
+      "answerType": "SINGLE_CHOICE",
+      "order": 30,
+      "active": true,
+      "required": false,
+      "hy": "Ո՞ր բյուջեն է ձեզ հարմար։",
+      "en": "What budget suits you?",
+      "ru": "Какой бюджет вам подходит?",
+      "options": [
+        {
+          "key": "economy-budget",
+          "order": 10,
+          "active": true,
+          "mappings": [
+            {
+              "tag": "economy-budget",
+              "weight": 1
+            }
+          ],
+          "hy": "Խնայող",
+          "en": "Economy",
+          "ru": "Экономный"
+        },
+        {
+          "key": "standard-budget",
+          "order": 20,
+          "active": true,
+          "mappings": [
+            {
+              "tag": "standard-budget",
+              "weight": 1
+            }
+          ],
+          "hy": "Միջին",
+          "en": "Midrange",
+          "ru": "Средний"
+        },
+        {
+          "key": "premium-budget",
+          "order": 30,
+          "active": true,
+          "mappings": [
+            {
+              "tag": "premium-budget",
+              "weight": 1
+            }
+          ],
+          "hy": "Բարձր",
+          "en": "Premium",
+          "ru": "Премиум"
+        }
+      ]
+    },
+    {
+      "key": "traveler-group",
+      "category": "GROUP_TYPE",
+      "answerType": "SINGLE_CHOICE",
+      "order": 40,
+      "active": true,
+      "required": true,
+      "hy": "Ո՞ւմ հետ եք ճանապարհորդում։",
+      "en": "Who are you traveling with?",
+      "ru": "С кем вы путешествуете?",
+      "options": [
+        {
+          "key": "solo-travel",
+          "order": 10,
+          "active": true,
+          "mappings": [
+            {
+              "tag": "solo-travel",
+              "weight": 1
+            }
+          ],
+          "hy": "Մենակ",
+          "en": "Solo",
+          "ru": "В одиночку"
+        },
+        {
+          "key": "couples-travel",
+          "order": 20,
+          "active": true,
+          "mappings": [
+            {
+              "tag": "couples-travel",
+              "weight": 1
+            }
+          ],
+          "hy": "Զույգով",
+          "en": "As a couple",
+          "ru": "Вдвоём"
+        },
+        {
+          "key": "family-travel",
+          "order": 30,
+          "active": true,
+          "mappings": [
+            {
+              "tag": "family-travel",
+              "weight": 1
+            }
+          ],
+          "hy": "Ընտանիքով",
+          "en": "With family",
+          "ru": "С семьёй"
+        },
+        {
+          "key": "small-group-travel",
+          "order": 40,
+          "active": true,
+          "mappings": [
+            {
+              "tag": "small-group-travel",
+              "weight": 1
+            }
+          ],
+          "hy": "Փոքր խմբով",
+          "en": "With a small group",
+          "ru": "Небольшой группой"
+        },
+        {
+          "key": "no-preference",
+          "order": 50,
+          "active": true,
+          "hy": "Նախապատվություն չունեմ",
+          "en": "No preference",
+          "ru": "Без предпочтений",
+          "mappings": []
+        }
+      ]
+    },
+    {
+      "key": "traveler-region",
+      "category": "REGION",
+      "answerType": "SINGLE_CHOICE",
+      "order": 50,
+      "active": true,
+      "required": true,
+      "hy": "Ո՞ր մարզն եք ուզում այցելել։",
+      "en": "Which region would you like to visit?",
+      "ru": "Какой регион вы хотите посетить?",
+      "options": [
+        {
+          "key": "no-preference",
+          "order": 50,
+          "active": true,
+          "hy": "Նախապատվություն չունեմ",
+          "en": "No preference",
+          "ru": "Без предпочтений",
+          "mappings": []
+        }
+      ]
+    },
+    {
+      "key": "traveler-dates",
+      "category": "TRAVEL_DATES",
+      "answerType": "DATE_OR_MONTH",
+      "order": 60,
+      "active": true,
+      "required": false,
+      "hy": "Ե՞րբ եք ուզում ճանապարհորդել։",
+      "en": "When would you like to travel?",
+      "ru": "Когда вы хотите отправиться в путешествие?",
+      "options": []
+    }
+  ],
+  "weights": [
+    {
+      "tag": "cultural-heritage",
+      "weight": 1
+    },
+    {
+      "tag": "natural-landscapes",
+      "weight": 1
+    },
+    {
+      "tag": "local-cuisine",
+      "weight": 1
+    },
+    {
+      "tag": "economy-budget",
+      "weight": 1
+    },
+    {
+      "tag": "standard-budget",
+      "weight": 1
+    },
+    {
+      "tag": "premium-budget",
+      "weight": 1
+    },
+    {
+      "tag": "solo-travel",
+      "weight": 1
+    },
+    {
+      "tag": "couples-travel",
+      "weight": 1
+    },
+    {
+      "tag": "family-travel",
+      "weight": 1
+    },
+    {
+      "tag": "small-group-travel",
+      "weight": 1
+    },
+    {
+      "tag": "relaxed",
+      "weight": 1
+    },
+    {
+      "tag": "moderate",
+      "weight": 1
+    },
+    {
+      "tag": "active",
+      "weight": 1
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 package am.mghon._43.catalog;
 
+import am.mghon._43.PostgresIntegrationTest;
 import jakarta.servlet.RequestDispatcher;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,7 +11,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.util.Locale;
@@ -28,7 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "inquiry.notifications.scheduled=false"
 })
 @AutoConfigureMockMvc
-@Testcontainers
+@PostgresIntegrationTest
 @Transactional
 class DestinationCatalogControllerTests {
     @Container
@@ -84,7 +84,7 @@ class DestinationCatalogControllerTests {
     }
 
     @Test
-    void shouldListTheSameTourInEachAssignedCountryAndKeepTheLegacyDetailUrl() throws Exception {
+    void shouldListTheSameTourInEachAssignedCountryAndLinkToItsDetail() throws Exception {
         var region = region(null);
         var armenia = country(region, "Armenia", 1, null);
         var georgia = country(region, "Georgia", 2, new DestinationCover(new byte[]{1}, "image/png", 320, 180));
@@ -110,7 +110,7 @@ class DestinationCatalogControllerTests {
                     .andExpect(content().string(not(containsString("Unassigned trip"))));
         }
         mvc.perform(get("/tours/all").param("lang", "en"))
-                .andExpect(content().string(containsString("Unassigned trip")));
+                .andExpect(content().string(not(containsString("Unassigned trip"))));
         mvc.perform(get("/tours/{id}", shared.id()).param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Mountain trip")));
@@ -219,19 +219,17 @@ class DestinationCatalogControllerTests {
                 .andExpect(content().string(not(containsString(coastNorthKey))))
                 .andExpect(content().string(not(containsString(coastSouthKey))));
 
-        // Unassigned tour and general /callback include discuss and catalog countries without published tours,
-        // disambiguating duplicate slugs across regions by row ID.
-        for (var req : Set.of(
-                get("/callback").param("lang", "en"),
-                get("/callback").param("lang", "en").param("tourTemplateId", Long.toString(unassignedTour.id())))) {
-            mvc.perform(req)
-                    .andExpect(status().isOk())
-                    .andExpect(content().string(containsString("value=\"discuss\">Destination to discuss</option>")))
-                    .andExpect(content().string(containsString("<optgroup label=\"Caucasus\">")))
-                    .andExpect(content().string(containsString("<optgroup label=\"Middle East\">")))
-                    .andExpect(content().string(containsString("<option value=\"" + coastNorthKey + "\">Black Sea Coast</option>")))
-                    .andExpect(content().string(containsString("<option value=\"" + coastSouthKey + "\">Red Sea Coast</option>")));
-        }
+        mvc.perform(get("/callback").param("lang", "en").param("tourTemplateId", Long.toString(unassignedTour.id())))
+                .andExpect(status().isNotFound());
+
+        // General callbacks include discuss and countries without published tours.
+        mvc.perform(get("/callback").param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("value=\"discuss\">Destination to discuss</option>")))
+                .andExpect(content().string(containsString("<optgroup label=\"Caucasus\">")))
+                .andExpect(content().string(containsString("<optgroup label=\"Middle East\">")))
+                .andExpect(content().string(containsString("<option value=\"" + coastNorthKey + "\">Black Sea Coast</option>")))
+                .andExpect(content().string(containsString("<option value=\"" + coastSouthKey + "\">Red Sea Coast</option>")));
     }
 
     private Region region(DestinationCover cover) {

@@ -1,10 +1,35 @@
 # Running the Foundation slice
 
-Use JDK 25 and an existing PostgreSQL database. Set `SPRING_DATASOURCE_URL`
+Use JDK 25 and an empty PostgreSQL database. Set `SPRING_DATASOURCE_URL`
 (for example, `jdbc:postgresql://localhost:5432/tours`),
 `SPRING_DATASOURCE_USERNAME`, and `SPRING_DATASOURCE_PASSWORD` in the
-application and operator environments. Flyway runs the migration at startup.
+application and operator environments. Flyway installs the baseline at startup.
+No environment holds real data. V1–V24 are retired with no data migration and
+remain in Git history. See the [baseline migration plan](baseline-migration-plan.md).
 For local development, start the web app with `bash ./gradlew bootRun`.
+
+The datasource role must be able to create Flyway's history table and application
+objects in the `public` schema. As a database owner, grant the configured
+`SPRING_DATASOURCE_USERNAME` role the required schema privileges (the default role is `admin`):
+
+```sql
+GRANT USAGE, CREATE ON SCHEMA public TO admin;
+```
+
+If that role cannot install PostgreSQL extensions, have a database owner install
+`btree_gist` in the target database before starting the application:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS btree_gist;
+```
+
+## Initial editorial content
+
+Production ships without default tours, editorial tags, or questionnaire content.
+The baseline provides the fixed pace tags. The questionnaire stays unavailable
+until editors create the needed tags, questions, options, mappings, and weights,
+then reopen a valid definition. There is no bootstrap command or bundled definition
+file. Default questionnaire content exists only as a test fixture.
 
 ## Staff account operations
 

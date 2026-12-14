@@ -1,5 +1,6 @@
 package am.mghon._43.catalog;
 
+import am.mghon._43.PostgresIntegrationTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -14,7 +15,6 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.time.LocalDate;
@@ -25,7 +25,7 @@ import java.util.TimeZone;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(properties = {"inquiry.retention.cron=-", "inquiry.notifications.scheduled=false"})
-@Testcontainers
+@PostgresIntegrationTest
 @Transactional
 @ParameterizedClass
 @ValueSource(strings = {"Pacific/Kiritimati", "America/Los_Angeles"})

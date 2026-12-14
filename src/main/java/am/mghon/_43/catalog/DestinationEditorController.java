@@ -22,7 +22,6 @@ import static am.mghon._43.catalog.DestinationEditorForms.*;
 @RequestMapping("/staff/editor")
 class DestinationEditorController {
     private static final String DESTINATIONS = "/staff/editor/destinations";
-    private static final String RECONCILIATION = DESTINATIONS + "/reconciliation";
     private final DestinationEditorService editor;
 
     DestinationEditorController(DestinationEditorService editor) {
@@ -40,8 +39,6 @@ class DestinationEditorController {
             model.addAttribute("domainError", "editor.error.countryRequired");
         } else if (error.fields().contains("subregionIds")) {
             model.addAttribute("domainError", "editor.destination.invalidSubregion");
-        } else if (error.fields().contains("target")) {
-            model.addAttribute("domainError", "editor.destination.reconciliation.invalidTarget");
         } else {
             model.addAttribute("domainError", "editor.destination.invalidCountry");
         }
@@ -99,30 +96,6 @@ class DestinationEditorController {
         model.addAttribute("language", language(locale));
         model.addAttribute("path", DESTINATIONS);
         return "editor/destinations";
-    }
-
-    @GetMapping("/destinations/reconciliation")
-    String reconciliation(Locale locale, Model model) {
-        return reconciliationPage(locale, model);
-    }
-
-    @PostMapping("/destinations/reconciliation/{tagId}")
-    String reconcile(@PathVariable long tagId, @Valid @ModelAttribute("form") ReconciliationForm form,
-                     BindingResult binding, Locale locale, Model model, HttpServletResponse response) {
-        if (!binding.hasErrors()) {
-            try {
-                editor.reconcile(tagId, form);
-                return "redirect:" + RECONCILIATION;
-            } catch (CatalogEditException error) {
-                showError(error, model, response);
-            }
-        } else {
-            model.addAttribute("targetError", "editor.destination.reconciliation.targetRequired");
-        }
-        model.addAttribute("failedTagId", tagId);
-        model.addAttribute("submittedTarget", form.target());
-        model.addAttribute("submittedRevision", form.revision());
-        return reconciliationPage(locale, model);
     }
 
     @GetMapping({
@@ -326,17 +299,6 @@ class DestinationEditorController {
         model.addAttribute("withdrawalLinks", List.of());
         model.addAttribute("form", new DeleteConfirmationForm(preview.revision()));
         return "editor/delete-confirmation";
-    }
-
-    private String reconciliationPage(Locale locale, Model model) {
-        var language = language(locale);
-        model.addAttribute("reconciliation", editor.reconciliation(language));
-        model.addAttribute("regions", editor.regions());
-        model.addAttribute("countries", editor.choices());
-        model.addAttribute("subregions", editor.subregionChoices());
-        model.addAttribute("language", language);
-        model.addAttribute("path", RECONCILIATION);
-        return "editor/destination-reconciliation";
     }
 
     private String creationPage(Long regionId, Long countryId, Locale locale, Model model) {

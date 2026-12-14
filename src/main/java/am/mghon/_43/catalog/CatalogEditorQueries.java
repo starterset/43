@@ -35,10 +35,10 @@ class CatalogEditorQueries {
 
     List<TagGroup> tagGroups() {
         var byCategory = tags().stream()
-                .filter(tag -> tag.category() != TagCategory.PACE && tag.category() != TagCategory.REGION)
+                .filter(tag -> tag.category() != TagCategory.PACE)
                 .collect(Collectors.groupingBy(Tag::category));
         return Arrays.stream(TagCategory.values())
-                .filter(category -> category != TagCategory.PACE && category != TagCategory.REGION
+                .filter(category -> category != TagCategory.PACE
                         && byCategory.containsKey(category))
                 .map(category -> new TagGroup(category, List.copyOf(byCategory.get(category))))
                 .toList();

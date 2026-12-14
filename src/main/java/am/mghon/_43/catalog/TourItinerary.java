@@ -15,7 +15,6 @@ import java.util.stream.Collectors;
  */
 public final class TourItinerary {
     private static final Pattern ACTIVITY = Pattern.compile("\\[\\[([a-z0-9]+(?:-[a-z0-9]+)*)\\|([^]]+)]]");
-    private static final Pattern NAMED_LINE = Pattern.compile("[A-Za-z0-9]+(?: [A-Za-z0-9]+)*");
     private static final Pattern WHITESPACE = Pattern.compile("(?U)\\s+");
 
     private TourItinerary() {
@@ -41,15 +40,11 @@ public final class TourItinerary {
         // Work from the end so edits preserve the offsets of earlier ranges in each text node.
         for (var activity : ranges.reversed()) {
             String replacement = unique.containsKey(activity.key()) ? substitutions.get(activity.key()) : null;
-            if (activity.explicit()) {
-                activity.line().replace(activity.labelEnd(), activity.end(), "");
-                if (replacement != null) {
-                    activity.line().replace(activity.labelStart(), activity.labelEnd(), replacement);
-                }
-                activity.line().replace(activity.start(), activity.labelStart(), "");
-            } else if (replacement != null) {
-                activity.line().replace(activity.start(), activity.end(), replacement);
+            activity.line().replace(activity.labelEnd(), activity.end(), "");
+            if (replacement != null) {
+                activity.line().replace(activity.labelStart(), activity.labelEnd(), replacement);
             }
+            activity.line().replace(activity.start(), activity.labelStart(), "");
         }
         for (Element inline : body.select("strong, em, u, a").reversed()) {
             if (inline.childNodeSize() == 0 || inline.wholeText().isEmpty()) {
@@ -70,7 +65,7 @@ public final class TourItinerary {
         var document = Jsoup.parseBodyFragment(RichText.sanitizeForRender(html));
         document.outputSettings().prettyPrint(false);
         Element body = document.body();
-        // Preserve line breaks in plain-text itineraries held in older questionnaire sessions.
+        // Preserve line breaks in plain-text itineraries.
         if (body.children().isEmpty() && body.wholeText().contains("\n")) {
             String[] lines = body.wholeText().split("\\R", -1);
             body.empty();
@@ -112,31 +107,14 @@ public final class TourItinerary {
 
     private static List<Activity> activityRanges(List<Line> lines) {
         var activities = new ArrayList<Activity>();
-        var named = new ArrayList<Activity>();
-        var explicitKeys = new HashSet<String>();
-        var exactNamedKeys = new HashSet<String>();
         for (Line line : lines) {
             var matcher = ACTIVITY.matcher(line.text);
             while (matcher.find()) {
                 String label = normalize(matcher.group(2));
-                explicitKeys.add(matcher.group(1));
                 activities.add(new Activity(line, matcher.group(1), label, matcher.start(), matcher.end(),
                         matcher.start(2), matcher.end(2)));
             }
-            String label = normalize(line.text.toString());
-            if (NAMED_LINE.matcher(label).matches()) {
-                String key = label.toLowerCase(Locale.ROOT).replace(' ', '-');
-                if (label.contentEquals(line.text)) {
-                    exactNamedKeys.add(key);
-                }
-                named.add(new Activity(line, key, label, 0, line.text.length(), 0, 0));
-            }
         }
-        // Exact legacy lines take precedence over lines matched after whitespace normalization.
-        named.stream().filter(activity -> !explicitKeys.contains(activity.key()))
-                .filter(activity -> !exactNamedKeys.contains(activity.key())
-                        || activity.label().contentEquals(activity.line().text))
-                .forEach(activities::add);
         return activities;
     }
 
@@ -157,9 +135,6 @@ public final class TourItinerary {
     }
 
     private record Activity(Line line, String key, String label, int start, int end, int labelStart, int labelEnd) {
-        boolean explicit() {
-            return labelStart != 0;
-        }
     }
 
     private record Segment(TextNode node, int start, int end) {

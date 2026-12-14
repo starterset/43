@@ -1,5 +1,6 @@
 package am.mghon._43.questionnaire;
 
+import am.mghon._43.PostgresIntegrationTest;
 import am.mghon._43.catalog.*;
 import am.mghon._43.questionnaire.QuestionnaireService.JourneyCounts;
 import am.mghon._43.recommendation.RecommendationService;
@@ -14,6 +15,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -21,7 +23,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.math.BigDecimal;
@@ -29,6 +30,7 @@ import java.time.LocalDate;
 import java.util.*;
 import java.util.regex.Pattern;
 
+import static am.mghon._43.HtmlMatchers.hasElement;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
@@ -44,7 +46,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "inquiry.submission-secret=test-only-key-with-at-least-32-bytes"
 })
 @AutoConfigureMockMvc
-@Testcontainers
+@PostgresIntegrationTest
+@Import(QuestionnaireFixtureLoader.class)
 @Transactional
 class QuestionnaireControllerTests {
     @Container
@@ -54,6 +57,8 @@ class QuestionnaireControllerTests {
     private static final Cookie ENGLISH = new Cookie("language", "en");
     @Autowired
     MockMvc mvc;
+    @Autowired
+    QuestionnaireFixtureLoader fixture;
     @Autowired
     QuestionnaireService service;
     @Autowired
@@ -82,6 +87,7 @@ class QuestionnaireControllerTests {
     CountryRepository countries;
     @Autowired
     SubregionRepository subregions;
+    private Country defaultDestination;
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry properties) {
@@ -131,6 +137,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldStartFromHomeAndResumeThroughCompletion() throws Exception {
+        fixture.load();
         var session = loadHomeQuestion();
         assertThat(state(session)).isNull();
         assertThat(service.journeyCounts()).isEqualTo(new JourneyCounts(0, 0, 0));
@@ -165,6 +172,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldRejectAnOutdatedHomeQuestionAfterReordering() throws Exception {
+        fixture.load();
         var session = loadHomeQuestion();
         var pace = service.questions().stream().filter(question -> question.key().equals("traveler-pace"))
                 .findFirst().orElseThrow();
@@ -182,6 +190,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldValidateAnEmptyHomeSubmissionWithoutRecordingAStart() throws Exception {
+        fixture.load();
         var session = loadHomeQuestion();
         mvc.perform(answer(session, 1, "interests"))
                 .andExpect(status().isOk())
@@ -192,9 +201,8 @@ class QuestionnaireControllerTests {
     }
 
     @Test
-    void shouldKeepHomeAlternativesAvailableWhenTheQuestionsAreRemoved() throws Exception {
-        var session = loadHomeQuestion();
-        service.questions().forEach(question -> updateQuestion(question, question.displayOrder(), false));
+    void shouldKeepHomeAlternativesAvailableOnTheEmptyBaseline() throws Exception {
+        var session = new MockHttpSession();
 
         mvc.perform(get("/").session(session).cookie(ENGLISH))
                 .andExpect(status().isOk())
@@ -234,6 +242,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldServeHomeWithinTheFirstPartyTransferBudget() throws Exception {
+        fixture.load();
         int heroBytes = responseBytes("/assets/home-landscape.webp");
         int assetBytes = heroBytes + responseBytes("/assets/tailwind.css") + responseBytes("/assets/htmx.min.js")
                 + responseBytes("/assets/logo.jpg") + responseBytes("/assets/site-header.js");
@@ -254,6 +263,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldRenderAFocusableHeadingForQuestionnaireSwapsInEveryLanguage() throws Exception {
+        fixture.load();
         var session = completeQuestionnaire();
         for (String lang : List.of("hy", "en", "ru")) {
             for (String path : List.of(step(2), RESULTS)) {
@@ -271,6 +281,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldRenderOnlyTheFirstThreeRankedMatchesInPrivateResults() throws Exception {
+        fixture.load();
         publish("First heritage match", "cultural-heritage", TourLanguage.EN);
         publish("Second heritage match", "cultural-heritage", TourLanguage.EN);
         publish("Third heritage match", "cultural-heritage", TourLanguage.EN);
@@ -302,6 +313,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldRenderAndSubmitEachStepWithoutJavaScriptAndDisplayPrivatePackagePricing() throws Exception {
+        fixture.load();
         var tour = publish("Heritage day trip", "cultural-heritage", TourLanguage.EN);
         rates.save(new SeasonalRate(tour, LocalDate.of(2028, 5, 1), LocalDate.of(2028, 5, 31), 42000));
         publish("Second heritage trip", "cultural-heritage", TourLanguage.EN);
@@ -350,6 +362,7 @@ class QuestionnaireControllerTests {
     @ParameterizedTest
     @ValueSource(strings = {"1", "999", "0001"})
     void shouldAcceptValidTravelerCountsForItineraryPreviews(String raw) throws Exception {
+        fixture.load();
         var tour = publish("Heritage trip", "cultural-heritage", TourLanguage.EN);
         var session = completeQuestionnaire();
 
@@ -361,6 +374,7 @@ class QuestionnaireControllerTests {
     @ParameterizedTest
     @ValueSource(strings = {"1000", "", "0", "-1", "1.5", "many", "1e2", "2147483648", "١", "+1", " 1", "0x1"})
     void shouldRejectInvalidTravelerCountsWithoutChangingThePreview(String raw) throws Exception {
+        fixture.load();
         var tour = publish("Heritage trip", "cultural-heritage", TourLanguage.EN);
         var session = completeQuestionnaire();
         var selections = Map.copyOf(state(session).selections);
@@ -377,6 +391,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldPreviewSubstitutionsAndExtrasAndRestoreTheEstimateWithoutJavaScript() throws Exception {
+        fixture.load();
         var tour = publish("Heritage trip", "cultural-heritage", TourLanguage.EN);
         rates.save(new SeasonalRate(tour, LocalDate.of(2028, 5, 1), LocalDate.of(2028, 5, 31), 100_000));
         tourOptions.create(tour.id(), "village", new TourOption.Values(TourOption.Kind.SUBSTITUTION,
@@ -388,7 +403,7 @@ class QuestionnaireControllerTests {
         mvc.perform(get(RESULTS).session(session).cookie(ENGLISH))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("hx-post=\"/questionnaire/results\"")))
-                .andExpect(content().string(containsString("inputmode=\"numeric\" min=\"1\" max=\"999\" step=\"1\"")))
+                .andExpect(hasElement("input[name=partySize][inputmode=numeric][min=1][max=999][step=1]"))
                 .andExpect(content().string(containsString("hx-history=\"false\"")))
                 .andExpect(content().string(containsString("aria-live=\"polite\"")))
                 .andExpect(content().string(containsString("Update estimate")))
@@ -435,6 +450,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldKeepOneMatchAndItsOptionsWithoutDisplayingPricesUntilDatesAreChosen() throws Exception {
+        fixture.load();
         var tour = publish("Only heritage match", "cultural-heritage", TourLanguage.EN);
         rates.save(new SeasonalRate(tour, LocalDate.of(2028, 5, 1), LocalDate.of(2028, 5, 31), 42_000));
         tourOptions.create(tour.id(), "lake", new TourOption.Values(TourOption.Kind.EXTRA,
@@ -457,6 +473,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldRejectOptionsFromAnotherTemplateWithoutChangingTheEstimate() throws Exception {
+        fixture.load();
         var tour = publish("Heritage trip", "cultural-heritage", TourLanguage.EN);
         var otherTour = publish("Other heritage trip", "cultural-heritage", TourLanguage.EN);
         rates.save(new SeasonalRate(tour, LocalDate.of(2028, 5, 1), LocalDate.of(2028, 5, 31), 100_000));
@@ -474,6 +491,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldRefreshTheResultsContentWhenAnEstimateTargetsAnUnlistedTour() throws Exception {
+        fixture.load();
         var tour = publish("Only heritage match", "cultural-heritage", TourLanguage.EN);
         var session = completeQuestionnaire();
 
@@ -489,6 +507,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldGoBackToThePreviousAnswerAcrossSkippedQuestions() throws Exception {
+        fixture.load();
         var session = enter();
         for (int number = 1; number <= 3; number++) {
             submitDefault(session, number);
@@ -504,6 +523,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldKeepTheMonthErrorLinkedToTheMonthField() throws Exception {
+        fixture.load();
         var session = enter();
         for (int number = 1; number <= 5; number++) {
             submitDefault(session, number);
@@ -518,6 +538,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldKeepQuoteAndRenderItineraryOptionsInEachLanguageWhenBaseIsUnknown() throws Exception {
+        fixture.load();
         var tour = publish("Heritage trip", "cultural-heritage", TourLanguage.EN);
         publishTranslation(tour, "Ուղևորություն", TourLanguage.HY);
         publishTranslation(tour, "Поездка", TourLanguage.RU);
@@ -551,6 +572,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldRejectAnOlderSelectionLinkOnTheSameShortlist() throws Exception {
+        fixture.load();
         var tour = publish("Heritage", "cultural-heritage", TourLanguage.EN);
         tourOptions.create(tour.id(), "village", new TourOption.Values(TourOption.Kind.SUBSTITUTION,
                 "forest-trail", "Գյուղ", "Village walk", "Деревня", -15_000));
@@ -570,6 +592,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldOpenTheCallbackWithThePreviewedActivityAndBothPrices() throws Exception {
+        fixture.load();
         var tour = publish("Heritage", "cultural-heritage", TourLanguage.EN);
         rates.save(new SeasonalRate(tour, LocalDate.of(2028, 5, 1), LocalDate.of(2028, 5, 31), 100_000));
         tourOptions.create(tour.id(), "village", new TourOption.Values(TourOption.Kind.SUBSTITUTION,
@@ -586,6 +609,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldIdentifyUnmappedSwapsAndLinkEditorsToEachAffectedTranslation() throws Exception {
+        fixture.load();
         accounts.save(StaffAccountFixtures.editor());
         var tour = publish("Heritage", "cultural-heritage", TourLanguage.EN);
         for (var language : List.of(TourLanguage.RU, TourLanguage.HY)) {
@@ -605,6 +629,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldRejectAnEarlierResultsLinkWhenTheSameTourAppearsInAnotherLanguage() throws Exception {
+        fixture.load();
         var tour = publish("Heritage trip", "cultural-heritage", TourLanguage.EN);
         publishTranslation(tour, "Поездка", TourLanguage.RU);
         var session = completeQuestionnaire();
@@ -616,6 +641,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldRefreshTheWholeResultsPageOnAStalePreview() throws Exception {
+        fixture.load();
         var tour = publish("Heritage trip", "cultural-heritage", TourLanguage.EN);
         var session = completeQuestionnaire();
         mvc.perform(get(RESULTS).session(session).cookie(ENGLISH)).andExpect(status().isOk());
@@ -642,6 +668,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldKeepTheFirstCompletionWhenAnAnswerIsRevisedOrTheLanguageChanges() throws Exception {
+        fixture.load();
         var heritage = publish("Heritage day trip", "cultural-heritage", TourLanguage.EN);
         publishTranslation(heritage, "Поездка к памятникам", TourLanguage.RU);
         publish("Nature day trip", "natural-landscapes", TourLanguage.EN);
@@ -677,6 +704,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldValidateRequiredAnswersChoicesAndDatesWithLocalizedErrors() throws Exception {
+        fixture.load();
         var session = enter();
         mvc.perform(answer(session, 1, "interests").header("HX-Request", "true"))
                 .andExpect(status().isOk())
@@ -709,6 +737,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldRefreshAnIneligibleStoredShortlistAndOfferAReferral() throws Exception {
+        fixture.load();
         var tour = publish("Heritage day trip", "cultural-heritage", TourLanguage.EN);
         var session = enter();
         for (int number = 1; number <= 6; number++) {
@@ -726,6 +755,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldRecordAnEmptyFirstResultAndAllowSkippingADate() throws Exception {
+        fixture.load();
         var session = enter();
         for (int number = 1; number <= 5; number++) {
             submitDefault(session, number);
@@ -758,6 +788,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldUseOnlyTheDesignatedRegionAnswerAfterEachRevision() throws Exception {
+        fixture.load();
         var regionEntity = regions.saveAndFlush(new Region("caucasus",
                 new DestinationNames("Կովկաս", "Caucasus", "Кавказ"), 10, null));
         var armenia = countries.saveAndFlush(new Country(regionEntity, "armenia",
@@ -766,13 +797,13 @@ class QuestionnaireControllerTests {
                 new DestinationNames("Լոռի", "Lori", "Лори"), 10));
         var tavush = subregions.saveAndFlush(new Subregion(armenia, "tavush",
                 new DestinationNames("Տավուշ", "Tavush", "Тавуш"), 20));
-        activateRegionOption("lori-region", lori);
-        activateRegionOption("tavush-region", tavush);
+        addRegionOption("lori-region", lori, 10);
+        addRegionOption("tavush-region", tavush, 20);
 
         var extra = new QuestionnaireQuestion("traveler-extra", QuestionnaireQuestion.Category.INTEREST,
                 QuestionnaireAnswerType.MULTIPLE_CHOICE, 70, true, false, "Extra", "Extra", "Extra");
         extra.addOption("excursion", 1, "Excursion", "Excursion", "Excursion")
-                .addMapping(new QuestionnaireTagKey(TagCategory.REGION, "tavush-region"), BigDecimal.ONE);
+                .addMapping(new QuestionnaireTagKey(TagCategory.INTEREST, "local-cuisine"), BigDecimal.ONE);
         questions.saveAndFlush(extra);
 
         var session = enter();
@@ -799,6 +830,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldInvalidateShortlistWhenTourDestinationsOrOptionTargetsChange() throws Exception {
+        fixture.load();
         accounts.save(StaffAccountFixtures.editor());
         var regionEntity = regions.saveAndFlush(new Region("caucasus",
                 new DestinationNames("Կովկաս", "Caucasus", "Кавказ"), 10, null));
@@ -808,8 +840,8 @@ class QuestionnaireControllerTests {
                 new DestinationNames("Լոռի", "Lori", "Лори"), 10));
         var tavush = subregions.saveAndFlush(new Subregion(armenia, "tavush",
                 new DestinationNames("Տավուշ", "Tavush", "Тавуш"), 20));
-        activateRegionOption("lori-region", lori);
-        activateRegionOption("tavush-region", tavush);
+        addRegionOption("lori-region", lori, 10);
+        addRegionOption("tavush-region", tavush, 20);
 
         var tour = publish("Lori walk", "cultural-heritage", TourLanguage.EN);
         tour.assignCountries(Set.of(armenia));
@@ -867,6 +899,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldLocalizeTheCallbackLink() throws Exception {
+        fixture.load();
         var session = enter();
         for (int number = 1; number <= 6; number++) {
             submitDefault(session, number);
@@ -902,6 +935,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldValidateOptionsAndMappingsAndFlagMissingWeights() throws Exception {
+        fixture.load();
         accounts.save(StaffAccountFixtures.editor());
         var regionEntity = regions.saveAndFlush(new Region("caucasus",
                 new DestinationNames("Կովկաս", "Caucasus", "Кавказ"), 10, null));
@@ -911,7 +945,7 @@ class QuestionnaireControllerTests {
                 new DestinationNames("Լոռի", "Lori", "Лори"), 10));
         var interests = questions.findByKey("traveler-interests").orElseThrow();
         var region = questions.findByKey("traveler-region").orElseThrow();
-        var lori = tags.findByCodeIn(Set.of("lori-region")).getFirst();
+        var relaxed = tags.findByCodeIn(Set.of("relaxed")).getFirst();
         var unmapped = tags.save(new Tag("editor-fixture"));
         String options = editorQuestionPath(interests) + "/options";
         String mappings = options + "/" + interests.options().getFirst().id() + "/mappings";
@@ -936,8 +970,12 @@ class QuestionnaireControllerTests {
                 .andExpect(content().string(containsString("Only the designated single-choice region question")));
         mvc.perform(optionPost(regionOption).param("target", "subregion:" + loriSub.id()))
                 .andExpect(redirectedUrl("/staff/editor/questionnaire"));
+        mvc.perform(editorPost(regionOption).param("key", "caucasus").param("order", "43").param("active", "true")
+                        .param("hy", "Կովկաս").param("en", "Caucasus").param("ru", "Кавказ")
+                        .param("target", "region:" + regionEntity.id()))
+                .andExpect(redirectedUrl("/staff/editor/questionnaire"));
 
-        mvc.perform(editorPost(mappings + "/0").param("tagId", lori.id().toString()).param("weight", "1"))
+        mvc.perform(editorPost(noPrefPath + "/mappings/0").param("tagId", relaxed.id().toString()).param("weight", "1"))
                 .andExpect(content().string(containsString("Only the designated single-choice region question")));
         mvc.perform(editorPost(mappings + "/0").param("tagId", "9999999"))
                 .andExpect(content().string(containsString("Choose an existing tag.")));
@@ -965,6 +1003,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldKeepFirstWeightSaveAndRankSubsequentResultsWithTheNewWeight() throws Exception {
+        fixture.load();
         accounts.save(StaffAccountFixtures.editor());
         var heritage = publish("Heritage day trip", "cultural-heritage", TourLanguage.EN);
         var nature = publish("Nature day trip", "natural-landscapes", TourLanguage.EN);
@@ -994,6 +1033,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldEditExistingQuestionAndOptionCopyWithoutChangingTheirKeys() throws Exception {
+        fixture.load();
         accounts.save(StaffAccountFixtures.editor());
         var question = questions.findByKey("traveler-interests").orElseThrow();
         String path = editorQuestionPath(question);
@@ -1023,15 +1063,11 @@ class QuestionnaireControllerTests {
         assertThat(saved.options().getFirst().label(TourLanguage.RU)).isEqualTo("Новый вариант");
     }
 
-    private void activateRegionOption(String optionKey, Subregion subregion) {
+    private void addRegionOption(String optionKey, Subregion subregion, int order) {
         var regionQuestion = questions.findByKey("traveler-region").orElseThrow();
-        var option = regionQuestion.options().stream()
-                .filter(candidate -> optionKey.equals(candidate.key()))
-                .findFirst().orElseThrow();
-        option.update(option.displayOrder(), true, option.label(TourLanguage.HY),
-                option.label(TourLanguage.EN), option.label(TourLanguage.RU));
-        option.assignSubregionTarget(subregion);
-        questions.saveAndFlush(regionQuestion);
+        service.saveOption(regionQuestion.id(), 0, new QuestionnaireEditorForms.Option(
+                optionKey, order, true, subregion.names().in(TourLanguage.HY), subregion.names().in(TourLanguage.EN),
+                subregion.names().in(TourLanguage.RU), "subregion:" + subregion.id(), null));
     }
 
     @Test
@@ -1056,6 +1092,7 @@ class QuestionnaireControllerTests {
 
     @Test
     void shouldEnforceRoleCsrfAndConfirmationForQuestionnaireDeleteAndReopen() throws Exception {
+        fixture.load();
         accounts.save(StaffAccountFixtures.editor());
         accounts.save(StaffAccountFixtures.agent());
         var interests = questions.findByKey("traveler-interests").orElseThrow();
@@ -1087,7 +1124,8 @@ class QuestionnaireControllerTests {
     }
 
     @Test
-    void shouldCascadeDeletesMarkUnavailableAndRequireValidSixToEightQuestionFlowToReopen() throws Exception {
+    void shouldCascadeDeletesMarkUnavailableAndRejectReopeningAnInvalidFlow() throws Exception {
+        fixture.load();
         accounts.save(StaffAccountFixtures.editor());
         var interests = questions.findByKey("traveler-interests").orElseThrow();
         var firstOption = interests.options().getFirst();
@@ -1147,48 +1185,11 @@ class QuestionnaireControllerTests {
         mvc.perform(editorPost("/staff/editor/questionnaire/reopen").param("revision", invalidReopenRev))
                 .andExpect(status().isConflict())
                 .andExpect(content().string(containsString("Cannot reopen the questionnaire")));
-
-        // Rebuild a valid 6-question flow: stays unavailable until editor explicitly reopens
-        for (int index = 1; index <= 6; index++) {
-            String key = "rebuilt-" + index;
-            mvc.perform(editorPost("/staff/editor/questionnaire/questions/0")
-                            .param("key", key).param("category", "INTEREST")
-                            .param("answerType", "SINGLE_CHOICE").param("order", Integer.toString(index * 10))
-                            .param("active", "false").param("required", "true")
-                            .param("hy", "Հարց " + index).param("en", "Question " + index).param("ru", "Вопрос " + index))
-                    .andExpect(redirectedUrl("/staff/editor/questionnaire"));
-            var created = questions.findByKey(key).orElseThrow();
-            String qPath = editorQuestionPath(created);
-            mvc.perform(optionPost(qPath + "/options/0")).andExpect(redirectedUrl("/staff/editor/questionnaire"));
-            mvc.perform(editorPost(qPath)
-                            .param("key", key).param("category", "INTEREST")
-                            .param("answerType", "SINGLE_CHOICE").param("order", Integer.toString(index * 10))
-                            .param("active", "true").param("required", "true")
-                            .param("hy", "Հարց " + index).param("en", "Question " + index).param("ru", "Вопрос " + index)
-                            .param("revision", editorRevision(qPath)))
-                    .andExpect(redirectedUrl("/staff/editor/questionnaire"));
-        }
-        entities.flush();
-        entities.clear();
-        assertThat(service.definition().available()).isFalse();
-        var statusBeforeReopen = service.editorDefinitionStatus();
-        assertThat(statusBeforeReopen.validToReopen()).isTrue();
-        mvc.perform(get("/staff/editor/questionnaire").with(user("editor")).cookie(ENGLISH))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("Reopen questionnaire")));
-
-        mvc.perform(editorPost("/staff/editor/questionnaire/reopen").param("revision", statusBeforeReopen.revision()))
-                .andExpect(redirectedUrl("/staff/editor/questionnaire"));
-        entities.flush();
-        entities.clear();
-        assertThat(service.definition().available()).isTrue();
-        mvc.perform(get("/").cookie(ENGLISH))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("Question 1")));
     }
 
     @Test
     void shouldRejectStaleSessionAndHomeDefinitionsBeforeAcceptingSteps() throws Exception {
+        fixture.load();
         accounts.save(StaffAccountFixtures.editor());
 
         // Case 1: Home page captures definitionRevision before an editor edits a question
@@ -1260,6 +1261,13 @@ class QuestionnaireControllerTests {
     private TourTemplate publish(String title, String tag, TourLanguage language) {
         var template = templates.save(new TourTemplate(TourPace.RELAXED, Set.copyOf(tags.findByCodeIn(Set.of(tag))),
                 Set.of(5)));
+        if (defaultDestination == null) {
+            var region = regions.save(new Region("test-region",
+                    new DestinationNames("Շրջան", "Region", "Регион"), 1, null));
+            defaultDestination = countries.save(new Country(region, "test-country",
+                    new DestinationNames("Երկիր", "Country", "Страна"), 1, null));
+        }
+        template.assignCountries(Set.of(defaultDestination));
         publishTranslation(template, title, language);
         return template;
     }

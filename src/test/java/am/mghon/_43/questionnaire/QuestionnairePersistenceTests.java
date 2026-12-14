@@ -1,12 +1,16 @@
 package am.mghon._43.questionnaire;
 
+import am.mghon._43.PostgresIntegrationTest;
+import am.mghon._43.catalog.Tag;
 import am.mghon._43.catalog.TagCategory;
+import am.mghon._43.catalog.TagRepository;
 import am.mghon._43.catalog.TourLanguage;
 import jakarta.persistence.EntityManager;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -14,7 +18,6 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import javax.sql.DataSource;
@@ -34,7 +37,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         "inquiry.retention.cron=-",
         "inquiry.notifications.scheduled=false"
 })
-@Testcontainers
+@PostgresIntegrationTest
+@Import(QuestionnaireFixtureLoader.class)
 @Transactional
 class QuestionnairePersistenceTests {
     @Container
@@ -43,7 +47,11 @@ class QuestionnairePersistenceTests {
     private static final QuestionnaireTagKey ACTIVE = new QuestionnaireTagKey(TagCategory.PACE, "active");
     private static final Instant START = Instant.parse("2027-05-01T10:00:00Z");
     @Autowired
+    QuestionnaireFixtureLoader fixture;
+    @Autowired
     Flyway flyway;
+    @Autowired
+    TagRepository tags;
     @Autowired
     QuestionnaireQuestionRepository questions;
     @Autowired
@@ -79,15 +87,65 @@ class QuestionnairePersistenceTests {
     }
 
     @Test
-    void shouldSeedSixActiveTravelerQuestionsAndScoringWeights() {
-        flyway.validate();
-        assertThat(flyway.info().applied()).anySatisfy(migration ->
-                assertThat(migration.getVersion().getVersion()).isEqualTo("7"));
+    void shouldLoadAndReopenTheLocalizedFixtureWithBaselinePaceTags() {
+        var fixedTags = tags.findAll();
+        fixture.load();
+        entities.flush();
+        entities.clear();
+
+        assertThat(service.definition().available()).isTrue();
+        assertThat(tags.findAll()).filteredOn(tag -> tag.category() != TagCategory.PACE).hasSize(10);
+        assertThat(tags.findAll()).filteredOn(tag -> tag.category() == TagCategory.PACE)
+                .extracting(Tag::id).containsExactlyInAnyOrderElementsOf(fixedTags.stream().map(Tag::id).toList());
+        var active = questions.findByActiveTrueOrderByDisplayOrderAscIdAsc();
+        assertThat(active.stream().flatMap(question -> question.options().stream())).hasSize(15);
+        assertThat(active.stream().flatMap(question -> question.options().stream())
+                .flatMap(option -> option.mappings().stream())).hasSize(13);
+        assertThat(active.get(4).options()).extracting(QuestionnaireOption::key).containsExactly("no-preference");
+        assertThat(active.get(4).options().getFirst().geographicTarget()).isEmpty();
+        assertThat(active.get(0).prompt(TourLanguage.HY)).isEqualTo("Ի՞նչ եք սիրում անել ճանապարհորդելիս։");
+        assertThat(active.get(0).prompt(TourLanguage.EN)).isEqualTo("What do you enjoy when you travel?");
+        assertThat(active.get(0).prompt(TourLanguage.RU)).isEqualTo("Что вам нравится делать в путешествиях?");
+        assertThat(weights.count()).isEqualTo(13);
         assertThat(questions.findByActiveTrueOrderByDisplayOrderAscIdAsc())
                 .extracting(QuestionnaireQuestion::key)
                 .containsExactly("traveler-interests", "traveler-pace", "traveler-budget",
                         "traveler-group", "traveler-region", "traveler-dates");
         assertThat(weights.findById(RELAXED).orElseThrow().weight()).isEqualByComparingTo(BigDecimal.ONE);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void shouldRollBackFixtureWritesWhenReopeningFailsAndPreserveExistingDefinitionData() {
+        var transaction = new TransactionTemplate(transactionManager);
+        long draftId = transaction.execute(status -> questions.save(question("existing-draft", 5, false)).id());
+        try {
+            var definition = fixture.definition();
+            var incomplete = new QuestionnaireFixtureLoader.Fixture(
+                    definition.tags(), definition.questions().subList(0, 5), definition.weights());
+
+            assertThatThrownBy(() -> fixture.load(incomplete))
+                    .isInstanceOf(QuestionnaireService.EditorError.class)
+                    .hasMessage("cannotReopen");
+            transaction.executeWithoutResult(status -> {
+                assertThat(questions.findAll()).singleElement().satisfies(draft -> {
+                    assertThat(draft.id()).isEqualTo(draftId);
+                    assertThat(draft.key()).isEqualTo("existing-draft");
+                    assertThat(draft.active()).isFalse();
+                });
+                assertThat(entities.createQuery("select count(o) from QuestionnaireOption o", Long.class)
+                        .getSingleResult()).isZero();
+                assertThat(entities.createQuery("select count(m) from QuestionnaireProfileMapping m", Long.class)
+                        .getSingleResult()).isZero();
+                assertThat(weights.count()).isZero();
+                assertThat(tags.findAll()).extracting(Tag::code)
+                        .containsExactlyInAnyOrder("relaxed", "moderate", "active");
+                assertThat(service.definition().available()).isFalse();
+                assertThat(service.definition().revision()).isEqualTo(1L);
+            });
+        } finally {
+            questions.deleteById(draftId);
+        }
     }
 
     @Test
@@ -185,7 +243,7 @@ class QuestionnairePersistenceTests {
     @Test
     void shouldRejectScoringKeyInWrongCategory() {
         assertSqlState("23503", () -> weights.saveAndFlush(
-                new QuestionnaireScoringWeight(new QuestionnaireTagKey(TagCategory.REGION, "relaxed"), BigDecimal.ONE)));
+                new QuestionnaireScoringWeight(new QuestionnaireTagKey(TagCategory.INTEREST, "relaxed"), BigDecimal.ONE)));
     }
 
     @Test
@@ -210,6 +268,16 @@ class QuestionnairePersistenceTests {
                     "id", "opaque_id", "started_at", "completed_at", "zero_match",
                     "archived_conversion", "archived_booking");
         }
+    }
+
+    @Test
+    void shouldRecordCompletionWhenTheClockMovesBehindTheStart() {
+        var opaqueId = UUID.randomUUID();
+        var start = Instant.parse("2099-01-01T00:00:00Z");
+        journeys.save(new QuestionnaireJourney(opaqueId, start));
+
+        assertThat(service.recordCompletion(opaqueId, false)).isTrue();
+        assertThat(journeys.findByOpaqueId(opaqueId).orElseThrow().completedAt()).isEqualTo(start);
     }
 
     @Test
@@ -259,12 +327,12 @@ class QuestionnairePersistenceTests {
     }
 
     @Test
-    void shouldApplyV21SingletonDefinitionRowAndEnforceConstraints() {
+    void shouldInstallAnUnavailableSingletonDefinitionAndEnforceConstraints() {
         flyway.validate();
-        assertThat(flyway.info().applied()).anySatisfy(migration ->
-                assertThat(migration.getVersion().getVersion()).isEqualTo("21"));
+        assertThat(flyway.info().applied()).singleElement().satisfies(migration ->
+                assertThat(migration.getVersion().getVersion()).isEqualTo("1"));
         var definition = definitions.findById(QuestionnaireDefinition.SINGLETON_ID).orElseThrow();
-        assertThat(definition.available()).isTrue();
+        assertThat(definition.available()).isFalse();
         assertThat(definition.revision()).isEqualTo(1L);
 
         var requiresNew = new TransactionTemplate(transactionManager);
@@ -283,6 +351,8 @@ class QuestionnairePersistenceTests {
 
     @Test
     void shouldCascadeDeletesWhilePreservingScoringWeightsAndJourneys() {
+        fixture.load();
+        long initialRevision = service.definition().revision();
         var opaqueId = UUID.randomUUID();
         journeys.save(new QuestionnaireJourney(opaqueId, START));
         entities.flush();
@@ -317,7 +387,7 @@ class QuestionnairePersistenceTests {
                 .setParameter("id", paceId).getSingleResult()).isZero();
         var afterQuestionDelete = definitions.findById(QuestionnaireDefinition.SINGLETON_ID).orElseThrow();
         assertThat(afterQuestionDelete.available()).isFalse();
-        assertThat(afterQuestionDelete.revision()).isEqualTo(3L);
+        assertThat(afterQuestionDelete.revision()).isEqualTo(initialRevision + 2);
 
         // Whole-definition delete clears remaining questions, options, mappings, and targets
         var defPreview = service.definitionDeletePreview();
@@ -332,7 +402,7 @@ class QuestionnairePersistenceTests {
                 .isZero();
         var afterDefinitionDelete = definitions.findById(QuestionnaireDefinition.SINGLETON_ID).orElseThrow();
         assertThat(afterDefinitionDelete.available()).isFalse();
-        assertThat(afterDefinitionDelete.revision()).isEqualTo(4L);
+        assertThat(afterDefinitionDelete.revision()).isEqualTo(initialRevision + 3);
 
         // Global scoring weights and journeys are preserved
         assertThat(weights.count()).isEqualTo(weightCountBefore);

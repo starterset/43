@@ -1,8 +1,8 @@
 package am.mghon._43.pages;
 
+import am.mghon._43.PostgresIntegrationTest;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.catalog.TranslationStatus;
-import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -13,7 +13,6 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.util.Locale;
@@ -29,14 +28,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest(properties = {"inquiry.retention.cron=-", "inquiry.notifications.scheduled=false",
         "inquiry.submission-secret=test-only-key-with-at-least-32-bytes"})
-@Testcontainers
+@PostgresIntegrationTest
 @Transactional
 class SitePagePersistenceTests {
     @Container
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
 
-    @Autowired
-    Flyway flyway;
     @Autowired
     SitePageRepository pages;
     @Autowired
@@ -48,22 +45,13 @@ class SitePagePersistenceTests {
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry properties) {
-        var previous = Flyway.configure()
-                .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
-                .target("13")
-                .load();
-        previous.migrate();
-        assertThat(previous.info().current().getVersion().getVersion()).isEqualTo("13");
-
         properties.add("spring.datasource.url", postgres::getJdbcUrl);
         properties.add("spring.datasource.username", postgres::getUsername);
         properties.add("spring.datasource.password", postgres::getPassword);
     }
 
     @Test
-    void shouldUpgradeFromV13AndSeedOnlyUnpublishedPageIdentities() {
-        flyway.validate();
-        assertThat(flyway.info().applied()).anyMatch(migration -> migration.getVersion().getVersion().equals("14"));
+    void shouldSeedOnlyUnpublishedPageIdentities() {
         var seededPages = pages.findAll();
         assertThat(seededPages).extracting(SitePage::key).containsExactlyInAnyOrder(ABOUT, CONTACTS);
         assertThat(seededPages).extracting(SitePage::contacts)

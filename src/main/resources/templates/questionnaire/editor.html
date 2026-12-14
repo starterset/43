@@ -63,7 +63,7 @@
                                 <span th:text="${mapping.weight()}"></span>
                                 <span th:if="${mapping.weight() == null}"
                                       th:text="#{editor.questionnaire.validation.missingMappingWeight}"></span>
-                                <span th:if="${key.category().name() != 'REGION' and !weights.containsKey(key)}"
+                                <span th:if="${!weights.containsKey(key)}"
                                       th:text="#{editor.questionnaire.validation.missingScoringWeight}"></span>
                             </li>
                         </ul>
@@ -77,7 +77,7 @@
     <h2 class="text-xl font-semibold" th:text="#{editor.questionnaire.weights}"></h2>
     <p th:if="${weights.isEmpty()}" th:text="#{editor.questionnaire.weights.empty}"></p>
     <ul class="space-y-4">
-        <li class="editor-row" th:each="tag : ${tags}" th:if="${tag.category().name() != 'REGION'}"
+        <li class="editor-row" th:each="tag : ${tags}"
             th:with="weight=${weights.get(new am.mghon._43.questionnaire.QuestionnaireTagKey(tag.category(), tag.code()))}">
             <a class="underline" th:href="@{${path + '/weights/' + tag.id()}}"
                th:text="${tag.label(language) + ' (' + tag.code() + ')'}"></a>

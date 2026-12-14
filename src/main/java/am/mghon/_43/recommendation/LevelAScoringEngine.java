@@ -22,9 +22,7 @@ public final class LevelAScoringEngine {
                                                              Map<TagKey, BigDecimal> scoringWeights) {
         Map<TagKey, BigDecimal> mappingSums = new HashMap<>();
         for (var mapping : profile.selectedMappings()) {
-            if (mapping.tagKey().category() != TagCategory.REGION) {
-                mappingSums.merge(mapping.tagKey(), mapping.weight(), BigDecimal::add);
-            }
+            mappingSums.merge(mapping.tagKey(), mapping.weight(), BigDecimal::add);
         }
 
         Map<TagKey, BigDecimal> products = new HashMap<>();
@@ -52,7 +50,7 @@ public final class LevelAScoringEngine {
     private static RankedResult score(Candidate candidate, Map<TagKey, BigInteger> profileWeights,
                                       BigInteger denominator) {
         var nonPaceTags = candidate.tagKeys().stream()
-                .filter(key -> key.category() != TagCategory.PACE && key.category() != TagCategory.REGION);
+                .filter(key -> key.category() != TagCategory.PACE);
         var pace = new TagKey(TagCategory.PACE, candidate.pace().tagCode());
         var reasons = Stream.concat(nonPaceTags, Stream.of(pace))
                 .filter(profileWeights::containsKey)

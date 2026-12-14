@@ -1,21 +1,25 @@
 package am.mghon._43.catalog;
 
+import am.mghon._43.PostgresIntegrationTest;
+import am.mghon._43.questionnaire.QuestionnaireFixtureLoader;
+import am.mghon._43.questionnaire.QuestionnaireQuestionRepository;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import javax.sql.DataSource;
 import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
 import java.util.HashMap;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -24,11 +28,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest(properties = {
-        "spring.flyway.locations=classpath:db/migration,classpath:db/destination-upgrade",
         "inquiry.retention.cron=-",
         "inquiry.notifications.scheduled=false"
 })
-@Testcontainers
+@PostgresIntegrationTest
+@Import(QuestionnaireFixtureLoader.class)
 @Transactional
 class DestinationCatalogPersistenceTests {
     @Container
@@ -45,7 +49,9 @@ class DestinationCatalogPersistenceTests {
     @Autowired
     TourTranslationRepository translations;
     @Autowired
-    CatalogService catalog;
+    QuestionnaireFixtureLoader fixture;
+    @Autowired
+    QuestionnaireQuestionRepository questions;
     @Autowired
     EntityManager entities;
     @Autowired
@@ -61,15 +67,6 @@ class DestinationCatalogPersistenceTests {
     private static void assertSqlState(String expected, Runnable write) {
         assertThatThrownBy(write::run).rootCause().isInstanceOfSatisfying(SQLException.class,
                 error -> assertThat(error.getSQLState()).isEqualTo(expected));
-    }
-
-    @Test
-    void shouldKeepTourFromBeforeUpgradeUnassignedAndVisibleInAllTours() {
-        assertThat(templates.findAll()).singleElement().satisfies(template ->
-                assertThat(template.countries()).isEmpty());
-        assertThat(catalog.list(Locale.ENGLISH)).extracting(CatalogService.TourCard::title)
-                .containsExactly("Legacy tour");
-        assertThat(regions.findPublished(TourLanguage.EN)).isEmpty();
     }
 
     @Test
@@ -176,48 +173,34 @@ class DestinationCatalogPersistenceTests {
         });
     }
 
-    @Test
-    void shouldEnforceTypedOptionTargetConstraintsAtDatabaseLevel() {
+    @ParameterizedTest
+    @ValueSource(strings = {"multiple", "no-preference", "non-geographic"})
+    void shouldEnforceTypedOptionTargetConstraintsAtDatabaseLevel(String invalidTarget) {
+        fixture.load();
         var region = region("caucasus", 10);
         var armenia = country(region, "armenia", 10);
         var lori = subregion(armenia, "lori", 10);
-        entities.flush();
+        var question = questions.findByKey("traveler-region").orElseThrow();
+        question.addOption("lori", 20, "Լոռի", "Lori", "Лори").assignSubregionTarget(lori);
+        questions.saveAndFlush(question);
 
-        // Single target constraint: cannot set both country and subregion.
-        assertSqlState("23514", () -> {
-            entities.createNativeQuery("""
-                            UPDATE questionnaire_option
-                            SET target_country_id = :c, target_subregion_id = :s
-                            WHERE option_key = 'lori-region'
-                            """)
-                    .setParameter("c", armenia.id())
-                    .setParameter("s", lori.id())
-                    .executeUpdate();
-        });
-
-        // No-preference must remain untargeted.
-        assertSqlState("23514", () -> {
-            entities.createNativeQuery("""
-                            UPDATE questionnaire_option o
-                            SET target_country_id = :c
-                            FROM questionnaire_question q
-                            WHERE o.question_id = q.id AND q.question_key = 'traveler-region' AND o.option_key = 'no-preference'
-                            """)
-                    .setParameter("c", armenia.id())
-                    .executeUpdate();
-        });
-
-        // Only traveler-region single-choice question can use geographic targets.
-        assertSqlState("23514", () -> {
-            entities.createNativeQuery("""
-                            UPDATE questionnaire_option o
-                            SET target_region_id = :r
-                            FROM questionnaire_question q
-                            WHERE o.question_id = q.id AND q.question_key = 'traveler-interests' AND o.option_key = 'cultural-heritage'
-                            """)
-                    .setParameter("r", region.id())
-                    .executeUpdate();
-        });
+        var update = switch (invalidTarget) {
+            case "multiple" -> entities.createNativeQuery("""
+                    UPDATE questionnaire_option
+                    SET target_country_id = :country
+                    WHERE option_key = 'lori'
+                    """).setParameter("country", armenia.id());
+            case "no-preference" -> entities.createNativeQuery("""
+                    UPDATE questionnaire_option SET target_country_id = :country
+                    WHERE option_key = 'no-preference'
+                    """).setParameter("country", armenia.id());
+            case "non-geographic" -> entities.createNativeQuery("""
+                    UPDATE questionnaire_option SET target_region_id = :region
+                    WHERE option_key = 'cultural-heritage'
+                    """).setParameter("region", region.id());
+            default -> throw new IllegalArgumentException(invalidTarget);
+        };
+        assertSqlState("23514", update::executeUpdate);
     }
 
     @Test

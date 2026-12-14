@@ -1,8 +1,8 @@
 # Admin and callback improvements
 
-Implement these increments in order. This plan records approved future behavior. Each increment
-activates its requirements when it ships. [PRD](PRD.md) describes the product outcomes and
-[PLAN](PLAN.md) tracks the slice order.
+This plan records the admin and callback requirements in delivery order. [PRD](PRD.md)
+describes the product outcomes and [PLAN](PLAN.md) tracks the slice order. The release installs
+the [new-database baseline](baseline-migration-plan.md) in an empty PostgreSQL database.
 
 For all form changes, validate submitted records on the server. JavaScript may improve feedback.
 Add interface and validation keys to all three bundles under `src/main/resources`
@@ -27,8 +27,8 @@ Use a flex-column body with `min-height: 100vh` followed by `100dvh` and a growi
 ## 2. Validate traveler count
 
 Require ASCII decimal digits representing 1–999 whole travelers on new callback submissions and
-itinerary previews. Validate before pricing. Preserve older positive counts in committed replays
-and snapshots. Use a labeled number input with `inputmode="numeric"` and `min="1" max="999" step="1"`.
+itinerary previews. Validate before pricing. Use a labeled number input with `inputmode="numeric"`
+and `min="1" max="999" step="1"`.
 Progressively enhance with 44 px minus/plus buttons. Preserve rejected raw input in a text input
 on validation redisplay and associate the field error.
 
@@ -51,20 +51,19 @@ for token refresh, carry forward the selected inputs, and require renewed consen
 changes. Keep personal information out of URLs. Preserve the signed assisted context and the
 existing conflict restart.
 
-- **Validation and migration.** Retain the persisted `TELEGRAM` username method. Add
-  `TELEGRAM_PHONE` to the method enum and database check in `V16__allow_telegram_phone.sql`.
-  Require a Telegram subtype on the new form. Accept the old username form shape for historical
-  replay. Validate one email address, or 5–32 ASCII letters, digits, and underscores with an
-  optional leading `@` for usernames. For all phone variants, remove spaces, hyphens, and
-  parentheses, then require `+` and 2–15 digits starting with 1–9. Ignore all unselected
+- **Validation.** Persist Telegram usernames as `TELEGRAM` and Telegram phone numbers as
+  `TELEGRAM_PHONE`. Require a Telegram subtype. Validate one email address, or 5–32 ASCII
+  letters, digits, and underscores with an optional leading `@` for usernames. For all phone
+  variants, remove spaces, hyphens, and parentheses, then require `+` and 2–15 digits starting
+  with 1–9. Ignore all unselected
   values. Replay compares normalized method and value, including Telegram subtype.
 - **Files.**
   `inquiry/{ContactMethod,InquiryForm,InquiryController,InquiryService,InquirySubmissionWriter,SubmissionKeys}.java`,
   `inquiry-{form,refresh,detail}.html`, and new `static/assets/inquiry-contact.js`. Add
   `inquiry.contact.{subtype,username,telegramPhone,update,changed}`, subtype errors, and an agent
-  display label for the new enum.
+  display label for the phone subtype.
 - **Done when.** `InquiryIntegrationTests` and `InquiryCatalogMigrationTests` cover each method
-  and subtype, hidden-field forgery, old rows, refresh, no-JS selection, and agent display.
+  and subtype, missing subtype, hidden-field forgery, refresh, no-JS selection, and agent display.
   Identical normalized submissions keep one inquiry and one notification. Changing the subtype
   or contact value produces HTTP 409.
 
@@ -72,28 +71,27 @@ existing conflict restart.
 
 Use a native single-select with localized region optgroups and country options. This supports
 native mobile and keyboard interaction without maintaining a searchable combobox. Include catalog
-countries with no published tours. General, service, zero-match, and legacy unassigned package
-flows offer “Destination to discuss”. A package with one assigned country prefills it. Multi-country
-packages require a choice from the assigned countries. Apply that rule on both direct and assisted
-packages. Validate eligibility on new writes. Use the non-committing form POST to switch language
+countries with no published tours. General, service, and zero-match flows offer “Destination to
+discuss”. Package callbacks require an assigned country. A package with one assigned country
+prefills it. Multi-country packages require a choice from the assigned countries. Apply that
+rule on both direct and assisted packages. Validate eligibility on new writes. Use the non-committing form POST to
+switch language
 while preserving the submitted country and other entered values.
 
-- **Snapshot and replay.** Write v5 for every new inquiry, freezing the submitted country identity (`country/<row-id>`)
-  or `discuss` and its server-resolved display name. V15 country slugs are
-  region-scoped. The row ID keeps replay independent of localized names and region keys. Existing
-  JSONB and version constraints support v5 without a schema migration. After signature verification,
-  look up the committed UUID before live catalog rules and Turnstile. Compare v1–v4 using historical
-  free-text normalization and v5 using canonical identity. Keep all other ADR 0004 comparisons and
-  use the same logic for a losing concurrent insert. Prompt an uncommitted old free-text form to
-  choose a destination and preserve its other entered fields.
+- **Snapshot and replay.** Write an immutable v5 snapshot for every inquiry, freezing the submitted
+  country identity (`country/<row-id>`) or `discuss` and its server-resolved display name. Country
+  slugs are region-scoped. The row ID keeps replay independent of localized names and region keys.
+  After signature verification, look up the committed UUID and compare canonical destination identity
+  before live catalog lookup and Turnstile. Apply the same comparison after a concurrent insert
+  conflict. Follow [ADR 0004](adr/0004-inquiry-submission-and-notification.md) for the other fields.
 - **Files.** `catalog/{CountryRepository,CatalogService}.java`,
   `inquiry/{InquiryForm,InquiryController,InquiryService,InquirySubmissionWriter,InquirySnapshot,AssistedInquiry}.java`,
   `inquiry-{form,detail,refresh}.html`, and `layout.html`. Add
   `inquiry.destination.{choose,discuss,invalid,unavailable}`. Reuse the package link in `tour-detail.html`.
 - **Done when.** `InquiryIntegrationTests`, `InquiryCatalogMigrationTests`, and
   `DestinationCatalogControllerTests` cover single and multi-country prefill, duplicate slugs,
-  forged options, an empty catalog, language changes, service and assisted flows, legacy detail
-  and replay, v5 replay after catalog changes, and a changed-key 409. Deploy v5 readers before writers.
+  forged options, an empty catalog, language changes, service and assisted flows, v5 snapshot detail
+  and replay after catalog changes, and a changed-key 409.
 
 ## 5. Separate tag name and type
 
@@ -106,44 +104,36 @@ HY/EN/RU labels, and the single derived pace. Validate all fields and picker ass
 - **Done when.** `CatalogEditorControllerTests` and `CatalogEditorTests` cover localized names,
   groups, stable IDs and codes, forged categories, and missing translations.
 
-## 6. Migrate geographic eligibility
+<a id="6-migrate-geographic-eligibility"></a>
 
-1. **Stage.** `V17__stage_destination_matching.sql` adds localized subregions, explicit
-   tour-to-subregion assignments constrained to an assigned parent country, typed option targets,
-   and a legacy crosswalk. An option has at most one geographic target. “No preference” has none.
-   Give editors a reconciliation view of actual legacy tag codes and IDs, translated names,
-   question options, and assigned tours. V7 may have suffixed a seed code to resolve a collision.
-   Require editors to identify each affected tour's countries when a legacy tag is too broad.
-2. **Cut over.** `V18__activate_destination_matching.sql` validates coverage, populates
-   memberships and option targets, and retains old tag IDs, mappings, assignments, and weights
-   as read-only history. Stop cutover on unresolved records. Serialize editorial writes during
-   the change. Derive country and region matches from assigned countries and exact Lori/Tavush
-   matches from subregion assignments. Filter in the active publication language before scoring.
-   Invalidate stale results and keep geography out of the scoring inputs and reasons.
-3. **Enforce publication.** Allow unassigned drafts. Require country assignment on publish,
-   republish, and edits to published copy. Keep previously published unassigned tours in All
-   tours with working detail and callback links. Allow their withdrawal and assignment edits.
-   Reject removal of the last published-tour country or edits that invalidate subregion membership.
+## 6. Match geographic eligibility
+
+Use live catalog regions, countries, and localized subregions for geographic matching. A tour's
+subregion assignment requires an assignment to its parent country. A geographic option has at
+most one typed target. “No preference” has none. Match a country directly, a region through the
+parent region of an assigned country, and a subregion through an explicit subregion assignment.
+Filter by active publication language and geographic eligibility before scoring. Invalidate stale
+results and keep geography out of scoring inputs and reasons.
+
+Allow unassigned drafts. Require country assignment on publish, republish, and edits to published
+copy. Require an assigned country for public listing, detail, package callbacks, and recommendations.
+Reject removal of the last published-tour country or edits that invalidate subregion membership.
 
 - **Files.**
-  `catalog/{Region,Country,TourTemplate,TourTemplateRepository,TourEditorService,DestinationEditorForms,DestinationEditorService,DestinationEditorController}.java`,
-  new `catalog/{Subregion,SubregionRepository,LegacyRegionMapping}.java`,
+  `catalog/{Region,Country,Subregion,SubregionRepository,TourTemplate,TourTemplateRepository,TourEditorService,DestinationEditorForms,DestinationEditorService,DestinationEditorController}.java`,
   `questionnaire/{QuestionnaireOption,QuestionnaireEditorForms,QuestionnaireService,QuestionnaireSession}.java`,
   `recommendation/{TravelerProfile,RecommendationService}.java`,
-  `editor/{tour,tour-countries,destination,destinations}.html`, new
-  `editor/destination-reconciliation.html`, and `questionnaire/editor-form.html`. Add
-  `editor.destination.{subregion,legacyKey,unresolved,assignCountry}`, target labels, and
-  `editor.error.countryRequired`.
-- **Done when.** `DestinationCatalogPersistenceTests`, `QuestionnaireSeedMigrationTests`,
-  `CatalogEditorTests`, `QuestionnaireControllerTests`, and `RecommendationServiceIntegrationTests`
-  verify reconciliation, unresolved data, code collisions, multi-country matches, region and country
-  targets, distinct Lori/Tavush matches, no preference, publication language, and original scoring.
+  `editor/{tour,tour-countries,destination,destinations}.html`, and `questionnaire/editor-form.html`.
+  Add subregion and target labels and `editor.error.countryRequired`.
+- **Done when.** `DestinationCatalogPersistenceTests`, `CatalogEditorTests`,
+  `QuestionnaireControllerTests`, and `RecommendationServiceIntegrationTests` verify assignment
+  constraints, multi-country matches, region and country targets, distinct Lori/Tavush matches,
+  no preference, publication language, and scoring.
 
 ## 7. Record creators and delete content
 
-Use `V19__record_editorial_creators.sql` for indexed `created_by` foreign keys to `staff_account`
-on tours, destinations, services, and articles, including subregions. Keep historical owners null.
-Use the authenticated creator for new staff records and preserve attribution after disablement.
+Use indexed `created_by` foreign keys to `staff_account` on tours, destinations, services, and
+articles, including subregions. Record the authenticated creator and preserve attribution after disablement.
 Any enabled editor may delete. Agent-only accounts receive 403, including former editors who
 created the content.
 
@@ -153,15 +143,15 @@ assignments and publication state in the confirmation revision, and require thei
 the same lock. An intervening edit or publish yields 409 on confirmation. Deletion that commits
 first yields 404 on later edits. Translate concurrent FK restrictions after rollback.
 
-| Item                       | Deletion behavior                                                                                                                                                              |
-|----------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Tour                       | Hard-delete when unreferenced, with owned translations, options, rates, seasons, and joins. An inquiry FK blocks deletion. Offer withdrawal.                                   |
-| Service                    | Hard-delete when unreferenced, with its translations. An inquiry FK blocks deletion. Offer withdrawal.                                                                         |
-| Article                    | Hard-delete with its translations.                                                                                                                                             |
-| Region, country, subregion | Block if there are child destinations, assigned tours, active questionnaire mappings, or required reconciliation records. Otherwise hard-delete, including in-row cover bytes. |
+| Item                       | Deletion behavior                                                                                                                             |
+|----------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
+| Tour                       | Hard-delete when unreferenced, with owned translations, options, rates, seasons, and joins. An inquiry FK blocks deletion. Offer withdrawal.  |
+| Service                    | Hard-delete when unreferenced, with its translations. An inquiry FK blocks deletion. Offer withdrawal.                                        |
+| Article                    | Hard-delete with its translations.                                                                                                            |
+| Region, country, subregion | Block if there are child destinations, assigned tours, or active questionnaire mappings. Otherwise hard-delete, including in-row cover bytes. |
 
-Use `V20__enforce_editorial_delete_dependencies.sql` to add owned-child cascades where needed and
-replace the V15 country-side assignment cascade with `RESTRICT`. Preserve the inquiry FKs.
+Cascade owned-child deletion where needed. Use `RESTRICT` on country-side tour assignment
+references and preserve the inquiry FKs.
 
 - **Files.**
   `catalog/{TourTemplate,Region,Country,Subregion,TourEditorService,DestinationEditorService,CatalogEditorController,DestinationEditorController,TourTemplateRepository,RegionRepository,CountryRepository,SubregionRepository}.java`,
@@ -173,16 +163,16 @@ replace the V15 country-side assignment cascade with `RESTRICT`. Preserve the in
   confirmation, dependencies, stale revisions, withdrawal, and unknown attribution.
 - **Done when.** `CatalogEditorTests`, `DestinationEditorTests`, `ServiceEditorTests`,
   `BlogEditorTests`, `StaffIntegrationTests`, and `InquiryCatalogMigrationTests` cover roles,
-  disabled and historical creators, CSRF, GET safety, concurrent edit/publish and inquiry creation,
-  dependent cleanup, restricted deletion, and historical agent detail.
+  disabled creators, CSRF, GET safety, concurrent edit/publish and inquiry creation,
+  dependent cleanup, restricted deletion, and committed inquiry detail.
 
 ## 8. Delete tags and questionnaire definitions
 
 Allow editor-only confirmed deletion. Protect fixed pace tags. Block any tag linked to a template,
-option mapping, scoring weight, or retained migration record. Show the blocking reference type.
+option mapping, or scoring weight. Show the blocking reference type.
 
-`V21__coordinate_questionnaire_definition_edits.sql` adds a singleton definition row with
-availability and revision. Definition writers lock it before child rows. Option deletion removes
+The baseline installs a singleton questionnaire definition row with availability set to unavailable
+and revision set to 1. Definition writers lock it before child rows. Option deletion removes
 its mappings. Question deletion removes its options and mappings. Whole-definition deletion clears
 the questions, options, mappings, and geographic targets in one transaction. Preserve global scoring
 weights, journeys, completion identifiers, attributed inquiries, and cohort outcomes. Mark an invalid
@@ -219,30 +209,28 @@ other attributes, scripts, styles, and embedded content. Retain visible text fro
 Treat HTML with only empty paragraphs, breaks, NBSP, or other whitespace as blank after sanitizing.
 [jsoup safelist sanitizer](https://jsoup.org/cookbook/cleaning-html/safelist-sanitizer)
 
-- **Migration.** `V22__convert_blog_body_to_safe_html.sql` normalizes CRLF/CR, escapes markup
-  and ampersands, splits on blank lines, wraps paragraphs, and preserves inline breaks with
-  `<br>`. Titles and summaries continue using escaped output.
+Titles and summaries use escaped output.
 - **Files.** `build.gradle`, new `foundation/RichText.java`,
   `blog/{BlogEditorController,BlogEditorService,BlogService,BlogController}.java`,
   `editor/translation.html`, `blog-detail.html`, Tailwind input and output, and
   `static/assets/{quill.js,quill.snow.css,quill.LICENSE,quill.js.LICENSE.txt,rich-text.js}`.
   Add `editor.richText.*` keys for controls, source help, link dialog, and errors.
 - **Done when.** New `foundation/RichTextTests`, `BlogEditorTests`, `BlogPersistenceTests`,
-  and `BlogControllerTests` cover server-side sanitization, invalid links, literal legacy
-  markup, formatting and line-break round trips, blank publication, and stale saves.
+  and `BlogControllerTests` cover server-side sanitization, invalid links, formatting and line-break
+  round trips, blank publication, and stale saves.
   Check keyboard, touch, JS-disabled, and HTMX editing before extending the component.
 
 ## 10. Extend rich text to tours and services
 
-1. `V23__convert_tour_copy_to_safe_html.sql` converts summary, whom it suits, signature experience,
-   and itinerary. Resolve explicit activity markers and legacy named lines in decoded logical
-   lines across inline formatting. Apply substitutions as text and sanitize the result.
-   Reject edits that orphan configured swaps. Freeze readable itinerary text and stable choice
-   keys in agent snapshots.
-2. `V24__convert_service_copy_to_safe_html.sql` converts summary, description, and CTA. Render
-   formatted CTA as a block followed by a localized callback button carrying service ID and
-   locale. Enable the shared editor by field so site-page copy stays plain text. Use the blog
-   migration and meaningful-text rules for both features.
+1. Store safe HTML for tour summary, whom it suits, signature experience, and itinerary.
+   Require explicit `[[key|label]]` markers for swappable activities and resolve them in decoded
+   logical lines across inline formatting. Keep ordinary itinerary text renderable. Apply
+   substitutions as text and sanitize the result. Reject edits that orphan configured swaps.
+   Freeze readable itinerary text and stable choice keys in v5 agent snapshots.
+2. Store safe HTML for service summary, description, and CTA. Render formatted CTA as a block
+   followed by a localized callback button carrying service ID and locale. Enable the shared
+   editor by field so site-page copy stays plain text. Use the blog sanitization and
+   meaningful-text rules for both features.
 
 - **Files.**
   `catalog/{CatalogEditorController,TourEditorService,CatalogService,TourItinerary,TourOptionEditorService}.java`,
@@ -254,16 +242,11 @@ Treat HTML with only empty paragraphs, breaks, NBSP, or other whitespace as blan
   Reuse rich-text keys and add `services.requestCallback` and an itinerary-reference error.
 - **Done when.** `TourItineraryTests`, `CatalogEditorTests`, `CatalogControllerTests`,
   `ServiceEditorTests`, `ServiceShowcaseTests`, `InquiryIntegrationTests`, and persistence
-  upgrade tests cover formatted fields, blank publication, stale saves, activity keys, unchanged
-  price adjustments, service callback routing, and safe historical detail rendering.
+  tests cover formatted fields, blank publication, stale saves, activity keys, unchanged
+  price adjustments, service callback routing, and safe v5 agent detail rendering.
 
-## Release checks and open input
+## Release checks
 
-Use JDK 25 and `bash ./gradlew testClasses test check` for Java increments. Test Flyway on fresh
-PostgreSQL Testcontainers and upgraded fixtures. Start bug fixes with a failing regression test.
-Coordinate each rich-text conversion with its readers and writers so older instances cannot overwrite
-converted text.
-
-The remaining deployment input is the mapping from installation-specific legacy region codes to
-catalog identities and affected tours' countries. The default is editor-reviewed reconciliation.
-Unresolved records block geographic cutover. The staging increment can ship first.
+Use JDK 25 and `bash ./gradlew testClasses test check` for Java increments. Verify the Flyway
+baseline and its constraints on fresh PostgreSQL Testcontainers. Start bug fixes with a failing
+regression test.

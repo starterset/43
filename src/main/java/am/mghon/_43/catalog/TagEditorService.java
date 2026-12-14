@@ -59,9 +59,6 @@ public class TagEditorService {
         if (name.contains("questionnaire_scoring_weight")) {
             return new CatalogEditException(DELETE_BLOCKED, "scoringWeights");
         }
-        if (name.contains("legacy_region_mapping")) {
-            return new CatalogEditException(DELETE_BLOCKED, "migrationRecords");
-        }
         return new CatalogEditException(DELETE_BLOCKED, "tourTemplates");
     }
 
@@ -135,7 +132,6 @@ public class TagEditorService {
         List<Long> templateIds = tags.findReferencingTemplateIds(tagId);
         List<Long> optionMappingIds = tags.findReferencingOptionMappingIds(code);
         boolean hasScoringWeight = tags.hasScoringWeight(code);
-        boolean hasMigrationRecord = tags.hasLegacyRegionMapping(tagId);
         var dependencies = new ArrayList<String>();
         if (!templateIds.isEmpty()) {
             dependencies.add("tourTemplates");
@@ -145,9 +141,6 @@ public class TagEditorService {
         }
         if (hasScoringWeight) {
             dependencies.add("scoringWeights");
-        }
-        if (hasMigrationRecord) {
-            dependencies.add("migrationRecords");
         }
         String rev = revision(
                 "tag",
@@ -159,8 +152,7 @@ public class TagEditorService {
                 tag.label(TourLanguage.RU),
                 templateIds,
                 optionMappingIds,
-                hasScoringWeight,
-                hasMigrationRecord);
+                hasScoringWeight);
         return new TagSnapshot(rev, List.copyOf(dependencies));
     }
 

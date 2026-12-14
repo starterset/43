@@ -1,5 +1,6 @@
 package am.mghon._43.pages;
 
+import am.mghon._43.PostgresIntegrationTest;
 import am.mghon._43.catalog.TranslationStatus;
 import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
@@ -19,7 +20,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.nio.charset.StandardCharsets;
@@ -45,7 +45,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {"inquiry.retention.cron=-", "inquiry.notifications.scheduled=false",
         "inquiry.submission-secret=test-only-key-with-at-least-32-bytes"})
 @AutoConfigureMockMvc
-@Testcontainers
+@PostgresIntegrationTest
 class SitePageStaffTests {
     @Container
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");

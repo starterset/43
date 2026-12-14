@@ -1,6 +1,8 @@
 # Personalized tours for Armenia and abroad
 
-**Goal.** Help travelers find a curated tour that fits them, adjust it, and reach an agent who already understands their choices. “Find my tour” is the primary action on the home page. Visitors can also browse the catalog or request a callback directly.
+**Goal.** Help travelers find a curated tour that fits them, adjust it, and reach an agent who already understands their
+choices. “Find my tour” is the primary action on the home page when the questionnaire is available. Visitors can also
+browse the catalog or request a callback directly.
 
 **Users.** Couples, families, solo travelers, and small groups explore trips. Agency specialists curate them. Editors publish content and tune recommendations. Agents handle inquiries and prepare final quotes. One staff account may hold both roles.
 
@@ -9,12 +11,12 @@
 ### Curated catalog
 
 Visitors browse broad destination regions, then countries, then the tours available in each country. Tours can
-appear under multiple countries. Show only branches with published tours in the active language. An **All tours**
-view includes published tours awaiting destination assignment, and individual tour URLs remain shareable.
+appear under multiple countries. Show only branches with published tours in the active language. The **All tours**
+view and shareable tour detail URLs require publication in the active language and at least one assigned country.
 
-Launch with 12 specialist-selected templates spanning Armenia and outbound destinations. Each published tour explains
-whom it suits, its pace, signature experience, itinerary, tags, suitable seasons, and indicative whole-package price in
-AMD when available. Each detail page offers personalization and a direct inquiry.
+Editors author 12 specialist-selected launch templates spanning Armenia and outbound destinations. Each published tour
+explains whom it suits, its pace, signature experience, itinerary, tags, suitable seasons, and indicative whole-package
+price in AMD when available. Each detail page offers personalization and a direct inquiry.
 
 ### Seasonal pricing
 
@@ -24,17 +26,21 @@ The departure date determines the whole-package rate. Editors cannot publish ove
 
 Target a three-minute mobile flow of 6–8 questions. Capture weighted interests, pace, budget band, and group type, plus
 one optional geographic preference and dates or a preferred month. Travelers can go back and revise answers before
-viewing results. Test the completion-time target with representative travelers before launch.
+viewing results. The production questionnaire starts unavailable. It opens when editors build a valid definition
+and reopen it. Default questionnaire content exists only as a test fixture. Test the completion-time target with
+representative travelers before launch.
 
 ### Ranked recommendations · Level A
 
-Show up to three tours published in the selected language, with reasons tied to the traveler’s answers and an indicative
-whole-package price where available. Keep the shortlist private. Individual public tour pages can be shared. If nothing
-fits, offer to revise answers or send the preferences to an agent.
+Show up to three tours published in the selected language with an assigned country. Match the requested geographic
+preference against live catalog regions, countries, and subregions. Show reasons tied to the traveler’s answers and an
+indicative whole-package price where available. Keep the shortlist private. Individual public tour pages can be shared.
+If nothing fits, offer to revise answers or send the preferences to an agent.
 
 ### Itinerary adjustments · Level B
 
-Suggest editor-defined activity swaps and optional excursions for the selected template. Before submission, show the
+Suggest editor-defined activity swaps and optional excursions for the selected template. Swappable activities require
+explicit `[[key|label]]` markers. Before submission, show the
 revised itinerary, the estimated whole-party total, and the estimated price per person, both in whole AMD. Apply each
 signed whole-AMD adjustment once per package. Add all selected adjustments to the base, floor the total at zero once,
 then divide by party size and round half up once for the per-person figure. Removing an option restores the itinerary
@@ -44,19 +50,21 @@ manual quote.
 ### Callback request
 
 Accept a catalog country or the predefined “Destination to discuss” option where offered, a date range or
-preferred month, 1–999 whole travelers, a name, and one contact method. A package with one assigned country
-prefills it. A multi-country package limits the choice to its assigned countries.
+preferred month, 1–999 whole travelers, a name, and one contact method. The general callback offers “Destination
+to discuss” even with an empty catalog. Package callbacks require an assigned country. A package with one
+assigned country prefills it. A multi-country package limits the choice to its assigned countries.
 
 Offer email, Telegram username or international phone number, WhatsApp, and international phone. Validate and
-retain only the selected contact. Require an initially unchecked consent box for follow-up through that channel.
+retain only the selected contact. Require a username or phone subtype for Telegram and an initially unchecked
+consent box for follow-up through the selected channel.
 
 ### Inquiry snapshot
 
 An inquiry from results preserves the profile, ranked tours, localized match reasons, and displayed base prices. Agents
 see the final itinerary, selected swaps and extras with their displayed labels and deltas, and both adjusted price
 figures or the quote request exactly as the traveler saw them. A zero-match referral preserves the profile and empty
-shortlist. New snapshots freeze destination identity and its localized display name. Direct inquiries work without a
-questionnaire. Agents can read earlier snapshots after editorial changes.
+shortlist. Immutable v5 snapshots freeze canonical destination identity and its localized display name. Direct
+inquiries work without a questionnaire. Agents can read committed v5 snapshots after editorial changes.
 
 ### Staff workspace
 
@@ -64,9 +72,9 @@ A designated agency operator uses a restricted command to create or disable staf
 
 Editors manage tours, translations, tags, questions, scoring weights, prices, itinerary options, and public content.
 They also manage translated region and country names, upload destination covers, and assign tours to countries.
-Questionnaire geography uses catalog regions, countries, and subregions. Require a country when publishing or
-saving edits to a published tour. Previously published tours awaiting assignment remain accessible. Show tag names
-and types separately, with tags grouped by type in the tour editor.
+Draft tours may be unassigned. Require a country when publishing or saving edits to a published tour. Show tag
+names and types separately, with tags grouped by type in the tour editor. Production ships without default tours,
+editorial tags, or questionnaire content.
 
 Record the creating staff account on new tours, destinations, services, and articles. Any enabled editor can
 confirm deletion of eligible content, unused tags, and questionnaire definitions. Withdraw tours and services

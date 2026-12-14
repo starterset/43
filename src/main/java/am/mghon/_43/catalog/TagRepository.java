@@ -26,9 +26,6 @@ public interface TagRepository extends JpaRepository<Tag, Long> {
     @Query("select case when count(w) > 0 then true else false end from QuestionnaireScoringWeight w where w.tagKey.key = :code")
     boolean hasScoringWeight(@Param("code") String code);
 
-    @Query("select case when count(m) > 0 then true else false end from LegacyRegionMapping m where m.tagId = :tagId")
-    boolean hasLegacyRegionMapping(@Param("tagId") long tagId);
-
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("delete from Tag t where t.id = :id")
     int deleteByIdReturningCount(@Param("id") long id);

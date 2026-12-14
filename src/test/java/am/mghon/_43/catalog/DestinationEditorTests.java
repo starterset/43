@@ -1,5 +1,9 @@
 package am.mghon._43.catalog;
 
+import am.mghon._43.PostgresIntegrationTest;
+import am.mghon._43.questionnaire.QuestionnaireAnswerType;
+import am.mghon._43.questionnaire.QuestionnaireQuestion;
+import am.mghon._43.questionnaire.QuestionnaireQuestionRepository;
 import am.mghon._43.staff.StaffAccount;
 import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
@@ -16,7 +20,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.util.List;
@@ -45,7 +48,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "inquiry.notifications.scheduled=false"
 })
 @AutoConfigureMockMvc
-@Testcontainers
+@PostgresIntegrationTest
 class DestinationEditorTests {
     @Container
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
@@ -58,11 +61,7 @@ class DestinationEditorTests {
     @Autowired
     TourTranslationRepository translations;
     @Autowired
-    TagRepository tags;
-    @Autowired
     RegionRepository regions;
-    @Autowired
-    LegacyRegionMappingRepository legacyMappings;
     @Autowired
     DestinationEditorService editor;
     @Autowired
@@ -71,6 +70,8 @@ class DestinationEditorTests {
     StaffAccountService staffService;
     @Autowired
     JdbcClient jdbc;
+    @Autowired
+    QuestionnaireQuestionRepository questions;
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry properties) {
@@ -111,7 +112,7 @@ class DestinationEditorTests {
         String country = create(region + "/countries", "Armenia");
         String subregion = create(country + "/subregions", "Lori");
         String assignment = assignmentPath(publish("Lake tour"));
-        for (String path : Set.of(DESTINATIONS, DESTINATIONS + "/new", DESTINATIONS + "/reconciliation", region,
+        for (String path : Set.of(DESTINATIONS, DESTINATIONS + "/new", region,
                 region + "/countries/new", country, country + "/subregions/new", subregion, assignment)) {
             mvc.perform(get(path)).andExpect(status().is3xxRedirection());
             mvc.perform(get(path).with(user("agent").roles("AGENT"))).andExpect(status().isForbidden());
@@ -294,52 +295,6 @@ class DestinationEditorTests {
     }
 
     @Test
-    void shouldRenderAndSaveLegacyRegionReconciliationRequiringCountriesForBroadTags() throws Exception {
-        String region = create(DESTINATIONS, "South Caucasus");
-        String armenia = create(region + "/countries", "Armenia");
-        String lori = create(armenia + "/subregions", "Lori");
-        var legacyTag = tags.save(new Tag("caucasus-broad", TagCategory.REGION, "Կովկաս", "Caucasus Wide", "Весь Кавказ"));
-        legacyMappings.save(new LegacyRegionMapping(legacyTag));
-        var tour = tours.save(new TourTemplate(TourPace.RELAXED, Set.of(legacyTag), Set.of()));
-        translations.save(CatalogFixtures.translation(tour, TourLanguage.EN, TranslationStatus.DRAFT, "Broad Legacy Tour"));
-
-        mvc.perform(get(DESTINATIONS + "/reconciliation").param("lang", "en").with(user("editor").roles("EDITOR")))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("lori-region")))
-                .andExpect(content().string(containsString("Caucasus Wide")))
-                .andExpect(content().string(containsString("Broad Legacy Tour")))
-                .andExpect(content().string(containsString("Unresolved")));
-
-        var row = editor.reconciliation(TourLanguage.EN).rows().stream()
-                .filter(candidate -> candidate.tagId() == legacyTag.id())
-                .findFirst().orElseThrow();
-        String postPath = DESTINATIONS + "/reconciliation/" + legacyTag.id();
-        mvc.perform(post(postPath).param("revision", row.revision()).param("target", "region:" + id(region))
-                        .with(user("editor").roles("EDITOR")).with(csrf()))
-                .andExpect(status().is3xxRedirection());
-        // Stale revision yields 409 Conflict.
-        mvc.perform(post(postPath).param("revision", row.revision()).param("target", "country:" + id(armenia))
-                        .with(user("editor").roles("EDITOR")).with(csrf()))
-                .andExpect(status().isConflict());
-
-        // Still unresolved for the broad tour until its countries are identified.
-        mvc.perform(get(DESTINATIONS + "/reconciliation").param("lang", "en").with(user("editor").roles("EDITOR")))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("Assign country")))
-                .andExpect(content().string(containsString(assignmentPath(tour.id()))));
-
-        String assignPath = assignmentPath(tour.id());
-        mvc.perform(post(assignPath).param("revision", revision(assignPath))
-                        .param("countryIds", Long.toString(id(armenia)))
-                        .with(user("editor").roles("EDITOR")).with(csrf()))
-                .andExpect(status().is3xxRedirection());
-        var updatedRow = editor.reconciliation(TourLanguage.EN).rows().stream()
-                .filter(candidate -> candidate.tagId() == legacyTag.id())
-                .findFirst().orElseThrow();
-        assertThat(updatedRow.ready()).isTrue();
-    }
-
-    @Test
     void shouldRecordCreatorsPreserveAfterDisablementAndRenderUnknownForHistoricalDestinations() throws Exception {
         String creatorLogin = "dest-creator-" + UUID.randomUUID().toString().substring(0, 8);
         accounts.save(StaffAccountFixtures.editor(creatorLogin));
@@ -478,40 +433,17 @@ class DestinationEditorTests {
 
         // Questionnaire option mapping blocks target destination deletion.
         String qRegion = create(DESTINATIONS, "Questionnaire Region");
-        long questionId = jdbc.sql("SELECT id FROM questionnaire_question WHERE question_key = 'traveler-region'")
-                .query(Long.class).single();
-        jdbc.sql("""
-                        INSERT INTO questionnaire_option
-                            (question_id, option_key, display_order, label_hy, label_en, label_ru, target_region_id)
-                        VALUES (:qId, :optKey, 99, 'Հ', 'Q Target', 'Ц', :regionId)
-                        """).param("qId", questionId).param("optKey", "q-target-" + UUID.randomUUID())
-                .param("regionId", id(qRegion)).update();
+        var question = new QuestionnaireQuestion("traveler-region", QuestionnaireQuestion.Category.REGION,
+                QuestionnaireAnswerType.SINGLE_CHOICE, 1, false, false, "Հ", "Region?", "Р");
+        question.addOption("q-target", 1, "Հ", "Q Target", "Ц")
+                .assignRegionTarget(regions.findById(id(qRegion)).orElseThrow());
+        questions.saveAndFlush(question);
         mvc.perform(post(qRegion + "/delete")
                         .param("revision", editor.regionDeletePreview(id(qRegion), TourLanguage.EN).revision())
                         .cookie(new Cookie("language", "en"))
                         .with(user("editor").roles("EDITOR")).with(csrf()))
                 .andExpect(status().isConflict())
                 .andExpect(content().string(containsString("Questionnaire option mappings targeting this destination")));
-
-        // Legacy region reconciliation record blocks target destination deletion.
-        String recRegion = create(DESTINATIONS, "Reconciliation Region");
-        var legacyTag = tags.save(new Tag("rec-block-" + UUID.randomUUID().toString().substring(0, 8),
-                TagCategory.REGION, "Հ", "Rec Block", "Блок"));
-        legacyMappings.save(new LegacyRegionMapping(legacyTag));
-        var row = editor.reconciliation(TourLanguage.EN).rows().stream()
-                .filter(candidate -> candidate.tagId() == legacyTag.id())
-                .findFirst().orElseThrow();
-        mvc.perform(post(DESTINATIONS + "/reconciliation/" + legacyTag.id())
-                        .param("revision", row.revision())
-                        .param("target", "region:" + id(recRegion))
-                        .with(user("editor").roles("EDITOR")).with(csrf()))
-                .andExpect(status().is3xxRedirection());
-        mvc.perform(post(recRegion + "/delete")
-                        .param("revision", editor.regionDeletePreview(id(recRegion), TourLanguage.EN).revision())
-                        .cookie(new Cookie("language", "en"))
-                        .with(user("editor").roles("EDITOR")).with(csrf()))
-                .andExpect(status().isConflict())
-                .andExpect(content().string(containsString("Legacy region reconciliation records targeting this destination")));
     }
 
     @Test

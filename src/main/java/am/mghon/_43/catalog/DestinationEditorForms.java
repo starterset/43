@@ -41,9 +41,4 @@ final class DestinationEditorForms {
             subregionIds = subregionIds == null ? Set.of() : subregionIds;
         }
     }
-
-    record ReconciliationForm(
-            @NotBlank(message = "{editor.destination.reconciliation.targetRequired}") String target,
-            @NotBlank(message = "{editor.error.STALE_EDIT}") String revision) {
-    }
 }

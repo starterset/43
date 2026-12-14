@@ -1,9 +1,12 @@
 package am.mghon._43.catalog;
 
+import am.mghon._43.PostgresIntegrationTest;
+import am.mghon._43.questionnaire.QuestionnaireAnswerType;
+import am.mghon._43.questionnaire.QuestionnaireQuestion;
+import am.mghon._43.questionnaire.QuestionnaireQuestionRepository;
+import am.mghon._43.questionnaire.QuestionnaireTagKey;
 import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
-import org.flywaydb.core.Flyway;
-import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -12,9 +15,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.CountDownLatch;
@@ -35,7 +38,7 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
         "inquiry.retention.cron=-",
         "inquiry.notifications.scheduled=false"
 })
-@Testcontainers
+@PostgresIntegrationTest
 class CatalogEditorTests {
     @Container
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
@@ -44,8 +47,6 @@ class CatalogEditorTests {
             "Travelers who enjoy hiking", "A picnic at the summit", "Follow the trail to the summit.");
     private static final TagLabels LABELS = new TagLabels("Արշավներ", "Hiking", "Пешие походы");
     private static final LocalDate MAY = LocalDate.of(2027, 5, 1);
-    @Autowired
-    Flyway flyway;
     @Autowired
     TourEditorService editor;
     @Autowired
@@ -58,6 +59,8 @@ class CatalogEditorTests {
     TourTranslationRepository translations;
     @Autowired
     TagRepository tags;
+    @Autowired
+    QuestionnaireQuestionRepository questions;
     @Autowired
     SeasonalRateRepository rates;
     @Autowired
@@ -98,10 +101,7 @@ class CatalogEditorTests {
     }
 
     @Test
-    void shouldMigrateACleanDatabaseAndSeedLocalizedPaceKeys() {
-        flyway.validate();
-        assertThat(flyway.info().applied()).anySatisfy(migration ->
-                assertThat(migration.getVersion()).isEqualTo(MigrationVersion.fromVersion("5")));
+    void shouldSeedLocalizedPaceKeys() {
         assertThat(tags.findAll().stream().filter(tag -> tag.category() == TagCategory.PACE))
                 .extracting(Tag::code)
                 .containsExactlyInAnyOrder(TourPace.RELAXED.tagCode(), TourPace.MODERATE.tagCode(),
@@ -141,7 +141,7 @@ class CatalogEditorTests {
     void shouldSanitizeTourCopyAndKeepConfiguredActivityKeysAcrossEdits() {
         long templateId = readyTemplate();
         var initial = new TranslationCopy("Forest tour", "<b>Summary</b><script>hidden()</script>",
-                "<p>Travelers</p>", "<p>Picnic</p>", "<p>Forest trail</p>");
+                "<p>Travelers</p>", "<p>Picnic</p>", "<p>[[forest-trail|Forest trail]]</p>");
         var draft = editor.saveTranslation(templateId, EN, Optional.empty(), initial);
         assertThat(draft.copy().summary()).isEqualTo("<strong>Summary</strong>");
         long optionId = optionEditor.create(templateId, "village",
@@ -149,13 +149,13 @@ class CatalogEditorTests {
                         "Գյուղ", "Village walk", "Деревня", -15000L));
 
         var formatted = new TranslationCopy(initial.title(), initial.summary(), initial.whomItSuits(),
-                initial.signatureExperience(), "<p><em>Forest</em>&nbsp;trail</p>");
+                initial.signatureExperience(), "<p>[[forest-trail|<em>Forest</em>&nbsp;trail]]</p>");
         var updated = editor.saveTranslation(templateId, EN, Optional.of(draft), formatted);
         assertEditError(STALE_EDIT, () -> editor.saveTranslation(templateId, EN, Optional.of(draft), initial));
         assertEditError(ITINERARY_REFERENCE,
                 () -> editor.saveTranslation(templateId, EN, Optional.of(updated),
                         new TranslationCopy(initial.title(), initial.summary(), initial.whomItSuits(),
-                                initial.signatureExperience(), "<p>Mountain trail</p>")), "itinerary");
+                                initial.signatureExperience(), "<p>Forest trail</p>")), "itinerary");
         assertThat(optionEditor.find(templateId, optionId)).hasValueSatisfying(option -> {
             assertThat(option.optionKey()).isEqualTo("village");
             assertThat(option.values().deltaAmd()).isEqualTo(-15000L);
@@ -298,9 +298,6 @@ class CatalogEditorTests {
         long tagId = tagEditor.createTag(code, TagCategory.GROUP_TYPE, LABELS);
         long interestId = createTag(TagCategory.INTEREST);
         long budgetId = createTag(TagCategory.BUDGET_BAND);
-        long regionTagId = createTag(TagCategory.REGION);
-        assertEditError(INVALID_VALUE,
-                () -> editor.createTemplate(DETAILS, Set.of(regionTagId)), "tagIds");
 
         long templateId = editor.createTemplate(DETAILS, Set.of(tagId, interestId, budgetId));
 
@@ -332,30 +329,18 @@ class CatalogEditorTests {
 
         assertThat(queries.tagGroups())
                 .allSatisfy(group -> {
-                    assertThat(group.category()).isNotIn(TagCategory.PACE, TagCategory.REGION);
+                    assertThat(group.category()).isNotIn(TagCategory.PACE);
                     assertThat(group.tags()).allSatisfy(groupedTag ->
                             assertThat(groupedTag.category()).isEqualTo(group.category()));
                 })
                 .extracting(CatalogEditorQueries.TagGroup::category)
                 .contains(TagCategory.INTEREST, TagCategory.BUDGET_BAND, TagCategory.GROUP_TYPE)
-                .doesNotContain(TagCategory.PACE, TagCategory.REGION);
+                .doesNotContain(TagCategory.PACE);
 
         long paceId = tags.findAll().stream().filter(candidate -> candidate.category() == TagCategory.PACE)
                 .findFirst().orElseThrow().id();
         assertEditError(INVALID_VALUE,
                 () -> editor.assignTags(templateId, savedTemplate, Set.of(paceId)), "tagIds");
-        assertEditError(INVALID_VALUE,
-                () -> editor.assignTags(templateId, savedTemplate, Set.of(regionTagId)), "tagIds");
-
-        // Editing tags preserves historical REGION tags already stored on the tour.
-        var historicalTour = templates.save(new TourTemplate(TourPace.MODERATE,
-                Set.of(tags.findById(regionTagId).orElseThrow(), tags.findById(interestId).orElseThrow()),
-                Set.of(5)));
-        var historicalValues = queries.template(historicalTour.id());
-        assertThat(historicalValues.tagIds()).containsExactly(interestId);
-        editor.assignTags(historicalTour.id(), historicalValues, Set.of(interestId, budgetId));
-        tx.executeWithoutResult(status -> assertThat(templates.findById(historicalTour.id()).orElseThrow().tags())
-                .extracting(Tag::id).containsExactlyInAnyOrder(regionTagId, interestId, budgetId));
     }
 
     @Test
@@ -633,12 +618,11 @@ class CatalogEditorTests {
         // Tag linked to a questionnaire option mapping is blocked
         long mappingTagId = createTag(TagCategory.INTEREST);
         Tag mappingTag = tags.findById(mappingTagId).orElseThrow();
-        long optionId = jdbc.sql("SELECT id FROM questionnaire_option LIMIT 1").query(Long.class).single();
-        jdbc.sql("""
-                        INSERT INTO questionnaire_profile_mapping (option_id, category, tag_key, weight)
-                        VALUES (:optionId, :category, :code, 1.0)
-                        """).param("optionId", optionId).param("category", mappingTag.category().name())
-                .param("code", mappingTag.code()).update();
+        var question = new QuestionnaireQuestion("delete-test-interest", QuestionnaireQuestion.Category.INTEREST,
+                QuestionnaireAnswerType.SINGLE_CHOICE, 1, false, false, "Հ", "Interest?", "И");
+        question.addOption("test-option", 1, "Հ", "Hike", "П")
+                .addMapping(new QuestionnaireTagKey(mappingTag.category(), mappingTag.code()), BigDecimal.ONE);
+        questions.saveAndFlush(question);
         var mappingPreview = tagEditor.deletePreview(mappingTagId, EN);
         assertThat(mappingPreview.dependencies()).containsExactly("optionMappings");
         assertEditError(DELETE_BLOCKED, () -> tagEditor.deleteTag(mappingTagId, mappingPreview.revision()),
@@ -655,14 +639,6 @@ class CatalogEditorTests {
         assertThat(weightPreview.dependencies()).containsExactly("scoringWeights");
         assertEditError(DELETE_BLOCKED, () -> tagEditor.deleteTag(weightTagId, weightPreview.revision()),
                 "scoringWeights");
-
-        // Tag linked to a retained legacy_region_mapping record is blocked
-        long legacyTagId = createTag(TagCategory.REGION);
-        jdbc.sql("INSERT INTO legacy_region_mapping (tag_id) VALUES (:tagId)").param("tagId", legacyTagId).update();
-        var legacyPreview = tagEditor.deletePreview(legacyTagId, EN);
-        assertThat(legacyPreview.dependencies()).containsExactly("migrationRecords");
-        assertEditError(DELETE_BLOCKED, () -> tagEditor.deleteTag(legacyTagId, legacyPreview.revision()),
-                "migrationRecords");
     }
 
     @Test

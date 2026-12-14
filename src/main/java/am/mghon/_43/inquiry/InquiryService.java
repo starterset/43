@@ -5,7 +5,6 @@ import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Validator;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
-import org.springframework.util.NumberUtils;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
@@ -33,23 +32,11 @@ class InquiryService {
         return submit(form, challenge, locale, () -> null);
     }
 
-    private static Integer historicalPartySize(String input) {
-        if (input == null) {
-            return null;
-        }
-        try {
-            // Match the integer conversion used before the form retained the raw input.
-            return NumberUtils.parseNumber(input, Integer.class);
-        } catch (IllegalArgumentException invalid) {
-            return null;
-        }
-    }
-
     Confirmation submit(InquiryForm form, String challenge, Locale locale, Supplier<HttpSession> session) {
         var key = keys.read(form.submissionKey());
         var original = details.findBySubmissionUuid(key.submissionUuid());
-        Integer partySize = original.isPresent() ? historicalPartySize(form.partySize()) : PartySize.parseNew(form.partySize());
-        if (partySize == null || partySize <= 0) {
+        Integer partySize = PartySize.parseNew(form.partySize());
+        if (partySize == null) {
             throw new Rejected("inquiry.error.partySize");
         }
         validator.validate(form).stream().findFirst().ifPresent(violation -> {
@@ -59,8 +46,8 @@ class InquiryService {
         if (key.assisted() && form.serviceId() != null) {
             throw new Rejected("inquiry.error.serviceSelection");
         }
-        InquirySnapshot snapshot = InquirySnapshot.from(form, partySize);
-        ContactMethod method = form.resolveContactMethod(original.isPresent());
+        var submittedFields = InquirySnapshot.SubmissionFields.from(form, partySize);
+        ContactMethod method = form.resolveContactMethod();
         if (method == null) {
             throw new Rejected("inquiry.error.telegramSubtype");
         }
@@ -74,7 +61,7 @@ class InquiryService {
             committed = original.get();
         } else {
             try {
-                return writer.create(key, form, snapshot, name, method, contact, challenge, locale, session);
+                return writer.create(key, form, submittedFields, name, method, contact, challenge, locale, session);
             } catch (DataIntegrityViolationException failure) {
                 // A competing insert can win after our lookup. The writer has rolled back,
                 // so this lookup can see the winner. Translate concurrent tour/service deletion
@@ -104,7 +91,7 @@ class InquiryService {
                 || !stored.contactValue().equals(contact) || stored.noticeVersion() != key.noticeVersion()
                 || !Objects.equals(stored.tourTemplateId(), form.tourTemplateId())
                 || !Objects.equals(stored.serviceId(), form.serviceId())
-                || !stored.snapshot().matchesSubmittedFields(stored.schemaVersion(), snapshot)
+                || !stored.snapshot().submittedFields().equals(submittedFields)
                 || !stored.snapshot().selectedOptionKeys().equals(form.selectedOptionKeys())) {
             throw new Rejected("inquiry.error.conflict");
         }

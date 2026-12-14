@@ -1,5 +1,6 @@
 package am.mghon._43.catalog;
 
+import am.mghon._43.PostgresIntegrationTest;
 import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
 import jakarta.servlet.RequestDispatcher;
@@ -15,9 +16,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -35,7 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "inquiry.notifications.scheduled=false"
 })
 @AutoConfigureMockMvc
-@Testcontainers
+@PostgresIntegrationTest
 @Transactional
 class CatalogControllerTests {
     private static final Pattern REVISION = Pattern.compile("name=\"revision\" value=\"([a-f0-9]+)\"");
@@ -59,6 +60,7 @@ class CatalogControllerTests {
     @Autowired
     StaffAccountRepository staff;
     private CatalogFixtures fixtures;
+    private Country destination;
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry properties) {
@@ -70,6 +72,14 @@ class CatalogControllerTests {
     @BeforeEach
     void createTours() {
         fixtures = CatalogFixtures.persist(templates, translations, rates, tags);
+        var region = regions.save(new Region("catalog-region",
+                new DestinationNames("Շրջան", "Region", "Регион"), 1, null));
+        destination = countries.save(new Country(region, "catalog-country",
+                new DestinationNames("Երկիր", "Country", "Страна"), 1, null));
+        for (var tour : List.of(fixtures.gap(), fixtures.partialMonth(), fixtures.splitMonth(),
+                fixtures.fullMonth(), fixtures.noRates())) {
+            tour.assignCountries(Set.of(destination));
+        }
     }
 
     @Test
@@ -254,6 +264,7 @@ class CatalogControllerTests {
     void shouldHideTagsWithoutALocalizedLabel() throws Exception {
         var tag = tags.save(new Tag("untranslated-tag"));
         var tour = templates.save(new TourTemplate(TourPace.ACTIVE, Set.of(tag), Set.of()));
+        tour.assignCountries(Set.of(destination));
         translations.save(CatalogFixtures.translation(tour, TourLanguage.EN, TranslationStatus.PUBLISHED, "Tour"));
         mvc.perform(get("/tours/{id}", tour.id()).param("lang", "en"))
                 .andExpect(status().isOk())
@@ -261,23 +272,15 @@ class CatalogControllerTests {
     }
 
     @Test
-    void shouldKeepGrandfatheredPublishedUnassignedTourInAllToursWithWorkingDetailAndCallbackLinks() throws Exception {
+    void shouldExcludePublishedTourWithoutAnAssignedCountry() throws Exception {
         var tour = templates.save(new TourTemplate(TourPace.RELAXED, Set.of(), Set.of(5)));
         translations.save(CatalogFixtures.translation(tour, TourLanguage.EN, TranslationStatus.PUBLISHED,
-                "Grandfathered Tour"));
+                "Unassigned Tour"));
 
-        mvc.perform(get("/tours/all").param("lang", "en"))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("Grandfathered Tour")))
-                .andExpect(content().string(containsString(tourLink(tour.id()))));
-        mvc.perform(get("/tours/{id}", tour.id()).param("lang", "en"))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("Grandfathered Tour")))
-                .andExpect(content().string(containsString(inquiryLink(tour.id(), ""))));
-        mvc.perform(get("/callback").param("tourTemplateId", Long.toString(tour.id()))
-                        .cookie(new Cookie("language", "en")))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("Grandfathered Tour")));
+        assertOmittedFromList(tour.id(), "en");
+        assertUnavailable(tour.id(), "en");
+        mvc.perform(get("/callback").param("tourTemplateId", Long.toString(tour.id())).param("lang", "en"))
+                .andExpect(status().isNotFound());
     }
 
     @Test

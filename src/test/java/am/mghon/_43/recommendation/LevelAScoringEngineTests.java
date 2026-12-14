@@ -20,8 +20,6 @@ import static am.mghon._43.recommendation.QuestionnaireFixtures.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class LevelAScoringEngineTests {
-    private static final TagKey LORI = new TagKey(TagCategory.REGION, "lori");
-    private static final TagKey TAVUSH = new TagKey(TagCategory.REGION, "tavush");
 
     private final LevelAScoringEngine engine = new LevelAScoringEngine();
 
@@ -166,18 +164,19 @@ class LevelAScoringEngineTests {
         long loriId = 10L;
         long tavushId = 20L;
         var regionAndHistory = new TravelerProfile(
-                List.of(mapping(LORI, "100"), mapping(HISTORY, "1")),
+                List.of(mapping(HISTORY, "1")),
                 Optional.of(new TravelerProfile.SubregionTarget(loriId)));
-        var weights = Map.of(LORI, weight("100"), HISTORY, weight("3"));
+        var weights = Map.of(HISTORY, weight("3"));
         var candidates = List.of(
-                new Candidate(1, Set.of(TAVUSH, HISTORY), TourPace.ACTIVE, Set.of(1L), Set.of(2L), Set.of(tavushId)),
-                new Candidate(2, Set.of(LORI), TourPace.ACTIVE, Set.of(1L), Set.of(2L), Set.of(loriId)),
-                new Candidate(3, Set.of(LORI, TAVUSH, HISTORY), TourPace.ACTIVE,
+                new Candidate(1, Set.of(HISTORY), TourPace.ACTIVE, Set.of(1L), Set.of(2L), Set.of(tavushId)),
+                new Candidate(2, Set.of(), TourPace.ACTIVE, Set.of(1L), Set.of(2L), Set.of(loriId)),
+                new Candidate(3, Set.of(HISTORY), TourPace.ACTIVE,
                         Set.of(1L), Set.of(2L), Set.of(loriId, tavushId)));
 
         assertThat(engine.rank(regionAndHistory, candidates, weights))
                 .containsExactly(new RankedResult(3, score(3, 3), List.of(HISTORY)));
-        assertThat(engine.rank(regionAndHistory, candidates, Map.of(HISTORY, weight("3"))))
+        var noPreference = profile(mapping(HISTORY, "1"));
+        assertThat(engine.rank(noPreference, List.of(candidates.getLast()), weights))
                 .containsExactly(new RankedResult(3, score(3, 3), List.of(HISTORY)));
     }
 }

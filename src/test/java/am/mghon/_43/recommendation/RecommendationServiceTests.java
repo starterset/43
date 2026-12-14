@@ -46,7 +46,7 @@ class RecommendationServiceTests {
         var profile = new TravelerProfile(List.of(new AnswerMapping(pace, BigDecimal.ONE)), Optional.empty());
         var date = LocalDate.of(2027, 5, 10);
         var published = List.of(translation(4L), translation(3L), translation(2L), translation(1L));
-        when(translations.findByLanguageAndStatus(EN, PUBLISHED)).thenReturn(published);
+        when(translations.findByLanguageAndStatusAndTemplateCountriesIsNotEmpty(EN, PUBLISHED)).thenReturn(published);
         when(weights.findAll()).thenReturn(List.of(
                 new QuestionnaireScoringWeight(new QuestionnaireTagKey(PACE, "relaxed"), BigDecimal.ONE)));
         when(pricing.resolveForDate(anyLong(), eq(date))).thenReturn(CatalogPricing.RequestQuote.INSTANCE);

@@ -1,10 +1,10 @@
 package am.mghon._43.showcase;
 
+import am.mghon._43.PostgresIntegrationTest;
 import am.mghon._43.catalog.TourLanguage;
 import jakarta.persistence.EntityManager;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.Cookie;
-import org.flywaydb.core.Flyway;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,7 +16,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.net.URI;
@@ -45,7 +44,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.jpa.properties.hibernate.generate_statistics=true"
 })
 @AutoConfigureMockMvc
-@Testcontainers
+@PostgresIntegrationTest
 @Transactional
 class ServiceShowcaseTests {
     @Container
@@ -53,8 +52,6 @@ class ServiceShowcaseTests {
 
     @Autowired
     MockMvc mvc;
-    @Autowired
-    Flyway flyway;
     @Autowired
     EntityManager entityManager;
     @Autowired
@@ -70,10 +67,7 @@ class ServiceShowcaseTests {
     }
 
     @Test
-    void shouldApplyMigrationWithNoSeededContentAndRenderEmptyLists() throws Exception {
-        flyway.validate();
-        assertThat(flyway.info().applied()).anySatisfy(migration ->
-                assertThat(migration.getVersion().getVersion()).isEqualTo("11"));
+    void shouldRenderEmptyListsWithNoSeededServiceContent() throws Exception {
         assertThat(templates.count()).isZero();
         assertThat(translations.count()).isZero();
 
@@ -175,7 +169,7 @@ class ServiceShowcaseTests {
     }
 
     @Test
-    void shouldRenderLegacyEscapedParagraphsAndFormattedServiceCopy() throws Exception {
+    void shouldRenderEscapedParagraphsAndFormattedServiceCopy() throws Exception {
         var visa = templates.save(new ServiceTemplate("visa", 0));
         publish(visa, EN, "Visa").changeCopy("Visa", "<p><em>Visa summary</em></p>",
                 "<p>&lt;b&gt;First&lt;/b&gt;</p><p>Second paragraph</p><script>hidden()</script>",

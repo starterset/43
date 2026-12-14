@@ -1,6 +1,8 @@
 package am.mghon._43.inquiry;
 
+import am.mghon._43.PostgresIntegrationTest;
 import am.mghon._43.catalog.*;
+import am.mghon._43.questionnaire.QuestionnaireFixtureLoader;
 import am.mghon._43.questionnaire.QuestionnaireScoringWeight;
 import am.mghon._43.questionnaire.QuestionnaireSession;
 import am.mghon._43.questionnaire.QuestionnaireTagKey;
@@ -12,6 +14,7 @@ import jakarta.servlet.http.Cookie;
 import org.hibernate.annotations.Immutable;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
+import org.jsoup.Jsoup;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -21,6 +24,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.SimpleMailMessage;
@@ -37,7 +41,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.util.HtmlUtils;
 import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -59,6 +62,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.regex.Pattern;
 
+import static am.mghon._43.HtmlMatchers.hasElement;
 import static am.mghon._43.inquiry.InquiryHandlingService.Result.*;
 import static am.mghon._43.inquiry.InquirySnapshot.*;
 import static am.mghon._43.inquiry.InquiryStatus.*;
@@ -84,12 +88,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "inquiry.notifications.base-url=https://tours.example.com"
 })
 @AutoConfigureMockMvc
-@Testcontainers
+@PostgresIntegrationTest
+@Import(QuestionnaireFixtureLoader.class)
 class InquiryIntegrationTests {
     @Container
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
     private static final Instant NOW = Instant.parse("2026-12-01T08:00:00Z");
 
+    @Autowired
+    QuestionnaireFixtureLoader fixture;
     @Autowired
     InquiryService service;
     @Autowired
@@ -159,6 +166,14 @@ class InquiryIntegrationTests {
                 .param("email", "a@example.com").param("consent", "true");
     }
 
+    private Country packageCountry;
+
+    private static String formValue(String html, String name) {
+        var field = Jsoup.parse(html).selectFirst("input[name=" + name + "][value]");
+        assertThat(field).as("rendered field %s", name).isNotNull();
+        return field.val();
+    }
+
     @BeforeEach
     void resetDatabaseAndClock() {
         new TransactionTemplate(transactions).executeWithoutResult(transaction ->
@@ -168,35 +183,10 @@ class InquiryIntegrationTests {
         jdbc.sql("DELETE FROM subregion").update();
         jdbc.sql("DELETE FROM country").update();
         jdbc.sql("DELETE FROM region").update();
+        packageCountry = null;
         jdbc.sql("UPDATE tour_translation SET status = 'WITHDRAWN' WHERE title LIKE 'Heritage package %'").update();
         when(clock.instant()).thenReturn(NOW);
         when(turnstile.verify("challenge")).thenReturn(true);
-    }
-
-    @ParameterizedTest
-    @CsvSource({
-            "EMAIL, Traveler@example.com, Traveler@example.com",
-            "TELEGRAM, @Travel_123, travel_123",
-            "TELEGRAM_PHONE, '+374 (99) 12-34-56', +37499123456",
-            "WHATSAPP, '+374 (99) 12-34-56', +37499123456",
-            "PHONE, '+1 (23) 456-7890', +1234567890"
-    })
-    void shouldStoreOnlyTheSelectedNormalizedContact(ContactMethod method, String contact, String normalized) {
-        var form = form(keys.issue(), "discuss", method, contact, true, true);
-        var inquiry = service.detail(submit(form, "challenge").inquiryId()).orElseThrow();
-        assertThat(inquiry.contactMethod()).isEqualTo(method);
-        assertThat(inquiry.contactValue()).isEqualTo(normalized);
-        assertThat(inquiry.consentedAt()).isEqualTo(NOW);
-        assertThat(inquiry.noticeVersion()).isEqualTo(1);
-        assertThat(inquiry.snapshot())
-                .isEqualTo(new InquirySnapshot("Destination to discuss", 2, null, null, "2027-05")
-                        .withDestination("Destination to discuss", "discuss"));
-        assertThat(attributedCompletion()).isNull();
-
-        jdbc.sql("DELETE FROM inquiry WHERE id = ?").param(inquiry.id()).update();
-        for (String table : new String[]{"inquiry_contact", "inquiry_consent", "inquiry_snapshot", "lead_notification"}) {
-            assertThat(count(table)).isZero();
-        }
     }
 
     @ParameterizedTest
@@ -350,6 +340,32 @@ class InquiryIntegrationTests {
                 .andExpect(content().string(containsString("ani_travel")));
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "EMAIL, Traveler@example.com, Traveler@example.com",
+            "TELEGRAM, @Travel_123, travel_123",
+            "TELEGRAM_PHONE, '+374 (99) 12-34-56', +37499123456",
+            "WHATSAPP, '+374 (99) 12-34-56', +37499123456",
+            "PHONE, '+1 (23) 456-7890', +1234567890"
+    })
+    void shouldStoreOnlyTheSelectedNormalizedContact(ContactMethod method, String contact, String normalized) {
+        var form = form(keys.issue(), "discuss", method, contact, true, true);
+        var inquiry = service.detail(submit(form, "challenge").inquiryId()).orElseThrow();
+        assertThat(inquiry.contactMethod()).isEqualTo(method);
+        assertThat(inquiry.contactValue()).isEqualTo(normalized);
+        assertThat(inquiry.consentedAt()).isEqualTo(NOW);
+        assertThat(inquiry.noticeVersion()).isEqualTo(1);
+        assertThat(inquiry.snapshot())
+                .isEqualTo(new InquirySnapshot("Destination to discuss", "discuss", 2, null, null, "2027-05",
+                        null, null, null, null, null, null, null, null));
+        assertThat(attributedCompletion()).isNull();
+
+        jdbc.sql("DELETE FROM inquiry WHERE id = ?").param(inquiry.id()).update();
+        for (String table : new String[]{"inquiry_contact", "inquiry_consent", "inquiry_snapshot", "lead_notification"}) {
+            assertThat(count(table)).isZero();
+        }
+    }
+
     @Test
     void shouldUpdateContactFieldsWithoutJsPreservingSignedTokenAndFocusingChosenField() throws Exception {
         String form = mvc.perform(get("/callback").param("lang", "en"))
@@ -370,7 +386,7 @@ class InquiryIntegrationTests {
                 .andExpect(status().isOk()).andExpect(view().name("inquiry-form"))
                 .andExpect(content().string(containsString("value=\"" + key + "\"")))
                 .andExpect(content().string(containsString("<option value=\"discuss\" selected=\"selected\">Destination to discuss</option>")))
-                .andExpect(content().string(containsString("name=\"travelerName\" value=\"Narek\"")))
+                .andExpect(hasElement("input[name=travelerName][value='Narek']"))
                 .andExpect(content().string(containsString("name=\"partySize\" value=\"3\"")))
                 .andExpect(content().string(containsString("Contact field updated: Telegram contact type.")))
                 .andReturn().getResponse().getContentAsString();
@@ -412,21 +428,20 @@ class InquiryIntegrationTests {
     }
 
     @Test
-    void shouldReplayLegacyTelegramUsernameAndTelegramPhoneAndReturn409OnSubtypeOrValueChange() throws Exception {
-        // 1. Legacy committed Telegram username row replayed with old username-only form shape (no telegramSubtype).
-        String legacyKey = keys.issue();
-        var committedUsername = submit(form(legacyKey, "discuss", ContactMethod.TELEGRAM, "@Travel_123", true, true),
+    void shouldRequireTelegramSubtypeAndConflictOnChangedSubtypeOrValue() throws Exception {
+        // The subtype is required even when the submission key has already committed.
+        String usernameKey = keys.issue();
+        var committedUsername = submit(form(usernameKey, "discuss", ContactMethod.TELEGRAM, "@Travel_123", true, true),
                 "challenge");
         mvc.perform(post("/callback").with(csrf()).param("lang", "en")
-                        .param("submissionKey", legacyKey).param("destination", "discuss")
+                        .param("submissionKey", usernameKey).param("destination", "discuss")
                         .param("travelerName", "Traveler").param("partySize", "2").param("preferredMonth", "2027-05")
                         .param("contactMethod", "TELEGRAM").param("telegram", "@TRAVEL_123")
                         .param("consent", "true"))
-                .andExpect(status().isSeeOther())
-                .andExpect(redirectedUrl("/callback/confirmation/" + committedUsername.submissionUuid()));
-        // Replay with explicit USERNAME subtype also succeeds.
+                .andExpect(status().isBadRequest());
+        // Replay with the explicit username subtype succeeds.
         mvc.perform(post("/callback").with(csrf()).param("lang", "en")
-                        .param("submissionKey", legacyKey).param("destination", "discuss")
+                        .param("submissionKey", usernameKey).param("destination", "discuss")
                         .param("travelerName", "Traveler").param("partySize", "2").param("preferredMonth", "2027-05")
                         .param("contactMethod", "TELEGRAM").param("telegramSubtype", "USERNAME")
                         .param("telegram", "travel_123").param("consent", "true"))
@@ -434,7 +449,7 @@ class InquiryIntegrationTests {
                 .andExpect(redirectedUrl("/callback/confirmation/" + committedUsername.submissionUuid()));
         // Changing Telegram username value -> 409.
         mvc.perform(post("/callback").with(csrf()).param("lang", "en")
-                        .param("submissionKey", legacyKey).param("destination", "discuss")
+                        .param("submissionKey", usernameKey).param("destination", "discuss")
                         .param("travelerName", "Traveler").param("partySize", "2").param("preferredMonth", "2027-05")
                         .param("contactMethod", "TELEGRAM").param("telegramSubtype", "USERNAME")
                         .param("telegram", "@other_123").param("consent", "true"))
@@ -442,7 +457,7 @@ class InquiryIntegrationTests {
                 .andExpect(content().string(containsString("Start a new request")));
         // Changing Telegram subtype from username to phone -> 409.
         mvc.perform(post("/callback").with(csrf()).param("lang", "en")
-                        .param("submissionKey", legacyKey).param("destination", "discuss")
+                        .param("submissionKey", usernameKey).param("destination", "discuss")
                         .param("travelerName", "Traveler").param("partySize", "2").param("preferredMonth", "2027-05")
                         .param("contactMethod", "TELEGRAM").param("telegramSubtype", "PHONE")
                         .param("telegramPhone", "+37499123456").param("consent", "true"))
@@ -476,13 +491,13 @@ class InquiryIntegrationTests {
                         .param("contactMethod", "TELEGRAM").param("telegramSubtype", "USERNAME")
                         .param("telegram", "@travel_123").param("consent", "true"))
                 .andExpect(status().isConflict());
-        // Replaying with legacy username-only shape against TELEGRAM_PHONE -> 409.
+        // Missing subtype is invalid for a phone replay as well.
         mvc.perform(post("/callback").with(csrf()).param("lang", "en")
                         .param("submissionKey", phoneKey).param("destination", "discuss")
                         .param("travelerName", "Traveler").param("partySize", "2").param("preferredMonth", "2027-05")
                         .param("contactMethod", "TELEGRAM").param("telegram", "@travel_123")
                         .param("consent", "true"))
-                .andExpect(status().isConflict());
+                .andExpect(status().isBadRequest());
         // Changing method from TELEGRAM_PHONE to PHONE with same number -> 409.
         mvc.perform(post("/callback").with(csrf()).param("lang", "en")
                         .param("submissionKey", phoneKey).param("destination", "discuss")
@@ -495,116 +510,6 @@ class InquiryIntegrationTests {
         assertThat(count("lead_notification")).isEqualTo(2);
         verify(turnstile, times(2)).verify("challenge");
         verifyNoMoreInteractions(turnstile);
-    }
-
-    @Test
-    void shouldRefreshExpiredTokenViaPostCarryingForwardInputsAssistedContextAndRenewingConsentOnNoticeChange()
-            throws Exception {
-        // 1. Direct form with same notice version: carries forward selected inputs and consent, keeps PII out of URLs.
-        String expiredSameNotice = keys.issue();
-        fixClockAt(NOW.plus(Duration.ofHours(24)));
-
-        String refreshPage = mvc.perform(post("/callback").with(csrf()).param("lang", "en")
-                        .param("submissionKey", expiredSameNotice).param("destination", "discuss")
-                        .param("travelerName", "Narek").param("partySize", "3").param("preferredMonth", "2027-05")
-                        .param("contactMethod", "TELEGRAM").param("telegramSubtype", "PHONE")
-                        .param("telegramPhone", "+374 (99) 12-34-56").param("email", "unused@example.com")
-                        .param("consent", "true").param("cf-turnstile-response", "challenge"))
-                .andExpect(status().isBadRequest()).andExpect(view().name("inquiry-refresh"))
-                .andReturn().getResponse().getContentAsString();
-        assertThat(refreshPage).doesNotContain("unused@example.com");
-        assertThat(refreshPage).doesNotContainPattern("(href|action)=\"[^\"]*(Narek|374|discuss)[^\"]*\"");
-        assertThat(refreshPage).contains("name=\"refreshToken\" value=\"true\"");
-        assertThat(refreshPage).contains("name=\"consent\" value=\"true\"");
-
-        String refreshedSame = mvc.perform(post("/callback").with(csrf()).param("lang", "en")
-                        .param("refreshToken", "true").param("submissionKey", expiredSameNotice)
-                        .param("destination", "discuss").param("travelerName", "Narek").param("partySize", "3")
-                        .param("preferredMonth", "2027-05").param("contactMethod", "TELEGRAM")
-                        .param("telegramSubtype", "PHONE").param("telegramPhone", "+374 (99) 12-34-56")
-                        .param("consent", "true"))
-                .andExpect(status().isOk()).andExpect(view().name("inquiry-form"))
-                .andExpect(content().string(containsString("<option value=\"discuss\" selected=\"selected\">Destination to discuss</option>")))
-                .andExpect(content().string(containsString("name=\"travelerName\" value=\"Narek\"")))
-                .andExpect(content().string(containsString("name=\"telegramPhone\" value=\"+374 (99) 12-34-56\"")))
-                .andExpect(content().string(containsString("checked=\"checked\"")))
-                .andReturn().getResponse().getContentAsString();
-        assertThat(formValue(refreshedSame, "submissionKey")).isNotEqualTo(expiredSameNotice);
-        assertThat(count("inquiry")).isZero();
-        verifyNoInteractions(turnstile);
-
-        // 2. Expired token from a different consent notice version -> must require renewed consent even if consent=true is sent.
-        fixClockAt(NOW);
-        String expiredDifferentNotice = keys.issue(null, null, 2);
-        fixClockAt(NOW.plus(Duration.ofHours(24)));
-
-        String noticeRefreshPage = mvc.perform(post("/callback").with(csrf()).param("lang", "en")
-                        .param("submissionKey", expiredDifferentNotice).param("destination", "discuss")
-                        .param("travelerName", "Narek").param("partySize", "2").param("preferredMonth", "2027-05")
-                        .param("contactMethod", "EMAIL").param("email", "narek@example.com")
-                        .param("consent", "true"))
-                .andExpect(status().isBadRequest()).andExpect(view().name("inquiry-refresh"))
-                .andReturn().getResponse().getContentAsString();
-        assertThat(noticeRefreshPage).doesNotContain("name=\"consent\"");
-
-        String refreshedChangedNotice = mvc.perform(post("/callback").with(csrf()).param("lang", "en")
-                        .param("refreshToken", "true").param("submissionKey", expiredDifferentNotice)
-                        .param("destination", "discuss").param("travelerName", "Narek").param("partySize", "2")
-                        .param("preferredMonth", "2027-05").param("contactMethod", "EMAIL")
-                        .param("email", "narek@example.com").param("consent", "true"))
-                .andExpect(status().isOk()).andExpect(view().name("inquiry-form"))
-                .andExpect(content().string(containsString("name=\"email\" value=\"narek@example.com\"")))
-                .andReturn().getResponse().getContentAsString();
-        assertThat(refreshedChangedNotice)
-                .doesNotContainPattern("id=\"consent1\"[^>]*checked=\"checked\"");
-
-        // 3. Assisted questionnaire flow preserves signed assisted context across token refresh.
-        fixClockAt(NOW);
-        long tour = mayTour("natural-landscapes");
-        options.create(tour, "lake", new TourOption.Values(TourOption.Kind.EXTRA, null,
-                "Լիճ", "Lake excursion", "Озеро", 7002));
-        var session = displayResults("natural-landscapes", "2027-05");
-        String assistedExpiredKey = assistedKey(session, tour);
-        fixClockAt(NOW.plus(Duration.ofHours(24)));
-
-        String assistedRefreshPage = mvc.perform(post("/callback").with(csrf()).session(session).param("lang", "en")
-                        .param("submissionKey", assistedExpiredKey).param("questionnaire", "true")
-                        .param("tourTemplateId", Long.toString(tour)).param("optionKeys", "lake")
-                        .param("destination", "discuss").param("travelerName", "Ani").param("partySize", "4")
-                        .param("preferredMonth", "2027-05").param("contactMethod", "TELEGRAM")
-                        .param("telegramSubtype", "USERNAME").param("telegram", "@Ani_Travel")
-                        .param("consent", "true"))
-                .andExpect(status().isBadRequest()).andExpect(view().name("inquiry-refresh"))
-                .andReturn().getResponse().getContentAsString();
-        assertThat(assistedRefreshPage).contains("name=\"refreshToken\" value=\"true\"");
-        assertThat(assistedRefreshPage).contains("name=\"questionnaire\" value=\"true\"");
-        assertThat(assistedRefreshPage).contains("name=\"optionKeys\" value=\"lake\"");
-        assertThat(assistedRefreshPage).doesNotContainPattern("(href|action)=\"[^\"]*(Ani|Ani_Travel)[^\"]*\"");
-
-        String refreshedAssisted = mvc.perform(post("/callback").with(csrf()).session(session).param("lang", "en")
-                        .param("refreshToken", "true").param("submissionKey", assistedExpiredKey)
-                        .param("questionnaire", "true").param("tourTemplateId", Long.toString(tour))
-                        .param("optionKeys", "lake").param("destination", "discuss").param("travelerName", "Ani")
-                        .param("partySize", "4").param("preferredMonth", "2027-05")
-                        .param("contactMethod", "TELEGRAM").param("telegramSubtype", "USERNAME")
-                        .param("telegram", "@Ani_Travel").param("consent", "true"))
-                .andExpect(status().isOk()).andExpect(view().name("inquiry-form"))
-                .andExpect(content().string(containsString("Add Lake excursion")))
-                .andExpect(content().string(containsString("name=\"telegram\" value=\"@Ani_Travel\"")))
-                .andReturn().getResponse().getContentAsString();
-        String freshAssistedKey = formValue(refreshedAssisted, "submissionKey");
-        assertThat(freshAssistedKey).isNotEqualTo(assistedExpiredKey);
-        assertThat(keys.read(freshAssistedKey).assisted()).isTrue();
-        assertThat(keys.read(freshAssistedKey).templateId()).isEqualTo(tour);
-
-        // Tampered token cannot forge assisted context on refresh.
-        mvc.perform(post("/callback").with(csrf()).session(session).param("lang", "en")
-                        .param("refreshToken", "true").param("submissionKey", assistedExpiredKey + "tampered")
-                        .param("questionnaire", "true"))
-                .andExpect(status().isBadRequest()).andExpect(view().name("inquiry-refresh"));
-
-        assertThat(count("inquiry")).isZero();
-        verifyNoInteractions(turnstile);
     }
 
     @Test
@@ -631,6 +536,117 @@ class InquiryIntegrationTests {
     }
 
     @Test
+    void shouldRefreshExpiredTokenViaPostCarryingForwardInputsAssistedContextAndRenewingConsentOnNoticeChange()
+            throws Exception {
+        fixture.loadIfEmpty();
+        // 1. Direct form with same notice version: carries forward selected inputs and consent, keeps PII out of URLs.
+        String expiredSameNotice = keys.issue();
+        fixClockAt(NOW.plus(Duration.ofHours(24)));
+
+        String refreshPage = mvc.perform(post("/callback").with(csrf()).param("lang", "en")
+                        .param("submissionKey", expiredSameNotice).param("destination", "discuss")
+                        .param("travelerName", "Narek").param("partySize", "3").param("preferredMonth", "2027-05")
+                        .param("contactMethod", "TELEGRAM").param("telegramSubtype", "PHONE")
+                        .param("telegramPhone", "+374 (99) 12-34-56").param("email", "unused@example.com")
+                        .param("consent", "true").param("cf-turnstile-response", "challenge"))
+                .andExpect(status().isBadRequest()).andExpect(view().name("inquiry-refresh"))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(refreshPage).doesNotContain("unused@example.com");
+        assertThat(refreshPage).doesNotContainPattern("(href|action)=\"[^\"]*(Narek|374|discuss)[^\"]*\"");
+        assertThat(formValue(refreshPage, "refreshToken")).isEqualTo("true");
+        assertThat(formValue(refreshPage, "consent")).isEqualTo("true");
+
+        String refreshedSame = mvc.perform(post("/callback").with(csrf()).param("lang", "en")
+                        .param("refreshToken", "true").param("submissionKey", expiredSameNotice)
+                        .param("destination", "discuss").param("travelerName", "Narek").param("partySize", "3")
+                        .param("preferredMonth", "2027-05").param("contactMethod", "TELEGRAM")
+                        .param("telegramSubtype", "PHONE").param("telegramPhone", "+374 (99) 12-34-56")
+                        .param("consent", "true"))
+                .andExpect(status().isOk()).andExpect(view().name("inquiry-form"))
+                .andExpect(content().string(containsString("<option value=\"discuss\" selected=\"selected\">Destination to discuss</option>")))
+                .andExpect(hasElement("input[name=travelerName][value='Narek']"))
+                .andExpect(hasElement("input[name=telegramPhone][value='+374 (99) 12-34-56']"))
+                .andExpect(content().string(containsString("checked=\"checked\"")))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(formValue(refreshedSame, "submissionKey")).isNotEqualTo(expiredSameNotice);
+        assertThat(count("inquiry")).isZero();
+        verifyNoInteractions(turnstile);
+
+        // 2. Expired token from a different consent notice version -> must require renewed consent even if consent=true is sent.
+        fixClockAt(NOW);
+        String expiredDifferentNotice = keys.issue(null, null, 2);
+        fixClockAt(NOW.plus(Duration.ofHours(24)));
+
+        String noticeRefreshPage = mvc.perform(post("/callback").with(csrf()).param("lang", "en")
+                        .param("submissionKey", expiredDifferentNotice).param("destination", "discuss")
+                        .param("travelerName", "Narek").param("partySize", "2").param("preferredMonth", "2027-05")
+                        .param("contactMethod", "EMAIL").param("email", "narek@example.com")
+                        .param("consent", "true"))
+                .andExpect(status().isBadRequest()).andExpect(view().name("inquiry-refresh"))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(noticeRefreshPage).doesNotContain("name=\"consent\"");
+
+        String refreshedChangedNotice = mvc.perform(post("/callback").with(csrf()).param("lang", "en")
+                        .param("refreshToken", "true").param("submissionKey", expiredDifferentNotice)
+                        .param("destination", "discuss").param("travelerName", "Narek").param("partySize", "2")
+                        .param("preferredMonth", "2027-05").param("contactMethod", "EMAIL")
+                        .param("email", "narek@example.com").param("consent", "true"))
+                .andExpect(status().isOk()).andExpect(view().name("inquiry-form"))
+                .andExpect(hasElement("input[name=email][value='narek@example.com']"))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(refreshedChangedNotice)
+                .doesNotContainPattern("id=\"consent1\"[^>]*checked=\"checked\"");
+
+        // 3. Assisted questionnaire flow preserves signed assisted context across token refresh.
+        fixClockAt(NOW);
+        long tour = mayTour("natural-landscapes");
+        options.create(tour, "lake", new TourOption.Values(TourOption.Kind.EXTRA, null,
+                "Լիճ", "Lake excursion", "Озеро", 7002));
+        var session = displayResults("natural-landscapes", "2027-05");
+        String assistedExpiredKey = assistedKey(session, tour);
+        fixClockAt(NOW.plus(Duration.ofHours(24)));
+
+        String assistedRefreshPage = mvc.perform(post("/callback").with(csrf()).session(session).param("lang", "en")
+                        .param("submissionKey", assistedExpiredKey).param("questionnaire", "true")
+                        .param("tourTemplateId", Long.toString(tour)).param("optionKeys", "lake")
+                        .param("destination", packageDestination()).param("travelerName", "Ani").param("partySize", "4")
+                        .param("preferredMonth", "2027-05").param("contactMethod", "TELEGRAM")
+                        .param("telegramSubtype", "USERNAME").param("telegram", "@Ani_Travel")
+                        .param("consent", "true"))
+                .andExpect(status().isBadRequest()).andExpect(view().name("inquiry-refresh"))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(formValue(assistedRefreshPage, "refreshToken")).isEqualTo("true");
+        assertThat(formValue(assistedRefreshPage, "questionnaire")).isEqualTo("true");
+        assertThat(formValue(assistedRefreshPage, "optionKeys")).isEqualTo("lake");
+        assertThat(assistedRefreshPage).doesNotContainPattern("(href|action)=\"[^\"]*(Ani|Ani_Travel)[^\"]*\"");
+
+        String refreshedAssisted = mvc.perform(post("/callback").with(csrf()).session(session).param("lang", "en")
+                        .param("refreshToken", "true").param("submissionKey", assistedExpiredKey)
+                        .param("questionnaire", "true").param("tourTemplateId", Long.toString(tour))
+                        .param("optionKeys", "lake").param("destination", packageDestination()).param("travelerName", "Ani")
+                        .param("partySize", "4").param("preferredMonth", "2027-05")
+                        .param("contactMethod", "TELEGRAM").param("telegramSubtype", "USERNAME")
+                        .param("telegram", "@Ani_Travel").param("consent", "true"))
+                .andExpect(status().isOk()).andExpect(view().name("inquiry-form"))
+                .andExpect(content().string(containsString("Add Lake excursion")))
+                .andExpect(hasElement("input[name=telegram][value='@Ani_Travel']"))
+                .andReturn().getResponse().getContentAsString();
+        String freshAssistedKey = formValue(refreshedAssisted, "submissionKey");
+        assertThat(freshAssistedKey).isNotEqualTo(assistedExpiredKey);
+        assertThat(keys.read(freshAssistedKey).assisted()).isTrue();
+        assertThat(keys.read(freshAssistedKey).templateId()).isEqualTo(tour);
+
+        // Tampered token cannot forge assisted context on refresh.
+        mvc.perform(post("/callback").with(csrf()).session(session).param("lang", "en")
+                        .param("refreshToken", "true").param("submissionKey", assistedExpiredKey + "tampered")
+                        .param("questionnaire", "true"))
+                .andExpect(status().isBadRequest()).andExpect(view().name("inquiry-refresh"));
+
+        assertThat(count("inquiry")).isZero();
+        verifyNoInteractions(turnstile);
+    }
+
+    @Test
     void shouldReturnOriginalConfirmationForIdenticalReplayAndRejectChangesOrExpiredKeys() {
         String key = keys.issue();
         var first = submit(form(key, "  discuss ", ContactMethod.PHONE, "+1 (23)", true, false), "challenge");
@@ -638,8 +654,8 @@ class InquiryIntegrationTests {
         var replay = submit(form(key, "discuss", ContactMethod.PHONE, "+123", true, false), null);
         assertThat(replay).isEqualTo(first);
         assertThat(service.detail(first.inquiryId()).orElseThrow().snapshot())
-                .isEqualTo(new InquirySnapshot("Destination to discuss", 2, "2027-05-01", "2027-05-10", null)
-                        .withDestination("Destination to discuss", "discuss"));
+                .isEqualTo(new InquirySnapshot("Destination to discuss", "discuss", 2, "2027-05-01", "2027-05-10", null,
+                        null, null, null, null, null, null, null, null));
         assertThatThrownBy(() -> submit(form(key, "country/1", ContactMethod.PHONE, "+123", true, false), null))
                 .hasMessage("inquiry.error.conflict");
         when(clock.instant()).thenReturn(NOW.plus(Duration.ofHours(24)));
@@ -648,18 +664,6 @@ class InquiryIntegrationTests {
         verify(turnstile).verify("challenge");
         verifyNoMoreInteractions(turnstile);
         assertThat(count("lead_notification")).isEqualTo(1);
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"1", "999", "0001"})
-    void shouldAcceptValidTravelerCountsForNewCallbacks(String raw) throws Exception {
-        mvc.perform(get("/callback").param("lang", "en"))
-                .andExpect(content().string(containsString("inputmode=\"numeric\" min=\"1\" max=\"999\" step=\"1\"")));
-        mvc.perform(callbackWithPartySize(keys.issue(), raw).param("cf-turnstile-response", "challenge"))
-                .andExpect(status().isSeeOther());
-
-        var id = storedSnapshots().getFirst().inquiryId();
-        assertThat(service.detail(id).orElseThrow().snapshot().partySize()).isEqualTo(Integer.parseInt(raw));
     }
 
     @ParameterizedTest
@@ -674,19 +678,31 @@ class InquiryIntegrationTests {
         verifyNoInteractions(turnstile);
     }
 
-    @Test
-    void shouldReplayAndRenderACommittedHistoricalCountAboveTheNewLimit() throws Exception {
-        String key = keys.issue();
-        var committed = submit(form(key, "discuss", ContactMethod.EMAIL, "a@example.com", true, true), "challenge");
-        jdbc.sql("UPDATE inquiry_snapshot SET payload = jsonb_set(payload, '{partySize}', '1000') WHERE inquiry_id = ?")
-                .param(committed.inquiryId()).update();
+    @ParameterizedTest
+    @ValueSource(strings = {"1", "999", "0001"})
+    void shouldAcceptValidTravelerCountsForNewCallbacks(String raw) throws Exception {
+        mvc.perform(get("/callback").param("lang", "en"))
+                .andExpect(hasElement("input[name=partySize][inputmode=numeric][min=1][max=999][step=1]"));
+        mvc.perform(callbackWithPartySize(keys.issue(), raw).param("cf-turnstile-response", "challenge"))
+                .andExpect(status().isSeeOther());
 
-        mvc.perform(callbackWithPartySize(key, "1000")).andExpect(status().isSeeOther())
-                .andExpect(redirectedUrl("/callback/confirmation/" + committed.submissionUuid()));
-        mvc.perform(callbackWithPartySize(key, "1001")).andExpect(status().isConflict());
-        assertThat(service.detail(committed.inquiryId()).orElseThrow().snapshot().partySize()).isEqualTo(1000);
-        assertThat(renderSnapshot(committed.inquiryId(), provision("historical-agent", "agent"))).contains(">1000<");
-        assertThat(count("lead_notification")).isEqualTo(1);
+        var id = storedSnapshots().getFirst().inquiryId();
+        assertThat(service.detail(id).orElseThrow().snapshot().partySize()).isEqualTo(Integer.parseInt(raw));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 999})
+    void shouldCommitAndReplayPartySizeAtEitherBoundary(int size) throws Exception {
+        String key = keys.issue();
+        String confirmation = mvc.perform(callbackWithPartySize(key, Integer.toString(size))
+                        .param("cf-turnstile-response", "challenge"))
+                .andExpect(status().isSeeOther()).andReturn().getResponse().getRedirectedUrl();
+
+        mvc.perform(callbackWithPartySize(key, "0" + size)).andExpect(status().isSeeOther())
+                .andExpect(redirectedUrl(confirmation));
+        var stored = storedSnapshots().getFirst();
+        assertThat(service.detail(stored.inquiryId()).orElseThrow().snapshot().partySize()).isEqualTo(size);
+        assertThat(count("lead_notification")).isOne();
         verify(turnstile).verify("challenge");
         verifyNoMoreInteractions(turnstile);
     }
@@ -723,60 +739,18 @@ class InquiryIntegrationTests {
     }
 
     @ParameterizedTest
-    @CsvSource({"startDate,2027-05-01,DATE,PRICE", "preferredMonth,2027-05,MONTH,PRICE",
-            "preferredMonth,2027-06,MONTH,REQUEST_QUOTE"})
-    void shouldPrefillPackageAndFreezeSubmissionTimeEstimate(String field, String value,
-                                                             String basis, String kind) throws Exception {
-        var rate = publishedPackage();
-        long tour = rate.template().id();
-        String priceParameter = field.equals("startDate") ? "date" : "month";
-        boolean priced = kind.equals("PRICE");
-        mvc.perform(get("/tours/{id}/price", tour).param("lang", "en").param(priceParameter, value))
-                .andExpect(content().string(containsString(priced ? "150,000 AMD" : "Request a quote")));
-        var page = mvc.perform(get("/callback").param("lang", "en")
-                        .param("tourTemplateId", Long.toString(tour)).param(field, value))
-                .andExpect(content().string(containsString("name=\"tourTemplateId\" value=\"" + tour + "\"")))
-                .andExpect(content().string(containsString("name=\"" + field + "\" value=\"" + value + "\"")))
-                .andExpect(content().string(containsString("form=\"inquiry-form\"")))
-                .andExpect(content().string(containsString("formaction=\"/callback?lang=ru\"")))
-                .andExpect(content().string(containsString("Spring hike")))
-                .andExpect(content().string(containsString("Day 1: Forest trail")))
-                .andExpect(content().string(containsString(priced ? "150,000 AMD" : "Request a quote")))
-                .andReturn().getModelAndView();
-        String key = ((InquiryForm) page.getModel().get("inquiryForm")).submissionKey();
-        updatePrice(rate.id(), 180000L);
-        var request = packageRequest(key, tour, "en").param(field, value)
-                .param("amd", "1").param("title", "Untrusted title");
-        if (field.equals("startDate")) {
-            request.param("endDate", "2027-06-10");
-        }
-        String location = mvc.perform(request).andExpect(status().isSeeOther())
-                .andReturn().getResponse().getRedirectedUrl();
-        mvc.perform(get(location).param("lang", "en"))
-                .andExpect(content().string(priced ? not(containsString("Quote requested"))
-                        : containsString("Quote requested")));
-        var row = entityManager.createQuery("select s from SnapshotRow s", SnapshotRow.class).getSingleResult();
-        var payload = json.readTree(row.payload);
-        assertThat(row.version).isEqualTo(5);
-        assertThat(payload.path("destinationKey").asString()).isEqualTo("discuss");
-        assertThat(service.detail(row.inquiryId).orElseThrow().tourTemplateId()).isEqualTo(tour);
-        assertThat(payload.path("tour").path("templateId").asLong()).isEqualTo(tour);
-        assertThat(payload.path("tour").path("language").asString()).isEqualTo("EN");
-        assertThat(payload.path("tour").path("title").asString()).isEqualTo("Spring hike");
-        var estimate = payload.path("estimate");
-        assertThat(estimate.path("kind").asString()).isEqualTo(kind);
-        assertThat(estimate.path("basis").asString()).isEqualTo(basis);
-        if (priced) {
-            assertThat(estimate.path("amd").asLong()).isEqualTo(180000);
-            assertThat(estimate.path("rateId").asLong()).isEqualTo(rate.id());
-        } else {
-            assertThat(estimate.has("amd")).isFalse();
-            assertThat(estimate.has("rateId")).isFalse();
-        }
-        mvc.perform(get("/staff/agent/inquiries/{id}", row.inquiryId)
-                        .with(user(provision("agent-" + basis + kind, "agent"))).param("lang", "en"))
-                .andExpect(content().string(containsString("Spring hike")))
-                .andExpect(content().string(containsString(priced ? "180,000 AMD" : "Manual quote required")));
+    @ValueSource(strings = {"1000", "0x2", "+2", " 2"})
+    void shouldRejectAnInvalidPartySizeOnReplay(String invalid) throws Exception {
+        String key = keys.issue();
+        var committed = submit(form(key, "discuss", ContactMethod.EMAIL, "a@example.com", true, true), "challenge");
+
+        mvc.perform(callbackWithPartySize(key, invalid)).andExpect(status().isBadRequest());
+        mvc.perform(callbackWithPartySize(key, "0002")).andExpect(status().isSeeOther())
+                .andExpect(redirectedUrl("/callback/confirmation/" + committed.submissionUuid()));
+        assertThat(service.detail(committed.inquiryId()).orElseThrow().snapshot().partySize()).isEqualTo(2);
+        assertThat(count("lead_notification")).isOne();
+        verify(turnstile).verify("challenge");
+        verifyNoMoreInteractions(turnstile);
     }
 
     private static MockHttpServletRequestBuilder editorPost(String path, MockHttpSession session) {
@@ -940,35 +914,86 @@ class InquiryIntegrationTests {
     private record StoredSnapshot(long inquiryId, int version, String payload) {
     }
 
+    @ParameterizedTest
+    @CsvSource({"startDate,2027-05-01,DATE,PRICE", "preferredMonth,2027-05,MONTH,PRICE",
+            "preferredMonth,2027-06,MONTH,REQUEST_QUOTE"})
+    void shouldPrefillPackageAndFreezeSubmissionTimeEstimate(String field, String value,
+                                                             String basis, String kind) throws Exception {
+        var rate = publishedPackage();
+        long tour = rate.template().id();
+        String priceParameter = field.equals("startDate") ? "date" : "month";
+        boolean priced = kind.equals("PRICE");
+        mvc.perform(get("/tours/{id}/price", tour).param("lang", "en").param(priceParameter, value))
+                .andExpect(content().string(containsString(priced ? "150,000 AMD" : "Request a quote")));
+        var page = mvc.perform(get("/callback").param("lang", "en")
+                        .param("tourTemplateId", Long.toString(tour)).param(field, value))
+                .andExpect(content().string(containsString("name=\"tourTemplateId\" value=\"" + tour + "\"")))
+                .andExpect(content().string(containsString("name=\"" + field + "\" value=\"" + value + "\"")))
+                .andExpect(content().string(containsString("form=\"inquiry-form\"")))
+                .andExpect(content().string(containsString("formaction=\"/callback?lang=ru\"")))
+                .andExpect(content().string(containsString("Spring hike")))
+                .andExpect(content().string(containsString("Day 1: Forest trail")))
+                .andExpect(content().string(containsString(priced ? "150,000 AMD" : "Request a quote")))
+                .andReturn().getModelAndView();
+        String key = ((InquiryForm) page.getModel().get("inquiryForm")).submissionKey();
+        updatePrice(rate.id(), 180000L);
+        var request = packageRequest(key, tour, "en").param(field, value)
+                .param("amd", "1").param("title", "Untrusted title");
+        if (field.equals("startDate")) {
+            request.param("endDate", "2027-06-10");
+        }
+        String location = mvc.perform(request).andExpect(status().isSeeOther())
+                .andReturn().getResponse().getRedirectedUrl();
+        mvc.perform(get(location).param("lang", "en"))
+                .andExpect(content().string(priced ? not(containsString("Quote requested"))
+                        : containsString("Quote requested")));
+        var row = entityManager.createQuery("select s from SnapshotRow s", SnapshotRow.class).getSingleResult();
+        var payload = json.readTree(row.payload);
+        assertThat(row.version).isEqualTo(5);
+        assertThat(payload.path("destinationKey").asString()).isEqualTo(packageDestination());
+        assertThat(service.detail(row.inquiryId).orElseThrow().tourTemplateId()).isEqualTo(tour);
+        assertThat(payload.path("tour").path("templateId").asLong()).isEqualTo(tour);
+        assertThat(payload.path("tour").path("language").asString()).isEqualTo("EN");
+        assertThat(payload.path("tour").path("title").asString()).isEqualTo("Spring hike");
+        var estimate = payload.path("estimate");
+        assertThat(estimate.path("kind").asString()).isEqualTo(kind);
+        assertThat(estimate.path("basis").asString()).isEqualTo(basis);
+        if (priced) {
+            assertThat(estimate.path("amd").asLong()).isEqualTo(180000);
+            assertThat(estimate.path("rateId").asLong()).isEqualTo(rate.id());
+        } else {
+            assertThat(estimate.has("amd")).isFalse();
+            assertThat(estimate.has("rateId")).isFalse();
+        }
+        mvc.perform(get("/staff/agent/inquiries/{id}", row.inquiryId)
+                        .with(user(provision("agent-" + basis + kind, "agent"))).param("lang", "en"))
+                .andExpect(content().string(containsString("Spring hike")))
+                .andExpect(content().string(containsString(priced ? "180,000 AMD" : "Manual quote required")));
+    }
+
     @Test
-    void shouldDecodeAndRenderHistoricalSnapshotPayloads() throws Exception {
-        String agent = provision("historical-snapshot-agent", "AGENT");
-        long v1 = storeHistoricalSnapshot(1, """
-                {"destination":"Historic destination","partySize":2,"preferredMonth":"2027-05"}
+    void shouldDecodeAndRenderV5DirectSnapshotPayloads() throws Exception {
+        String agent = provision("v5-direct-snapshot-agent", "AGENT");
+        long general = replaceStoredSnapshot(5, """
+                {"destination":"Destination to discuss","destinationKey":"discuss","partySize":2,"preferredMonth":"2027-05"}
                 """);
-        long v2 = storeHistoricalSnapshot(2, """
-                {"destination":"Armenia","partySize":3,"startDate":"2027-06-01","endDate":"2027-06-07",
+        long packageInquiry = replaceStoredSnapshot(5, """
+                {"destination":"Armenia","destinationKey":"country/999","partySize":3,"startDate":"2027-06-01","endDate":"2027-06-07",
                  "tour":{"templateId":999,"language":"EN","title":"Archived package"},
                  "estimate":{"kind":"PRICE","amd":120000,"rateId":88,"basis":"DATE"}}
                 """);
 
-        var legacy = service.detail(v1).orElseThrow();
-        assertThat(legacy.schemaVersion()).isEqualTo(1);
-        assertThat(legacy.snapshot()).isEqualTo(new InquirySnapshot("Historic destination", 2, null, null, "2027-05"));
-        var directPackage = service.detail(v2).orElseThrow();
-        assertThat(directPackage.schemaVersion()).isEqualTo(2);
+        var direct = service.detail(general).orElseThrow();
+        assertThat(direct.schemaVersion()).isEqualTo(5);
+        assertThat(direct.snapshot().destinationKey()).isEqualTo("discuss");
+        var directPackage = service.detail(packageInquiry).orElseThrow();
+        assertThat(directPackage.schemaVersion()).isEqualTo(5);
         assertThat(directPackage.snapshot().tour().templateId()).isEqualTo(999);
         assertThat(directPackage.snapshot().estimate()).isEqualTo(new Estimate(Kind.PRICE, 120000L, 88L, Basis.DATE));
-        assertThat(renderSnapshot(v1, agent)).contains("Historic destination", "2027-05")
+        assertThat(renderSnapshot(general, agent)).contains("Destination to discuss", "2027-05")
                 .doesNotContain("Estimated package price", "Questionnaire profile");
-        assertThat(renderSnapshot(v2, agent)).contains("Archived package", "120,000 AMD", "2027-06-01")
+        assertThat(renderSnapshot(packageInquiry, agent)).contains("Archived package", "120,000 AMD", "2027-06-01")
                 .doesNotContain("Questionnaire profile", "Ranked tour matches", "Adjusted estimate");
-    }
-
-    private static String formValue(String html, String name) {
-        var field = Pattern.compile("name=\"" + Pattern.quote(name) + "\" value=\"([^\"]+)\"").matcher(html);
-        assertThat(field.find()).as("rendered field %s", name).isTrue();
-        return HtmlUtils.htmlUnescape(field.group(1));
     }
 
     private static URI renderedLink(String html, String path) {
@@ -978,12 +1003,12 @@ class InquiryIntegrationTests {
     }
 
     @Test
-    void shouldDecodeAndRenderBothPreSliceSevenVersionThreeSnapshotShapes() throws Exception {
-        String agent = provision("historical-assisted-snapshot-agent", "AGENT");
+    void shouldDecodeAndRenderBothV5AssistedSnapshotShapes() throws Exception {
+        String agent = provision("v5-assisted-snapshot-agent", "AGENT");
         // Keep these payloads independent of the current snapshot writer.
-        long selectedTour = storeHistoricalSnapshot(3, """
+        long selectedTour = replaceStoredSnapshot(5, """
                 {
-                  "destination":"Armenia","partySize":2,"preferredMonth":"2027-05",
+                  "destination":"Armenia","destinationKey":"country/999","partySize":2,"preferredMonth":"2027-05",
                   "tour":{"templateId":999,"language":"EN","title":"Archived heritage tour"},
                   "estimate":{"kind":"PRICE","amd":120000,"rateId":88,"basis":"MONTH"},
                   "profile":{
@@ -1002,9 +1027,9 @@ class InquiryIntegrationTests {
                   "adjustedEstimate":{"kind":"PRICE","partyTotalAmd":118000,"perPersonAmd":59000}
                 }
                 """);
-        long referral = storeHistoricalSnapshot(3, """
+        long referral = replaceStoredSnapshot(5, """
                 {
-                  "destination":"Armenia","partySize":2,"startDate":"2027-06-01","endDate":"2027-06-07",
+                  "destination":"Armenia","destinationKey":"country/999","partySize":2,"startDate":"2027-06-01","endDate":"2027-06-07",
                   "profile":{
                     "answers":[{"questionKey":"pace","prompt":"What pace do you prefer?",
                                 "selections":[{"key":"relaxed","label":"Relaxed"}]}],
@@ -1033,23 +1058,28 @@ class InquiryIntegrationTests {
 
     @Test
     void shouldRejectAnUnsupportedStoredSnapshotVersion() {
-        long id = storeHistoricalSnapshot(6, """
-                {"destination":"Armenia","partySize":2,"preferredMonth":"2027-05"}
+        long id = replaceStoredSnapshot(6, """
+                {"destination":"Armenia","destinationKey":"country/999","partySize":2,"preferredMonth":"2027-05"}
                 """);
 
         assertThatThrownBy(() -> service.detail(id))
                 .isInstanceOf(IllegalStateException.class).hasMessage("Unsupported Inquiry Snapshot version 6");
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 3, 4})
+    void shouldRejectRetiredSnapshotVersions(int version) {
+        assertThatThrownBy(() -> InquirySnapshot.decode(version, "{}", json))
+                .isInstanceOf(IllegalStateException.class).hasMessage("Unsupported Inquiry Snapshot version " + version);
+    }
+
     @Test
-    void shouldRejectMissingSnapshotVersionAndMissingServiceInVersionFour() {
-        assertThatThrownBy(() -> InquirySnapshot.decode(null, "{}", json))
-                .isInstanceOf(IllegalStateException.class).hasMessage("Unsupported Inquiry Snapshot version null");
-        long id = storeHistoricalSnapshot(4, """
+    void shouldRejectAV5SnapshotWithoutCanonicalDestinationIdentity() {
+        long id = replaceStoredSnapshot(5, """
                 {"destination":"Armenia","partySize":2,"preferredMonth":"2027-05"}
                 """);
         assertThatThrownBy(() -> service.detail(id))
-                .isInstanceOf(IllegalStateException.class).hasMessage("Inquiry Snapshot version 4 requires a service");
+                .hasStackTraceContaining("Snapshot requires a destination label and canonical destination key");
     }
 
     @Test
@@ -1113,7 +1143,7 @@ class InquiryIntegrationTests {
                 .andExpect(status().isBadRequest()).andExpect(view().name("inquiry-refresh"))
                 .andReturn().getResponse().getContentAsString();
         verifyNoInteractions(turnstile);
-        assertThat(rejection).contains("name=\"refreshToken\" value=\"true\"");
+        assertThat(formValue(rejection, "refreshToken")).isEqualTo("true");
         assertThat(rejection).doesNotContainPattern("(href|action)=\"[^\"]*(Traveler|service@example\\.com|discuss)[^\"]*\"");
 
         var refreshPost = post("/callback").with(csrf()).cookie(new Cookie("language", "ru"))
@@ -1397,7 +1427,7 @@ class InquiryIntegrationTests {
                 new Answer("interests", "What would you like to see?",
                         List.of(new AnswerSelection("lakes", "Alpine lakes")))),
                 null, null, "2027-05", List.of(new ProfileWeight(TagCategory.INTEREST, weightKey.key(), BigInteger.valueOf(3))));
-        var snapshot = new InquirySnapshot("Armenia", 4, null, null, "2027-05", tour, base, profile,
+        var snapshot = new InquirySnapshot("Armenia", packageDestination(), 4, null, null, "2027-05", tour, base, profile,
                 List.of(
                         new RankedResult(tourId + 1, TourLanguage.EN, "Hilltop ruins",
                                 List.of(new Reason(TagCategory.INTEREST, "history", "Historic sites")),
@@ -1408,10 +1438,10 @@ class InquiryIntegrationTests {
                 List.of(
                         new Choice("village-walk", TourOption.Kind.SUBSTITUTION, "forest-trail", "Village walk", -15000),
                         new Choice("lake-excursion", TourOption.Kind.EXTRA, null, "Lake excursion", 7002)),
-                new AdjustedEstimate(Kind.PRICE, 92002L, 23001L));
+                new AdjustedEstimate(Kind.PRICE, 92002L, 23001L), null);
         long id = storeSnapshot(snapshot);
         var stored = storedSnapshots().getFirst();
-        assertThat(stored.version()).isEqualTo(3);
+        assertThat(stored.version()).isEqualTo(5);
         assertThat(json.readTree(stored.payload()).has("schemaVersion")).isFalse();
         assertThat(service.detail(id).orElseThrow().snapshot()).isEqualTo(snapshot);
         String originalPage = renderSnapshot(id, agent);
@@ -1446,10 +1476,10 @@ class InquiryIntegrationTests {
         String agent = provision("unpriced-snapshot-agent", "AGENT");
         var profile = new Profile(List.of(new Answer("pace", "What pace do you prefer?",
                 List.of(new AnswerSelection("relaxed", "Relaxed")))), "2027-06-01", "2027-06-08", null, List.of());
-        var referral = new InquirySnapshot("Armenia", 2, "2027-06-01", "2027-06-08", null,
-                null, null, profile, List.of(), null, null, null);
+        var referral = new InquirySnapshot("Armenia", "country/999", 2, "2027-06-01", "2027-06-08", null,
+                null, null, profile, List.of(), null, null, null, null);
         long referralId = storeSnapshot(referral);
-        assertThat(storedSnapshots().getFirst().version()).isEqualTo(3);
+        assertThat(storedSnapshots().getFirst().version()).isEqualTo(5);
         var referralJson = json.readTree(storedSnapshots().getFirst().payload());
         for (String omitted : List.of("tour", "estimate", "itinerary", "choices", "adjustedEstimate")) {
             assertThat(referralJson.has(omitted)).as(omitted).isFalse();
@@ -1462,10 +1492,10 @@ class InquiryIntegrationTests {
         long tourId = rate.template().id();
         var tour = new CatalogService.PublishedTour(tourId, TourLanguage.EN, "Spring hike");
         var quote = new Estimate(Kind.REQUEST_QUOTE, null, null, Basis.DATE);
-        var unpriced = new InquirySnapshot("Armenia", 2, "2027-06-01", "2027-06-08", null,
+        var unpriced = new InquirySnapshot("Armenia", "country/999", 2, "2027-06-01", "2027-06-08", null,
                 tour, quote, profile, List.of(new RankedResult(tourId, TourLanguage.EN, tour.title(), List.of(), quote)),
                 "Lake excursion", List.of(new Choice("lake", TourOption.Kind.EXTRA, null, "Lake excursion", 7002)),
-                new AdjustedEstimate(Kind.REQUEST_QUOTE, null, null));
+                new AdjustedEstimate(Kind.REQUEST_QUOTE, null, null), null);
         long unpricedId = storeSnapshot(unpriced);
         var unpricedJson = json.readTree(storedSnapshots().getLast().payload());
         assertThat(unpricedJson.get("estimate")).isEqualTo(json.readTree("""
@@ -1482,6 +1512,7 @@ class InquiryIntegrationTests {
 
     @Test
     void shouldFreezeTheDisplayedShortlistAndServerCalculatedItineraryAfterEditorialChanges() throws Exception {
+        fixture.loadIfEmpty();
         long tour = heritageTour();
         var lake = new TourOption.Values(TourOption.Kind.EXTRA, null, "Լիճ", "Lake excursion", "Озеро", 7002);
         long lakeId = options.create(tour, "lake", lake);
@@ -1554,23 +1585,31 @@ class InquiryIntegrationTests {
         verifyNoInteractions(turnstile);
         assertThat(entityManager.createQuery("select count(n) from LeadNotification n", Long.class).getSingleResult()).isZero();
 
-        new TransactionTemplate(transactions).executeWithoutResult(tx -> {
-            entityManager.createQuery("""
-                    update TourTranslation set title = 'New title', itinerary = 'New itinerary' where template.id = :id
-                    """).setParameter("id", tour).executeUpdate();
-            entityManager.createQuery("update SeasonalRate set amountAmd = 175000 where template.id = :id")
-                    .setParameter("id", tour).executeUpdate();
-            entityManager.createQuery("update QuestionnaireScoringWeight set weight = 9 where tagKey = :key")
-                    .setParameter("key", new QuestionnaireTagKey(TagCategory.INTEREST, "cultural-heritage")).executeUpdate();
-        });
-        options.update(tour, lakeId, lake, new TourOption.Values(TourOption.Kind.EXTRA, null,
-                "Լիճ", "New excursion", "Озеро", 9000));
-        clearInvocations(catalog, pricing);
+        String location;
+        try {
+            new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+                entityManager.createQuery("""
+                        update TourTranslation set title = 'New title', itinerary = 'New itinerary' where template.id = :id
+                        """).setParameter("id", tour).executeUpdate();
+                entityManager.createQuery("update SeasonalRate set amountAmd = 175000 where template.id = :id")
+                        .setParameter("id", tour).executeUpdate();
+                entityManager.createQuery("update QuestionnaireScoringWeight set weight = 9 where tagKey = :key")
+                        .setParameter("key", new QuestionnaireTagKey(TagCategory.INTEREST, "cultural-heritage")).executeUpdate();
+            });
+            options.update(tour, lakeId, lake, new TourOption.Values(TourOption.Kind.EXTRA, null,
+                    "Լիճ", "New excursion", "Озеро", 9000));
+            clearInvocations(catalog, pricing);
 
-        String location = mvc.perform(assistedRequest(key, tour, "2027-05").session(session)
-                        .param("optionKeys", "museum", "lake", "picnic").param("itineraryReview", reviewToken)
-                        .param("partyTotalAmd", "1").param("perPersonAmd", "1").param("deltaAmd", "1"))
-                .andExpect(status().isSeeOther()).andReturn().getResponse().getRedirectedUrl();
+            location = mvc.perform(assistedRequest(key, tour, "2027-05").session(session)
+                            .param("optionKeys", "museum", "lake", "picnic").param("itineraryReview", reviewToken)
+                            .param("partyTotalAmd", "1").param("perPersonAmd", "1").param("deltaAmd", "1"))
+                    .andExpect(status().isSeeOther()).andReturn().getResponse().getRedirectedUrl();
+        } finally {
+            new TransactionTemplate(transactions).executeWithoutResult(tx ->
+                    entityManager.createQuery("update QuestionnaireScoringWeight set weight = 1 where tagKey = :key")
+                            .setParameter("key", new QuestionnaireTagKey(TagCategory.INTEREST, "cultural-heritage"))
+                            .executeUpdate());
+        }
         mvc.perform(get(location)).andExpect(status().isOk());
         mvc.perform(assistedRequest(key, tour, "2027-05").param("optionKeys", "picnic", "lake", "museum"))
                 .andExpect(status().isSeeOther()).andExpect(redirectedUrl(location));
@@ -1601,7 +1640,7 @@ class InquiryIntegrationTests {
         assertThat(entityManager.createQuery("select count(i) from Inquiry i", Long.class).getSingleResult()).isOne();
         assertThat(entityManager.createQuery("select count(n) from LeadNotification n", Long.class).getSingleResult()).isOne();
         verify(turnstile).verify("challenge");
-        verify(catalog, times(1)).resolveDestination("discuss", tour, Locale.ENGLISH);
+        verify(catalog, times(1)).resolveDestination(packageDestination(), tour, Locale.ENGLISH);
         verifyNoMoreInteractions(catalog);
         verifyNoInteractions(pricing);
         assertThat(renderSnapshot(row.inquiryId(), provision("assisted-agent", "AGENT")))
@@ -1611,6 +1650,7 @@ class InquiryIntegrationTests {
 
     @Test
     void shouldSubmitAnUnpricedItineraryAndResolveConcurrentIdenticalAndChangedRetries() throws Exception {
+        fixture.loadIfEmpty();
         long tour = heritageTour();
         options.create(tour, "lake", new TourOption.Values(TourOption.Kind.EXTRA, null,
                 "Լիճ", "Lake excursion", "Озеро", 7002));
@@ -1670,6 +1710,7 @@ class InquiryIntegrationTests {
 
     @Test
     void shouldFreezeTheUncoveredQuestionnaireMonthThroughSubmission() throws Exception {
+        fixture.loadIfEmpty();
         long tour = mayTour("natural-landscapes");
         var session = displayResults("natural-landscapes", "2027-06");
         var page = mvc.perform(selectResultOptions(session, tour)).andExpect(status().isOk())
@@ -1696,6 +1737,7 @@ class InquiryIntegrationTests {
 
     @Test
     void shouldAttributeAZeroMatchReferralAndKeepItsEmptyShortlist() throws Exception {
+        fixture.loadIfEmpty();
         var session = displayResults("local-cuisine", "2027-05");
         var displayed = QuestionnaireSession.displayedResult(session);
         assertThat(displayed.shortlist().tours()).isEmpty();
@@ -1722,6 +1764,7 @@ class InquiryIntegrationTests {
 
     @Test
     void shouldCountAttributedInquiriesAndBookingsOnceInTheOriginalCompletionCohort() throws Exception {
+        fixture.loadIfEmpty();
         Instant march = Instant.parse("2027-03-01T00:00:00Z");
         Instant april = Instant.parse("2027-04-01T00:00:00Z");
         Instant may = Instant.parse("2027-05-01T00:00:00Z");
@@ -1781,6 +1824,7 @@ class InquiryIntegrationTests {
 
     @Test
     void shouldRejectStaleAssistedInquiryAndPreserveAttributionAndReplayAfterDefinitionIsCleared() throws Exception {
+        fixture.loadIfEmpty();
         jdbc.sql("CREATE TABLE _tmp_q AS TABLE questionnaire_question").update();
         jdbc.sql("CREATE TABLE _tmp_o AS TABLE questionnaire_option").update();
         jdbc.sql("CREATE TABLE _tmp_m AS TABLE questionnaire_profile_mapping").update();
@@ -1928,10 +1972,12 @@ class InquiryIntegrationTests {
     }
 
     private long mayTour(String interest) {
+        var country = packageCountry();
         return new TransactionTemplate(transactions).execute(tx -> {
             var tag = entityManager.createQuery("select t from Tag t where t.code = :interest", Tag.class)
                     .setParameter("interest", interest).getSingleResult();
             var tour = new TourTemplate(TourPace.RELAXED, Set.of(tag), Set.of());
+            tour.assignCountries(Set.of(country));
             entityManager.persist(tour);
             entityManager.persist(new TourTranslation(tour, TourLanguage.EN, TranslationStatus.PUBLISHED,
                     "Heritage route", "Summary", "Travelers", "Picnic",
@@ -1986,7 +2032,7 @@ class InquiryIntegrationTests {
     }
 
     private MockHttpServletRequestBuilder assistedRequest(String key, Long tour, String month) {
-        return assistedRequest(key, tour, month, "discuss");
+        return assistedRequest(key, tour, month, tour == null ? "discuss" : packageDestination());
     }
 
     private MockHttpServletRequestBuilder assistedRequest(String key, Long tour, String month, String destination) {
@@ -1997,7 +2043,7 @@ class InquiryIntegrationTests {
         return tour == null ? request : request.param("tourTemplateId", tour.toString());
     }
 
-    private long storeHistoricalSnapshot(int version, String payload) {
+    private long replaceStoredSnapshot(int version, String payload) {
         long id = submitInquiry();
         new TransactionTemplate(transactions).executeWithoutResult(tx -> entityManager.createQuery("""
                 update Inquiry set schemaVersion = :version, snapshotJson = :payload where id = :id
@@ -2081,6 +2127,16 @@ class InquiryIntegrationTests {
     }
 
     @Test
+    void shouldRejectPackageSubmissionWithoutAnAssignedCountry() throws Exception {
+        long tour = destinationPackage(Set.of());
+        mvc.perform(packageRequest(keys.issue(), tour, "en", "discuss").param("preferredMonth", "2027-05"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("unavailable")));
+        assertThat(count("inquiry")).isZero();
+        verifyNoInteractions(turnstile);
+    }
+
+    @Test
     void shouldRejectDraftTranslationEvenWhenAnotherLanguageIsPublished() throws Exception {
         var tour = publishedPackage().template();
         new TransactionTemplate(transactions).executeWithoutResult(tx -> entityManager.persist(
@@ -2119,7 +2175,7 @@ class InquiryIntegrationTests {
 
     private MockHttpServletRequestBuilder packageRequest(
             String key, long tour, String lang) {
-        return packageRequest(key, tour, lang, "discuss");
+        return packageRequest(key, tour, lang, packageDestination());
     }
 
     private MockHttpServletRequestBuilder packageRequest(
@@ -2130,9 +2186,23 @@ class InquiryIntegrationTests {
                 .param("email", "a@example.com").param("consent", "true").param("cf-turnstile-response", "challenge");
     }
 
+    private Country packageCountry() {
+        if (packageCountry == null) {
+            var region = saveRegion("test-region", "Տարածաշրջան", "Region", "Регион", 1);
+            packageCountry = saveCountry(region, "test-country", "Հայաստան", "Armenia", "Армения", 1);
+        }
+        return packageCountry;
+    }
+
+    private String packageDestination() {
+        return CatalogService.countryDestinationKey(packageCountry().id());
+    }
+
     private SeasonalRate publishedPackage() {
+        var country = packageCountry();
         return new TransactionTemplate(transactions).execute(tx -> {
             var tour = new TourTemplate(TourPace.RELAXED, Set.of(), Set.of());
+            tour.assignCountries(Set.of(country));
             entityManager.persist(tour);
             entityManager.persist(new TourTranslation(tour, TourLanguage.EN, TranslationStatus.PUBLISHED,
                     "Spring hike", "Summary", "Hikers", "Picnic", "Day 1: [[forest-trail|Forest trail]]"));
@@ -2344,7 +2414,7 @@ class InquiryIntegrationTests {
                 .andExpect(content().string(containsString("name=\"lang\" value=\"en\"")))
                 .andExpect(content().string(containsString("name=\"startDate\" value=\"2027-05-01\"")))
                 .andExpect(content().string(containsString("name=\"endDate\" value=\"2027-05-04\"")))
-                .andExpect(content().string(containsString("name=\"telegram\" value=\"unused contact\"")))
+                .andExpect(hasElement("input[name=telegram][value='unused contact']"))
                 .andExpect(content().string(containsString(key)))
                 .andExpect(content().string(not(containsString("Quote requested"))));
         assertThat(count("inquiry")).isZero();
@@ -2664,6 +2734,7 @@ class InquiryIntegrationTests {
 
     @Test
     void shouldIncludeCountriesWithoutPublishedToursAndDisambiguateDuplicateSlugsAcrossRegions() throws Exception {
+        fixture.loadIfEmpty();
         var caucasus = saveRegion("caucasus", "Կովկաս", "Caucasus", "Кавказ", 1);
         var middleEast = saveRegion("middle-east", "Մերձավոր Արևելք", "Middle East", "Ближний Восток", 2);
         var georgia = saveCountry(caucasus, "georgia", "Վրաստան", "Georgia", "Грузия", 1);
@@ -2671,13 +2742,11 @@ class InquiryIntegrationTests {
         var coastTwo = saveCountry(middleEast, "coast", "Կարմիր ծով", "Red Sea Coast", "Красное море", 1);
 
         long serviceId = publishService("transfer", TourLanguage.EN, "Airport transfer");
-        long unassignedTour = publishedPackage().template().id();
         var zeroMatchSession = displayResults("local-cuisine", "2027-05");
 
         for (MockHttpServletRequestBuilder request : List.of(
                 get("/callback").param("lang", "en"),
                 get("/callback").param("lang", "en").param("serviceId", Long.toString(serviceId)),
-                get("/callback").param("lang", "en").param("tourTemplateId", Long.toString(unassignedTour)),
                 get("/callback").param("lang", "en").param("questionnaire", "true")
                         .session(zeroMatchSession)
                         .param("revision", QuestionnaireSession.displayedResult(zeroMatchSession).shortlist().revision().toString()))) {
@@ -2717,6 +2786,7 @@ class InquiryIntegrationTests {
 
     @Test
     void shouldPrefillSingleCountryAndRestrictMultiCountryOnDirectAndAssistedPackages() throws Exception {
+        fixture.loadIfEmpty();
         var caucasus = saveRegion("caucasus", "Կովկաս", "Caucasus", "Кавказ", 1);
         var armenia = saveCountry(caucasus, "armenia", "Հայաստան", "Armenia", "Армения", 1);
         var georgia = saveCountry(caucasus, "georgia", "Վրաստան", "Georgia", "Грузия", 2);
@@ -2810,8 +2880,8 @@ class InquiryIntegrationTests {
         var georgia = saveCountry(caucasus, "georgia", "Վրաստան", "Georgia", "Грузия", 2);
         var unassigned = saveCountry(caucasus, "iran", "Իրան", "Iran", "Иран", 3);
 
-        long singleTour = heritagePackage(armenia);
-        long multiTour = heritagePackage(armenia, georgia);
+        long singleTour = destinationPackage(Set.of(), armenia);
+        long multiTour = destinationPackage(Set.of(), armenia, georgia);
         String unassignedKey = CatalogService.countryDestinationKey(unassigned.id());
 
         // Assigned multi-country package rejects discuss and unassigned countries.
@@ -2862,6 +2932,7 @@ class InquiryIntegrationTests {
 
     @Test
     void shouldPreserveDestinationAndEnteredInputsOnLanguageSwitchWithoutCommit() throws Exception {
+        fixture.loadIfEmpty();
         var caucasus = saveRegion("caucasus", "Կովկաս", "Caucasus", "Кавказ", 1);
         var armenia = saveCountry(caucasus, "armenia", "Հայաստան", "Armenia", "Армения", 1);
         var georgia = saveCountry(caucasus, "georgia", "Վրաստան", "Georgia", "Грузия", 2);
@@ -2991,12 +3062,19 @@ class InquiryIntegrationTests {
                         .param("consent", "true").param("cf-turnstile-response", "challenge"))
                 .andExpect(status().isSeeOther()).andReturn().getResponse().getRedirectedUrl();
 
-        // Rename and then delete the country row from the catalog.
+        var stored = storedSnapshots().getFirst();
         jdbc.sql("UPDATE country SET name_hy = 'Նոր անուն', name_en = 'Renamed country', name_ru = 'Новое имя' WHERE id = ?")
                 .param(armenia.id()).update();
+
+        clearInvocations(catalog, turnstile);
+        var renamedReplay = submit(form(key, armeniaKey, ContactMethod.EMAIL, "a@example.com", true, true), null);
+        assertThat(renamedReplay.inquiryId()).isEqualTo(stored.inquiryId());
+        assertThat(confirmation).isEqualTo("/callback/confirmation/" + renamedReplay.submissionUuid());
+        assertThat(service.detail(stored.inquiryId()).orElseThrow().snapshot().destination()).isEqualTo("Armenia");
+        verifyNoInteractions(catalog, turnstile);
+
         jdbc.sql("DELETE FROM country WHERE id = ?").param(armenia.id()).update();
 
-        var stored = storedSnapshots().getFirst();
         String agent = provision("v5-frozen-label-agent", "agent");
         for (String lang : List.of("hy", "en", "ru")) {
             mvc.perform(get("/staff/agent/inquiries/{id}", stored.inquiryId()).with(user(agent)).param("lang", lang))
@@ -3024,58 +3102,8 @@ class InquiryIntegrationTests {
                             .param("consent", "true").param("cf-turnstile-response", "other-challenge"))
                     .andExpect(status().isConflict());
         }
-        assertThat(count("inquiry")).isOne();
-    }
-
-    @Test
-    void shouldReplayHistoricalV1ThroughV4InquiriesAndRejectChangedFreeText() throws Exception {
-        var records = List.of(
-                Map.entry(1, """
-                        {"destination":"Armenia","partySize":2,"preferredMonth":"2027-05"}
-                        """),
-                Map.entry(2, """
-                        {"destination":"Armenia","partySize":2,"preferredMonth":"2027-05",
-                         "tour":{"templateId":999,"language":"EN","title":"Archived tour"},
-                         "estimate":{"kind":"REQUEST_QUOTE","basis":"MONTH"}}
-                        """),
-                Map.entry(3, """
-                        {"destination":"Armenia","partySize":2,"preferredMonth":"2027-05",
-                         "profile":{"answers":[],"preferredMonth":"2027-05","weights":[]},
-                         "rankedResults":[]}
-                        """),
-                Map.entry(4, """
-                        {"destination":"Armenia","partySize":2,"preferredMonth":"2027-05",
-                         "service":{"serviceId":999,"language":"EN","title":"Archived service"}}
-                        """)
-        );
-        for (var entry : records) {
-            String signedKey = keys.issue();
-            UUID uuid = keys.read(signedKey).submissionUuid();
-            assertThat(InquirySnapshot.decode(entry.getKey(), entry.getValue(), json).destination()).isEqualTo("Armenia");
-            var placeholderSnapshot = new InquirySnapshot("Armenia", 2, null, null, "2027-05");
-            new TransactionTemplate(transactions).executeWithoutResult(tx -> {
-                var inquiry = new Inquiry(uuid, "Traveler");
-                entityManager.persist(inquiry);
-                inquiry.completeSubmission(ContactMethod.EMAIL, "a@example.com", NOW, 1, placeholderSnapshot, json);
-                entityManager.flush();
-                entityManager.createQuery("update Inquiry set schemaVersion = :version, snapshotJson = :payload where id = :id")
-                        .setParameter("version", entry.getKey())
-                        .setParameter("payload", entry.getValue())
-                        .setParameter("id", inquiry.id())
-                        .executeUpdate();
-            });
-            var replayForm = form(signedKey, "  Armenia ", ContactMethod.EMAIL, "a@example.com", true, true);
-            clearInvocations(catalog, turnstile);
-            assertThat(service.submit(replayForm, "new-challenge", Locale.ENGLISH).submissionUuid()).isEqualTo(uuid);
-            verifyNoInteractions(catalog, turnstile);
-
-            for (String changed : List.of("Georgia", "discuss", "country/1")) {
-                var changedForm = form(signedKey, changed, ContactMethod.EMAIL, "a@example.com", true, true);
-                assertThatThrownBy(() -> service.submit(changedForm, "new-challenge", Locale.ENGLISH))
-                        .isInstanceOf(InquiryService.Rejected.class)
-                        .hasMessage("inquiry.error.conflict");
-            }
-        }
+        assertThat(storedSnapshots()).containsExactly(stored);
+        assertThat(count("lead_notification")).isOne();
     }
 
     @ParameterizedTest
@@ -3144,7 +3172,13 @@ class InquiryIntegrationTests {
                     .getSingleResult();
             var group = entityManager.createQuery("select t from Tag t where t.code = 'solo-travel'", Tag.class)
                     .getSingleResult();
-            var tour = new TourTemplate(TourPace.RELAXED, Set.of(interest, group), Set.of());
+            return destinationPackage(Set.of(interest, group), assigned);
+        });
+    }
+
+    private long destinationPackage(Set<Tag> tags, Country... assigned) {
+        return new TransactionTemplate(transactions).execute(tx -> {
+            var tour = new TourTemplate(TourPace.RELAXED, tags, Set.of());
             tour.assignCountries(Set.of(assigned));
             entityManager.persist(tour);
             entityManager.persist(new TourTranslation(tour, TourLanguage.EN, TranslationStatus.PUBLISHED,

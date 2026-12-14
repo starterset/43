@@ -96,14 +96,6 @@ public class TourEditorService {
         }
     }
 
-    private static Set<Tag> mergeHistoricalRegionTags(TourTemplate template, Set<Tag> editableTags) {
-        Set<Tag> combined = new HashSet<>(editableTags);
-        template.tags().stream()
-                .filter(tag -> tag.category() == TagCategory.REGION)
-                .forEach(combined::add);
-        return combined;
-    }
-
     private static String resolveTitle(List<TourTranslation> allTranslations, TourLanguage language) {
         return allTranslations.stream()
                 .filter(translation -> translation.language() == language && !translation.title().isBlank())
@@ -138,7 +130,7 @@ public class TourEditorService {
         TourTemplate template = lockCurrentTemplate(templateId, original);
         TemplateDetails details = values.details();
         validateMonths(details);
-        Set<Tag> assigned = mergeHistoricalRegionTags(template, resolveTags(values.tagIds()));
+        Set<Tag> assigned = resolveTags(values.tagIds());
         validateSharedEdit(template, details, assigned);
         template.changeDetails(details.pace(), details.suitableMonths());
         template.assignTags(assigned);
@@ -155,7 +147,7 @@ public class TourEditorService {
     @Transactional
     public void assignTags(long templateId, TemplateValues original, Set<Long> tagIds) {
         TourTemplate template = lockCurrentTemplate(templateId, original);
-        Set<Tag> assigned = mergeHistoricalRegionTags(template, resolveTags(tagIds));
+        Set<Tag> assigned = resolveTags(tagIds);
         validateSharedEdit(template, original.details(), assigned);
         template.assignTags(assigned);
     }
@@ -163,7 +155,7 @@ public class TourEditorService {
     private Set<Tag> resolveTags(Set<Long> tagIds) {
         Set<Tag> assigned = new HashSet<>(tags.findAllById(tagIds));
         if (assigned.size() != tagIds.size()
-                || assigned.stream().anyMatch(tag -> tag.category() == TagCategory.PACE || tag.category() == TagCategory.REGION)) {
+                || assigned.stream().anyMatch(tag -> tag.category() == TagCategory.PACE)) {
             throw new CatalogEditException(INVALID_VALUE, "tagIds");
         }
         return assigned;
@@ -381,7 +373,6 @@ public class TourEditorService {
         public static TemplateValues from(TourTemplate template) {
             return new TemplateValues(TemplateDetails.from(template),
                     template.tags().stream()
-                            .filter(tag -> tag.category() != TagCategory.REGION)
                             .map(Tag::id)
                             .collect(Collectors.toSet()));
         }

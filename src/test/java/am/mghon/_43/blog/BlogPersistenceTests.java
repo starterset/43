@@ -1,9 +1,8 @@
 package am.mghon._43.blog;
 
+import am.mghon._43.PostgresIntegrationTest;
 import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.TourLanguage;
-import am.mghon._43.foundation.RichText;
-import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -15,12 +14,12 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-import java.sql.DriverManager;
 import java.time.LocalDate;
-import java.util.*;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -36,15 +35,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest(properties = {"inquiry.retention.cron=-", "inquiry.notifications.scheduled=false",
         "inquiry.submission-secret=test-only-key-with-at-least-32-bytes"})
-@Testcontainers
+@PostgresIntegrationTest
 class BlogPersistenceTests {
     @Container
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
     private static final LocalDate DATE = LocalDate.of(2040, 5, 1);
     private static final Copy COPY = new Copy("Title", "Summary", "<p>First<br>Second</p><p>Body</p>");
     private static final String MISSING = translationRevision(Optional.empty());
-    @Autowired
-    Flyway flyway;
     @Autowired
     BlogArticleRepository articles;
     @Autowired
@@ -69,10 +66,7 @@ class BlogPersistenceTests {
     }
 
     @Test
-    void shouldApplyMigrationAndRequireSharedDate() {
-        flyway.validate();
-        assertThat(flyway.info().applied()).anyMatch(m -> m.getVersion().getVersion().equals("13"));
-        assertThat(flyway.info().applied()).anyMatch(m -> m.getVersion().getVersion().equals("22"));
+    void shouldRequireSharedArticleDate() {
         assertThatThrownBy(() -> articles.saveAndFlush(new BlogArticle(null)))
                 .isInstanceOf(DataIntegrityViolationException.class);
         assertThatThrownBy(() -> editor.create(null)).hasMessage("INVALID_VALUE");
@@ -206,84 +200,22 @@ class BlogPersistenceTests {
     }
 
     @Test
-    void shouldUpgradeLegacyPlainTextBlogBodiesToEscapedSafeHtmlInV22() throws Exception {
-        String schema = "v22_blog_upgrade_test";
-        Flyway.configure()
-                .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
-                .schemas(schema)
-                .createSchemas(true)
-                .target("21")
-                .load()
-                .migrate();
+    void shouldRoundTripLocalizedHtmlAndPreserveIncompleteDrafts() {
+        long id = editor.create(DATE);
+        String body = "<p>&lt;literal&gt; &amp; text<br>Second line</p><p>New paragraph</p>";
+        var english = new Copy("A & B", "English summary", body);
+        var armenian = new Copy("Վերնագիր", null, null);
+        var russian = new Copy("Заголовок", "", "");
 
-        try (var connection = DriverManager.getConnection(
-                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
-             var statement = connection.createStatement()) {
-            statement.execute("SET search_path TO " + schema);
-            statement.execute("INSERT INTO blog_article (id, article_date) VALUES (1, DATE '2030-05-01'), (2, DATE '2030-05-02')");
-            try (var insert = connection.prepareStatement(
-                    "INSERT INTO blog_translation (blog_article_id, language, status, title, summary, body) VALUES (?, ?, ?, ?, ?, ?)")) {
-                insert.setLong(1, 1L);
-                insert.setString(2, "EN");
-                insert.setString(3, "PUBLISHED");
-                insert.setString(4, "<b>Title</b>");
-                insert.setString(5, "<i>Summary</i>");
-                insert.setString(6, "<b>Bold</b> & <script>alert(1)</script>\r\nLine 2\r\n \t\r\n\r\nLine 3\rLine 4\r\rFinal");
-                insert.executeUpdate();
+        editor.saveTranslation(id, EN, MISSING, english);
+        editor.saveTranslation(id, HY, MISSING, armenian);
+        editor.saveTranslation(id, RU, MISSING, russian);
+        editor.transition(id, EN, revision(id, EN), PUBLISHED);
 
-                insert.setLong(1, 1L);
-                insert.setString(2, "HY");
-                insert.setString(3, "DRAFT");
-                insert.setString(4, "Draft");
-                insert.setString(5, null);
-                insert.setObject(6, null);
-                insert.executeUpdate();
-
-                insert.setLong(1, 1L);
-                insert.setString(2, "RU");
-                insert.setString(3, "DRAFT");
-                insert.setString(4, "Blank");
-                insert.setString(5, "");
-                insert.setString(6, " \t\r\n ");
-                insert.executeUpdate();
-
-                insert.setLong(1, 2L);
-                insert.setString(2, "EN");
-                insert.setString(3, "PUBLISHED");
-                insert.setString(4, "Entities");
-                insert.setString(5, "Summary");
-                insert.setString(6, "  &lt;literal&gt;  \n\n  Second  ");
-                insert.executeUpdate();
-            }
-        }
-
-        Flyway.configure()
-                .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
-                .schemas(schema)
-                .load()
-                .migrate();
-
-        Map<String, String> migratedBodies = new HashMap<>();
-        try (var connection = DriverManager.getConnection(
-                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
-             var statement = connection.createStatement();
-             var rs = statement.executeQuery(
-                     "SELECT blog_article_id, language, body FROM " + schema + ".blog_translation")) {
-            while (rs.next()) {
-                migratedBodies.put(rs.getLong(1) + ":" + rs.getString(2), rs.getString(3));
-            }
-        }
-
-        String expectedMain = "<p>&lt;b&gt;Bold&lt;/b&gt; &amp; &lt;script&gt;alert(1)&lt;/script&gt;<br>Line 2</p>"
-                + "<p>Line 3<br>Line 4</p>"
-                + "<p>Final</p>";
-        assertThat(migratedBodies.get("1:EN")).isEqualTo(expectedMain);
-        assertThat(RichText.sanitizeForRender(migratedBodies.get("1:EN"))).isEqualTo(expectedMain);
-        assertThat(migratedBodies.get("1:HY")).isNull();
-        assertThat(migratedBodies.get("1:RU")).isEmpty();
-        assertThat(migratedBodies.get("2:EN")).isEqualTo("<p>&amp;lt;literal&amp;gt;  </p><p>  Second</p>");
-        assertThat(RichText.sanitizeForRender(migratedBodies.get("2:EN")))
-                .isEqualTo("<p>&amp;lt;literal&amp;gt;  </p><p>  Second</p>");
+        assertThat(blog.detail(id, Locale.ENGLISH).orElseThrow().body()).isEqualTo(body);
+        assertThat(editor.translation(id, EN)).contains(new TranslationValues(PUBLISHED, english));
+        assertThat(editor.translation(id, HY)).contains(new TranslationValues(DRAFT, armenian));
+        assertThat(editor.translation(id, RU)).contains(new TranslationValues(DRAFT, russian));
     }
 
     private boolean race(CyclicBarrier start, Runnable action) throws Exception {

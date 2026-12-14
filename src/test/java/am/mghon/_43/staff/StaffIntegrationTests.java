@@ -1,5 +1,6 @@
 package am.mghon._43.staff;
 
+import am.mghon._43.PostgresIntegrationTest;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -19,7 +20,6 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.io.Console;
@@ -51,7 +51,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "inquiry.retention.cron=-"
 })
 @AutoConfigureMockMvc
-@Testcontainers
+@PostgresIntegrationTest
 @Import(StaffIntegrationTests.RoleEndpoints.class)
 class StaffIntegrationTests {
     @Container

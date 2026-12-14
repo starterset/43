@@ -97,20 +97,17 @@ record InquiryForm(
         return Set.copyOf(optionKeys);
     }
 
-    ContactMethod resolveContactMethod(boolean allowLegacyTelegram) {
+    ContactMethod resolveContactMethod() {
         if (contactMethod == null || !contactMethod.isFormOption()) {
             return null;
         }
         if (contactMethod != ContactMethod.TELEGRAM) {
             return contactMethod;
         }
-        if (telegramSubtype == null) {
-            return allowLegacyTelegram ? ContactMethod.TELEGRAM : null;
-        }
         return switch (telegramSubtype) {
             case TELEGRAM_USERNAME -> ContactMethod.TELEGRAM;
             case TELEGRAM_PHONE -> ContactMethod.TELEGRAM_PHONE;
-            default -> null;
+            case null, default -> null;
         };
     }
 

@@ -71,7 +71,7 @@ public class Inquiry {
         this.tourTemplateId = snapshot.tour() == null ? null : snapshot.tour().templateId();
         this.serviceId = snapshot.service() == null ? null : snapshot.service().serviceId();
         this.questionnaireCompletionId = completionId;
-        this.schemaVersion = snapshot.schemaVersion();
+        this.schemaVersion = InquirySnapshot.SCHEMA_VERSION;
         this.snapshotJson = json.writeValueAsString(snapshot);
     }
 

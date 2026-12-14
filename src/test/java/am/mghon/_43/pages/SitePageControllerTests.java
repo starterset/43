@@ -1,10 +1,12 @@
 package am.mghon._43.pages;
 
+import am.mghon._43.PostgresIntegrationTest;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.catalog.TranslationStatus;
 import jakarta.persistence.EntityManager;
 import jakarta.servlet.RequestDispatcher;
 import org.hibernate.SessionFactory;
+import org.jsoup.Jsoup;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -19,7 +21,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.net.URI;
@@ -45,7 +46,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.jpa.properties.hibernate.generate_statistics=true",
         "inquiry.submission-secret=test-only-key-with-at-least-32-bytes"})
 @AutoConfigureMockMvc
-@Testcontainers
+@PostgresIntegrationTest
 @Transactional
 class SitePageControllerTests {
     @Container
@@ -125,21 +126,23 @@ class SitePageControllerTests {
     void shouldRenderThePublicShellWhenNeitherEditorialPageIsPublished() throws Exception {
         String html = page("/", EN);
         assertNavigation(html, EN, false, false);
+        var document = Jsoup.parse(html);
+        assertThat(document.select("header a[href='/?lang=en'] img[src='/assets/logo.jpg']"
+                + "[alt='Personalized tours in Armenia and abroad']")).isNotEmpty();
         assertThat(html).containsSubsequence(
                 "href=\"#main-content\">Skip to main content</a>",
                 "<header",
-                "href=\"/?lang=en\">", "src=\"/assets/logo.jpg\"",
-                "alt=\"Personalized tours in Armenia and abroad\"",
                 "aria-label=\"Language\"",
-                "src=\"/assets/flag-en.png\"", "alt=\"English\"",
                 "</header>",
                 "<main", "id=\"main-content\"",
                 "</main>",
                 "<footer",
-                "href=\"/staff/login?lang=en\">", "Staff login",
+                "href=\"/staff/login?lang=en\"", "Staff login",
                 "<p class=\"font-semibold\">Coming soon</p>",
                 "<li>Privacy</li>", "<li>Cookie Policy</li>", "<li>FAQ</li>", "<li>The Team</li>",
                 "</footer>");
+        assertThat(document.select(
+                "summary.site-language-trigger > img[src='/assets/flag-en.png'][alt=English]")).isNotEmpty();
         assertThat(Pattern.compile("<body[^>]*>\\s*<a\\b[^>]*href=\"#main-content\"")
                 .matcher(html).find()).isTrue();
         assertThat(Pattern.compile("<a(?=[^>]*aria-current=\"true\")(?=[^>]*href=\"/\\?lang=en\")[^>]*>"

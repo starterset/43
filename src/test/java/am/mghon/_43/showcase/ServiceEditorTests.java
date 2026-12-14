@@ -1,5 +1,6 @@
 package am.mghon._43.showcase;
 
+import am.mghon._43.PostgresIntegrationTest;
 import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.staff.StaffAccount;
 import am.mghon._43.staff.StaffAccountFixtures;
@@ -23,7 +24,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.util.List;
@@ -54,7 +54,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "inquiry.notifications.scheduled=false"
 })
 @AutoConfigureMockMvc
-@Testcontainers
+@PostgresIntegrationTest
 class ServiceEditorTests {
     @Container
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");

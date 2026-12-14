@@ -242,7 +242,13 @@ class QuestionnaireService {
     }
 
     boolean recordCompletion(UUID opaqueId, boolean zeroMatch) {
-        return journeys.complete(opaqueId, clock.instant(), zeroMatch) == 1;
+        var journey = journeys.findByOpaqueId(opaqueId);
+        if (journey.isEmpty()) {
+            return false;
+        }
+        var start = journey.get().startedAt();
+        var now = clock.instant();
+        return journeys.complete(opaqueId, now.isBefore(start) ? start : now, zeroMatch) == 1;
     }
 
     JourneyCounts journeyCounts() {
@@ -291,14 +297,13 @@ class QuestionnaireService {
                     continue;
                 }
                 selections.add(new QuestionnaireSession.Selection(option.key(), option.label(language)));
-                for (var mapping : option.mappings()) {
-                    var key = mapping.tagKey();
-                    if (key.category() != TagCategory.REGION) {
+                if (regionQuestion) {
+                    target = option.geographicTarget().orElse(null);
+                } else {
+                    for (var mapping : option.mappings()) {
+                        var key = mapping.tagKey();
                         mappings.add(new AnswerMapping(new TagKey(key.category(), key.key()), mapping.weight()));
                     }
-                }
-                if (regionQuestion && !option.key().equals("no-preference")) {
-                    target = option.geographicTarget().orElse(null);
                 }
             }
             answers.add(new QuestionnaireSession.Answer(question.key(), question.prompt(language), List.copyOf(selections)));
@@ -511,7 +516,7 @@ class QuestionnaireService {
         if (current != null) {
             requireRevision(form.revision(), mappingRevision(current));
         }
-        // A designated region option is edited together with its required region tag.
+        // Geographic choices use destination targets.
         if (question.isRegionChoice()) {
             throw new EditorError("region");
         }
@@ -521,9 +526,6 @@ class QuestionnaireService {
             return;
         }
         var key = tagKey(selectedTag(form.tagId()));
-        if (key.category() == TagCategory.REGION) {
-            throw new EditorError("region");
-        }
         if (option.mappings().stream().anyMatch(other -> other != current && other.tagKey().equals(key))) {
             throw new EditorError("duplicateKey");
         }
@@ -614,9 +616,6 @@ class QuestionnaireService {
     void saveWeight(long tagId, Weight form) {
         // The tag exists even when the scoring weight has never been configured.
         var tag = tags.findForUpdateById(tagId).orElseThrow(EditorError::missing);
-        if (tag.category() == TagCategory.REGION) {
-            throw new EditorError("region");
-        }
         requireRevision(form.revision(), weightForm(tag).revision());
         weights.save(new QuestionnaireScoringWeight(tagKey(tag), form.weight()));
     }

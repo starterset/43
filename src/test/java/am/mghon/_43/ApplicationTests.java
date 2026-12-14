@@ -33,6 +33,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.Optional;
 
+import static am.mghon._43.HtmlMatchers.hasElement;
 import static org.hamcrest.Matchers.*;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -91,8 +92,6 @@ class ApplicationTests {
     @MockitoBean
     private SubregionRepository subregions;
     @MockitoBean
-    private LegacyRegionMappingRepository legacyRegionMappings;
-    @MockitoBean
     private QuestionnaireScoringWeightRepository scoringWeights;
     @MockitoBean
     private QuestionnaireJourneyRepository journeys;
@@ -114,9 +113,7 @@ class ApplicationTests {
                 .andExpect(content().string(matchesPattern(
                         "(?s).*<section[^>]*>.*?home-landscape\\.webp.*?"
                                 + "Լուսանկարը՝ Վահե Ավետիքյանի / 43Մղոն</p>\\s*</section>.*")))
-                .andExpect(content().string(matchesPattern(
-                        "(?s).*<summary class=\"site-language-trigger\" title=\"Հայերեն\">\\s*"
-                                + "<img[^>]*src=\"/assets/flag-hy.png\"[^>]*alt=\"Հայերեն\"[^>]*>\\s*</summary>.*")))
+                .andExpect(hasElement("summary.site-language-trigger[title=Հայերեն] > img[src='/assets/flag-hy.png'][alt=Հայերեն]"))
                 .andExpect(content().string(matchesPattern(
                         "(?s).*<a(?=[^>]*hreflang=\"en\")[^>]*title=\"English\"[^>]*>.*")))
                 .andExpect(content().string(containsString("<link rel=\"stylesheet\" href=\"/assets/tailwind.css\">")))

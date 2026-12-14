@@ -9,12 +9,12 @@ The personalization domain requires robust, deterministic behavior for ranking t
 
 1. **Scoring Model (Level A):**
     - Match eligible templates by a normalized dot-product over interests, pace, budget bands, and
-      group types. Apply one requested geographic target as a hard eligibility filter before scoring.
-      A country target matches an assigned country. A region target matches the parent region of any
-      assigned country. A subregion target requires an explicit subregion assignment. “No preference”
-      skips the geographic filter. Exclude geography from the numerator, denominator, and reasons.
-      Apply catalog-based matching after the reconciliation and cutover in the
-      [admin and callback plan](../admin-callback-plan.md#6-migrate-geographic-eligibility).
+      group types. Only templates published in the active language with an assigned country are
+      eligible. Apply one requested geographic target as a hard eligibility filter before scoring.
+      Match against live catalog assignments. A country target matches an assigned country. A region
+      target matches the parent region of any assigned country. A subregion target requires an explicit
+      subregion assignment. “No preference” skips the geographic filter. Exclude geography from the
+      numerator, denominator, and reasons.
     - For each scoring `(category, key)`, sum the nonnegative weights on the selected answer
       mappings. Missing mapping weights contribute zero and are flagged in the editor. Skipped
       optional answers supply no mappings. Explicit zero weights are valid.
@@ -40,6 +40,7 @@ The personalization domain requires robust, deterministic behavior for ranking t
    - For month-only selections, a single price is displayed *only* if a single seasonal rate covers 100% of the calendar days in that month. If multiple rates apply or days fall outside defined rates, the system displays "Request a quote".
 
 3. **Level B Adjustments and Snapshot Decoupling:**
+    - Swappable itinerary activities require explicit `[[key|label]]` markers.
    - Level B adjustments apply editor-configured AMD deltas to the base seasonal package price. Negative net adjustments cannot reduce package price below zero.
    - Upon inquiry submission, the complete state (profile answers, ranked recommendations with match reasons, base/adjusted prices, and selected Level B options) is serialized into an immutable PostgreSQL `JSONB` snapshot column (`inquiry_snapshot`).
    - Subsequent editorial updates to tour templates, pricing, or scoring weights will never mutate historical snapshots viewed by agents.

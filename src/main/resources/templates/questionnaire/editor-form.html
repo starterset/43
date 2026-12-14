@@ -66,25 +66,25 @@
         <label class="block" th:if="${kind == 'option'}"><input th:field="*{active}" type="checkbox"> <span
                 th:text="#{editor.questionnaire.field.active}"></span></label>
         <div th:if="${kind == 'option' and regionQuestion and form.key() != 'no-preference'}">
-            <label for="target" th:text="#{editor.destination.reconciliation.target}"></label>
+            <label for="target" th:text="#{editor.questionnaire.target.target}"></label>
             <select class="field" th:attr="aria-invalid=${#fields.hasErrors('target') ? true : null},
                             aria-describedby=${#fields.hasErrors('target') ? 'editor-error-target' : null}"
                     th:field="*{target}">
-                <option th:text="#{editor.destination.reconciliation.chooseTarget}" value=""></option>
+                <option th:text="#{editor.questionnaire.target.chooseTarget}" value=""></option>
                 <optgroup th:if="${!#lists.isEmpty(regions)}"
-                          th:label="#{editor.destination.reconciliation.regionsGroup}">
+                          th:label="#{editor.questionnaire.target.regionsGroup}">
                     <option th:each="region : ${regions}"
                             th:text="${region.names.in(language)}"
                             th:value="${'region:' + region.id}"></option>
                 </optgroup>
                 <optgroup th:if="${!#lists.isEmpty(countries)}"
-                          th:label="#{editor.destination.reconciliation.countriesGroup}">
+                          th:label="#{editor.questionnaire.target.countriesGroup}">
                     <option th:each="country : ${countries}"
                             th:text="#{editor.destination.countryInRegion(${country.names.in(language)},${country.regionNames.in(language)})}"
                             th:value="${'country:' + country.id}"></option>
                 </optgroup>
                 <optgroup th:if="${!#lists.isEmpty(subregions)}"
-                          th:label="#{editor.destination.reconciliation.subregionsGroup}">
+                          th:label="#{editor.questionnaire.target.subregionsGroup}">
                     <option th:each="subregion : ${subregions}"
                             th:text="#{editor.destination.subregionInCountry(${subregion.names.in(language)},${subregion.countryNames.in(language)},${subregion.regionNames.in(language)})}"
                             th:value="${'subregion:' + subregion.id}"></option>

@@ -40,7 +40,6 @@ public class RecommendationService {
     private static Candidate candidate(TourTranslation translation) {
         var template = translation.template();
         var keys = template.tags().stream()
-                .filter(tag -> tag.category() != TagCategory.REGION)
                 .map(tag -> new TagKey(tag.category(), tag.code()))
                 .collect(Collectors.toSet());
         var countryIds = template.countries().stream().map(Country::id).collect(Collectors.toSet());
@@ -74,9 +73,8 @@ public class RecommendationService {
 
     public Match match(TravelerProfile profile, Locale locale, LocalDate departureDate, YearMonth preferredMonth) {
         var language = TourLanguage.fromLocale(locale);
-        var published = translations.findByLanguageAndStatus(language, TranslationStatus.PUBLISHED).stream()
-                .filter(translation -> matchesGeography(translation.template(), profile.requestedTarget()))
-                .toList();
+        var published = translations.findByLanguageAndStatusAndTemplateCountriesIsNotEmpty(
+                language, TranslationStatus.PUBLISHED);
         var translationsById = published.stream()
                 .collect(Collectors.toMap(tour -> tour.template().id(), Function.identity()));
         var candidates = published.stream().map(RecommendationService::candidate).toList();
@@ -117,7 +115,7 @@ public class RecommendationService {
 
     public boolean remainEligible(TravelerProfile profile, TourLanguage language, List<Recommendation> shortlist) {
         return shortlist.stream().allMatch(result -> translations
-                .findByTemplateIdAndLanguageAndStatus(result.templateId(), language, TranslationStatus.PUBLISHED)
+                .findByTemplateIdAndLanguageAndStatusAndTemplateCountriesIsNotEmpty(result.templateId(), language, TranslationStatus.PUBLISHED)
                 .filter(translation -> matchesGeography(translation.template(), profile.requestedTarget()))
                 .isPresent());
     }

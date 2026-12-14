@@ -1,11 +1,13 @@
 package am.mghon._43.questionnaire;
 
+import am.mghon._43.PostgresIntegrationTest;
 import am.mghon._43.catalog.*;
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -15,7 +17,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.util.WebUtils;
 import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.net.CookieManager;
@@ -35,7 +36,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.doAnswer;
 
-@Testcontainers
+@PostgresIntegrationTest
+@Import(QuestionnaireFixtureLoader.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "inquiry.retention.cron=-", "inquiry.notifications.scheduled=false"
 })
@@ -45,11 +47,17 @@ class QuestionnaireConcurrencyTests {
     @LocalServerPort
     int port;
     @Autowired
+    QuestionnaireFixtureLoader fixture;
+    @Autowired
     TagRepository tags;
     @Autowired
     TourTemplateRepository templates;
     @Autowired
     TourTranslationRepository translations;
+    @Autowired
+    RegionRepository regions;
+    @Autowired
+    CountryRepository countries;
     @Autowired
     QuestionnaireJourneyRepository journeys;
     @Autowired
@@ -104,8 +112,15 @@ class QuestionnaireConcurrencyTests {
 
     @Test
     void shouldCountOneStartAndPreserveTheFirstSuccessfulRenderAcrossConcurrentRequests() throws Exception {
-        var template = templates.save(new TourTemplate(TourPace.RELAXED,
-                Set.copyOf(tags.findByCodeIn(Set.of("cultural-heritage"))), Set.of(5)));
+        fixture.loadIfEmpty();
+        var region = regions.save(new Region("test-region",
+                new DestinationNames("Շրջան", "Region", "Регион"), 1, null));
+        var country = countries.save(new Country(region, "test-country",
+                new DestinationNames("Երկիր", "Country", "Страна"), 1, null));
+        var template = new TourTemplate(TourPace.RELAXED,
+                Set.copyOf(tags.findByCodeIn(Set.of("cultural-heritage"))), Set.of(5));
+        template.assignCountries(Set.of(country));
+        templates.save(template);
         translations.save(new TourTranslation(template, TourLanguage.EN, TranslationStatus.PUBLISHED,
                 "Heritage day trip", "Summary", "Travelers", "Experience", "Itinerary"));
         try (var client = HttpClient.newBuilder().cookieHandler(new CookieManager()).build()) {
@@ -250,6 +265,7 @@ class QuestionnaireConcurrencyTests {
     }
 
     private void withRestoredQuestionnaireDefinition(ThrowingRunnable action) throws Exception {
+        fixture.loadIfEmpty();
         jdbc.sql("CREATE TABLE _tmp_q AS TABLE questionnaire_question").update();
         jdbc.sql("CREATE TABLE _tmp_o AS TABLE questionnaire_option").update();
         jdbc.sql("CREATE TABLE _tmp_m AS TABLE questionnaire_profile_mapping").update();

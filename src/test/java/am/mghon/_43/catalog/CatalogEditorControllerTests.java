@@ -107,8 +107,6 @@ class CatalogEditorControllerTests {
     @MockitoBean
     SubregionRepository subregions;
     @MockitoBean
-    LegacyRegionMappingRepository legacyRegionMappings;
-    @MockitoBean
     QuestionnaireScoringWeightRepository scoringWeights;
     @MockitoBean
     QuestionnaireJourneyRepository journeys;
@@ -197,7 +195,7 @@ class CatalogEditorControllerTests {
                 root + "/services", root + "/services/new", root + "/services/3/translations/EN",
                 root + "/blog", root + "/blog/new", root + "/blog/3/translations/EN",
                 root + "/pages", root + "/pages/about/translations/EN", root + "/pages/contacts/translations/RU",
-                root + "/destinations", root + "/destinations/new", root + "/destinations/reconciliation",
+                root + "/destinations", root + "/destinations/new",
                 root + "/questionnaire", root + "/questionnaire/questions/0")) {
             mvc.perform(get(path).with(user("both")).cookie(new Cookie("language", language)))
                     .andExpect(status().isOk())
@@ -329,11 +327,11 @@ class CatalogEditorControllerTests {
     @Test
     void shouldCreateAndEditTagLabelsAndRejectBlankOrForgedInputs() throws Exception {
         var newLabels = new TagLabels("Արահետ", "Trail", "Тропа");
-        when(tags.createTag("trail", TagCategory.REGION, newLabels)).thenReturn(7L);
-        mvc.perform(submit(TAGS + "/new").param("code", "trail").param("category", "REGION")
+        when(tags.createTag("trail", TagCategory.GROUP_TYPE, newLabels)).thenReturn(7L);
+        mvc.perform(submit(TAGS + "/new").param("code", "trail").param("category", "GROUP_TYPE")
                         .param("hy", newLabels.hy()).param("en", newLabels.en()).param("ru", newLabels.ru()))
                 .andExpect(redirectedUrl(TAGS + "/7"));
-        verify(tags).createTag("trail", TagCategory.REGION, newLabels);
+        verify(tags).createTag("trail", TagCategory.GROUP_TYPE, newLabels);
         String revision = revision(TAGS + "/7");
         mvc.perform(submit(TAGS + "/7").param("code", "walk").param("category", "INTEREST")
                         .param("revision", revision).param("hy", newLabels.hy()).param("en", newLabels.en())
@@ -342,7 +340,7 @@ class CatalogEditorControllerTests {
         verify(tags).updateTag(7, TagLabels.from(queries.tag(7)), newLabels);
 
         // Missing or blank translations must be rejected on create and edit.
-        mvc.perform(submit(TAGS + "/new").param("code", "trail").param("category", "REGION"))
+        mvc.perform(submit(TAGS + "/new").param("code", "trail").param("category", "GROUP_TYPE"))
                 .andExpect(status().isOk()).andExpect(content().string(containsString("This field is required.")));
         mvc.perform(submit(TAGS + "/7").param("code", "walk").param("category", "INTEREST")
                         .param("revision", revision).param("hy", " ").param("en", "Trail").param("ru", ""))
@@ -360,7 +358,7 @@ class CatalogEditorControllerTests {
                         .param("hy", newLabels.hy()).param("en", newLabels.en()).param("ru", newLabels.ru()))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Enter a valid value.")));
-        mvc.perform(submit(TAGS + "/7").param("code", "walk").param("category", "REGION")
+        mvc.perform(submit(TAGS + "/7").param("code", "walk").param("category", "GROUP_TYPE")
                         .param("revision", revision).param("hy", newLabels.hy()).param("en", newLabels.en())
                         .param("ru", newLabels.ru()))
                 .andExpect(status().isOk())
@@ -633,7 +631,7 @@ class CatalogEditorControllerTests {
                 .andExpect(content().string(containsString("Fixed pace tags cannot be deleted.")));
 
         // Blocking references display each blocking reference type
-        var allDeps = List.of("tourTemplates", "optionMappings", "scoringWeights", "migrationRecords");
+        var allDeps = List.of("tourTemplates", "optionMappings", "scoringWeights");
         when(tags.deletePreview(7L, TourLanguage.EN)).thenReturn(new TagEditorService.TagDeletePreview(
                 7L, "walk", "Walking", false, "b".repeat(64), allDeps));
         doThrow(new CatalogEditException(DELETE_BLOCKED, allDeps)).when(tags).deleteTag(7L, "b".repeat(64));
@@ -642,8 +640,7 @@ class CatalogEditorControllerTests {
                 .andExpect(content().string(containsString("This tag cannot be deleted while it is still referenced")))
                 .andExpect(content().string(containsString("Tours tagged with this tag")))
                 .andExpect(content().string(containsString("Questionnaire option mappings using this tag")))
-                .andExpect(content().string(containsString("Questionnaire scoring weights using this tag")))
-                .andExpect(content().string(containsString("Retained legacy region migration records using this tag")));
+                .andExpect(content().string(containsString("Questionnaire scoring weights using this tag")));
 
         // Stale revision returns 409
         when(tags.deletePreview(7L, TourLanguage.EN)).thenReturn(new TagEditorService.TagDeletePreview(
