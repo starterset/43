@@ -1,0 +1,44 @@
+<!doctype html>
+<html th:replace="~{editor/layout :: page(#{editor.tagType.new}, ~{::section})}" xmlns:th="http://www.thymeleaf.org">
+<section class="space-y-4">
+    <th:block th:replace="~{editor/layout :: domainError}"></th:block>
+    <form class="space-y-4" method="post" th:action="@{${path}}" th:object="${form}">
+        <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
+        <div>
+            <label for="code" th:text="#{editor.field.code}"></label>
+            <p id="tag-type-code-help" th:text="#{editor.tagType.codeHelp}"></p>
+            <input class="field" id="code" maxlength="100" required
+                   th:attr="aria-invalid=${#fields.hasErrors('code') or (errorFields != null and errorFields.contains('code')) ? true : null},
+                            aria-describedby=${#fields.hasErrors('code') ? 'tag-type-code-help editor-error-code' : ((errorFields != null and errorFields.contains('code')) ? 'tag-type-code-help editor-domain-error' : 'tag-type-code-help')}"
+                   th:field="*{code}">
+            <th:block th:replace="~{editor/layout :: fieldError('code')}"></th:block>
+        </div>
+        <div>
+            <label for="hy" th:text="#{editor.tag.nameHy}"></label>
+            <input class="field" id="hy" required
+                   th:attr="aria-invalid=${#fields.hasErrors('hy') ? true : null},
+                            aria-describedby=${#fields.hasErrors('hy') ? 'editor-error-hy' : null}"
+                   th:field="*{hy}">
+            <th:block th:replace="~{editor/layout :: fieldError('hy')}"></th:block>
+        </div>
+        <div>
+            <label for="en" th:text="#{editor.tag.nameEn}"></label>
+            <input class="field" id="en" required
+                   th:attr="aria-invalid=${#fields.hasErrors('en') ? true : null},
+                            aria-describedby=${#fields.hasErrors('en') ? 'editor-error-en' : null}"
+                   th:field="*{en}">
+            <th:block th:replace="~{editor/layout :: fieldError('en')}"></th:block>
+        </div>
+        <div>
+            <label for="ru" th:text="#{editor.tag.nameRu}"></label>
+            <input class="field" id="ru" required
+                   th:attr="aria-invalid=${#fields.hasErrors('ru') ? true : null},
+                            aria-describedby=${#fields.hasErrors('ru') ? 'editor-error-ru' : null}"
+                   th:field="*{ru}">
+            <th:block th:replace="~{editor/layout :: fieldError('ru')}"></th:block>
+        </div>
+        <button class="button-primary" th:text="#{editor.save}"></button>
+        <a class="button-secondary" th:href="@{/staff/editor/tags}" th:text="#{editor.cancel}"></a>
+    </form>
+</section>
+</html>

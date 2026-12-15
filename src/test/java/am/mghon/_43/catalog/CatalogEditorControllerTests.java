@@ -34,6 +34,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -163,7 +164,7 @@ class CatalogEditorControllerTests {
         var tag = new Tag("walk", TagCategory.INTEREST, "Քայլք", "Walking", "Прогулки");
         ReflectionTestUtils.setField(tag, "id", 7L);
         when(queries.tags()).thenReturn(List.of(tag));
-        when(queries.tagGroups()).thenReturn(List.of(new CatalogEditorQueries.TagGroup(TagCategory.INTEREST, List.of(tag))));
+        when(queries.tagGroups()).thenReturn(List.of(new CatalogEditorQueries.TagGroup("INTEREST", List.of(tag))));
         when(queries.tag(7)).thenReturn(tag);
         when(tags.deletePreview(eq(7L), any())).thenReturn(new TagEditorService.TagDeletePreview(
                 7L, "walk", "Walking", false, "a".repeat(64), List.of()));
@@ -327,11 +328,11 @@ class CatalogEditorControllerTests {
     @Test
     void shouldCreateAndEditTagLabelsAndRejectBlankOrForgedInputs() throws Exception {
         var newLabels = new TagLabels("Արահետ", "Trail", "Тропа");
-        when(tags.createTag("trail", TagCategory.GROUP_TYPE, newLabels)).thenReturn(7L);
+        when(tags.createTagInCategory("trail", "GROUP_TYPE", newLabels)).thenReturn(7L);
         mvc.perform(submit(TAGS + "/new").param("code", "trail").param("category", "GROUP_TYPE")
                         .param("hy", newLabels.hy()).param("en", newLabels.en()).param("ru", newLabels.ru()))
                 .andExpect(redirectedUrl(TAGS + "/7"));
-        verify(tags).createTag("trail", TagCategory.GROUP_TYPE, newLabels);
+        verify(tags).createTagInCategory("trail", "GROUP_TYPE", newLabels);
         String revision = revision(TAGS + "/7");
         mvc.perform(submit(TAGS + "/7").param("code", "walk").param("category", "INTEREST")
                         .param("revision", revision).param("hy", newLabels.hy()).param("en", newLabels.en())
@@ -347,17 +348,20 @@ class CatalogEditorControllerTests {
                 .andExpect(status().isOk()).andExpect(content().string(containsString("This field is required.")));
 
         // Forged categories and codes must be rejected on create and edit.
-        when(tags.createTag("pace-hack", TagCategory.PACE, newLabels))
+        when(tags.createTagInCategory("pace-hack", "PACE", newLabels))
                 .thenThrow(new CatalogEditException(CatalogEditException.Code.INVALID_VALUE, "category"));
         mvc.perform(submit(TAGS + "/new").param("code", "pace-hack").param("category", "PACE")
                         .param("hy", newLabels.hy()).param("en", newLabels.en()).param("ru", newLabels.ru()))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Check the values for the following fields.")));
-        verify(tags).createTag("pace-hack", TagCategory.PACE, newLabels);
+        verify(tags).createTagInCategory("pace-hack", "PACE", newLabels);
+        when(tags.createTagInCategory("bogus", "FORGED", newLabels))
+                .thenThrow(new CatalogEditException(CatalogEditException.Code.INVALID_VALUE, "category"));
         mvc.perform(submit(TAGS + "/new").param("code", "bogus").param("category", "FORGED")
                         .param("hy", newLabels.hy()).param("en", newLabels.en()).param("ru", newLabels.ru()))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("Enter a valid value.")));
+                .andExpect(content().string(containsString("Check the values for the following fields.")));
+        verify(tags).createTagInCategory("bogus", "FORGED", newLabels);
         mvc.perform(submit(TAGS + "/7").param("code", "walk").param("category", "GROUP_TYPE")
                         .param("revision", revision).param("hy", newLabels.hy()).param("en", newLabels.en())
                         .param("ru", newLabels.ru()))
@@ -372,7 +376,7 @@ class CatalogEditorControllerTests {
                         .param("revision", revision).param("hy", newLabels.hy()).param("en", newLabels.en())
                         .param("ru", newLabels.ru()))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("Enter a valid value.")));
+                .andExpect(content().string(containsString("Check the values for the following fields.")));
         mvc.perform(submit(TAGS + "/7").param("code", "hacked").param("category", "INTEREST")
                         .param("revision", revision).param("hy", newLabels.hy()).param("en", newLabels.en())
                         .param("ru", newLabels.ru()))
@@ -391,14 +395,41 @@ class CatalogEditorControllerTests {
     }
 
     @Test
+    void shouldCreateTagTypesAsEditorAndOfferLocalizedTypeWhenCreatingTag() throws Exception {
+        String path = TAGS + "/types/new";
+        var labels = new TagLabels("Մատչելիություն", "Accessibility", "Доступность");
+        mvc.perform(get(path).with(user("agent"))).andExpect(status().isForbidden());
+        mvc.perform(get(path).with(user("editor")).cookie(new Cookie("language", "en")))
+                .andExpect(status().isOk()).andExpect(content().string(containsString("New tag type")));
+        mvc.perform(submit(path).param("code", "lowercase")
+                        .param("hy", labels.hy()).param("en", labels.en()).param("ru", labels.ru()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Enter a code in uppercase letters")));
+        verifyNoInteractions(tags);
+        mvc.perform(submit(path).param("code", "ACCESSIBILITY")
+                        .param("hy", labels.hy()).param("en", labels.en()).param("ru", labels.ru()))
+                .andExpect(redirectedUrl(TAGS));
+        verify(tags).createTagType("ACCESSIBILITY", labels);
+
+        when(queries.customTagTypeLabels(TourLanguage.EN)).thenReturn(Map.of("ACCESSIBILITY", labels.en()));
+        mvc.perform(get(TAGS + "/new").with(user("editor")).cookie(new Cookie("language", "en")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("value=\"ACCESSIBILITY\">Accessibility</option>")));
+    }
+
+    @Test
     void shouldGroupTourTagPickerByTypeExcludePaceAndShowLocalizedNames() throws Exception {
         var interest = new Tag("walk", TagCategory.INTEREST, "Քայլք", "Walking", "Прогулки");
         ReflectionTestUtils.setField(interest, "id", 7L);
         var budget = new Tag("midrange", TagCategory.BUDGET_BAND, "Միջին", "Midrange", "Средний");
         ReflectionTestUtils.setField(budget, "id", 8L);
+        var accessible = new Tag("step-free", "ACCESSIBILITY", "Առանց աստիճանների", "Step-free", "Без ступеней");
+        ReflectionTestUtils.setField(accessible, "id", 10L);
         when(queries.tagGroups()).thenReturn(List.of(
-                new CatalogEditorQueries.TagGroup(TagCategory.INTEREST, List.of(interest)),
-                new CatalogEditorQueries.TagGroup(TagCategory.BUDGET_BAND, List.of(budget))));
+                new CatalogEditorQueries.TagGroup("INTEREST", List.of(interest)),
+                new CatalogEditorQueries.TagGroup("BUDGET_BAND", List.of(budget)),
+                new CatalogEditorQueries.TagGroup("ACCESSIBILITY", List.of(accessible))));
+        when(queries.customTagTypeLabels(TourLanguage.EN)).thenReturn(Map.of("ACCESSIBILITY", "Accessibility"));
 
         String html = mvc.perform(get(TOURS + "/new").with(user("editor")).cookie(new Cookie("language", "en")))
                 .andExpect(status().isOk())
@@ -407,6 +438,8 @@ class CatalogEditorControllerTests {
                 Pattern.DOTALL).matcher(html).find(), "Expected Interest fieldset containing Walking");
         assertTrue(Pattern.compile("<fieldset[^>]*>\\s*<legend[^>]*>Budget range</legend>.*?Midrange.*?</fieldset>",
                 Pattern.DOTALL).matcher(html).find(), "Expected Budget range fieldset containing Midrange");
+        assertTrue(Pattern.compile("<fieldset[^>]*>\\s*<legend[^>]*>Accessibility</legend>.*?Step-free.*?</fieldset>",
+                Pattern.DOTALL).matcher(html).find(), "Expected Accessibility fieldset containing Step-free");
         assertTrue(!html.contains(">Pace</legend>") && !html.contains("name=\"tagIds\" value=\"9\""),
                 "Pace must not appear in the tour tag picker");
 

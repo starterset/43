@@ -1,9 +1,11 @@
 package am.mghon._43.questionnaire;
 
 import am.mghon._43.catalog.CatalogPricing;
+import am.mghon._43.catalog.CatalogService;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.foundation.DeleteConfirmationForm;
 import am.mghon._43.foundation.PartySize;
+import am.mghon._43.pages.SitePageService;
 import am.mghon._43.questionnaire.QuestionnaireEditorForms.*;
 import am.mghon._43.questionnaire.QuestionnaireEditorForms.Mapping;
 import am.mghon._43.questionnaire.QuestionnaireItinerary.SelectionForm;
@@ -44,10 +46,15 @@ class QuestionnaireController {
     private final QuestionnaireService service;
 
     private final QuestionnaireItinerary itinerary;
+    private final SitePageService sitePages;
+    private final CatalogService catalog;
 
-    QuestionnaireController(QuestionnaireService service, QuestionnaireItinerary itinerary) {
+    QuestionnaireController(QuestionnaireService service, QuestionnaireItinerary itinerary, SitePageService sitePages,
+                            CatalogService catalog) {
         this.service = service;
         this.itinerary = itinerary;
+        this.sitePages = sitePages;
+        this.catalog = catalog;
     }
 
     private static QuestionnaireSession state(HttpSession session) {
@@ -80,7 +87,11 @@ class QuestionnaireController {
     }
 
     @GetMapping("/")
-    String home(HttpSession session, Locale locale, Model model) {
+    String home(@RequestParam(name = "interest", required = false) String interest,
+                HttpSession session, Locale locale, Model model) {
+        model.addAttribute("publishedPageKeys", sitePages.publishedKeys(locale));
+        model.addAttribute("stories", List.of());
+        model.addAttribute("homeTours", catalog.homeTours(locale, interest));
         synchronized (WebUtils.getSessionMutex(session)) {
             var definition = service.definition();
             var questions = service.questions();

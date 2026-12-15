@@ -329,18 +329,41 @@ class CatalogEditorTests {
 
         assertThat(queries.tagGroups())
                 .allSatisfy(group -> {
-                    assertThat(group.category()).isNotIn(TagCategory.PACE);
+                    assertThat(group.category()).isNotEqualTo(TagCategory.PACE.name());
                     assertThat(group.tags()).allSatisfy(groupedTag ->
-                            assertThat(groupedTag.category()).isEqualTo(group.category()));
+                            assertThat(groupedTag.categoryCode()).isEqualTo(group.category()));
                 })
                 .extracting(CatalogEditorQueries.TagGroup::category)
-                .contains(TagCategory.INTEREST, TagCategory.BUDGET_BAND, TagCategory.GROUP_TYPE)
-                .doesNotContain(TagCategory.PACE);
+                .contains("INTEREST", "BUDGET_BAND", "GROUP_TYPE")
+                .doesNotContain("PACE");
 
         long paceId = tags.findAll().stream().filter(candidate -> candidate.category() == TagCategory.PACE)
                 .findFirst().orElseThrow().id();
         assertEditError(INVALID_VALUE,
                 () -> editor.assignTags(templateId, savedTemplate, Set.of(paceId)), "tagIds");
+    }
+
+    @Test
+    void shouldPersistLocalizedCustomTagTypeAndGroupAssignedTags() {
+        String category = "ACCESSIBILITY_" + UUID.randomUUID().toString().replace("-", "").toUpperCase(Locale.ROOT);
+        var labels = new TagLabels("Մատչելիություն", "Accessibility", "Доступность");
+        tagEditor.createTagType(category, labels);
+        assertEditError(DUPLICATE_TAG_TYPE_CODE, () -> tagEditor.createTagType(category, LABELS), "code");
+        assertEditError(DUPLICATE_TAG_TYPE_CODE, () -> tagEditor.createTagType("INTEREST", LABELS), "code");
+        assertEditError(INVALID_VALUE,
+                () -> tagEditor.createTagInCategory("unlisted-type", "UNLISTED_TYPE", LABELS), "category");
+
+        assertThat(queries.customTagTypeLabels(HY)).containsEntry(category, labels.hy());
+        assertThat(queries.customTagTypeLabels(EN)).containsEntry(category, labels.en());
+        assertThat(queries.customTagTypeLabels(RU)).containsEntry(category, labels.ru());
+
+        long tagId = tagEditor.createTagInCategory(UUID.randomUUID().toString(), category, LABELS);
+        long templateId = editor.createTemplate(DETAILS, Set.of(tagId));
+        assertThat(queries.template(templateId).tagIds()).containsExactly(tagId);
+        assertThat(queries.tagGroups()).filteredOn(group -> group.category().equals(category))
+                .singleElement().satisfies(group -> assertThat(group.tags())
+                        .extracting(Tag::id).containsExactly(tagId));
+        assertThat(tags.findById(tagId).orElseThrow().category()).isNull();
     }
 
     @Test

@@ -5,6 +5,8 @@ import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.Cookie;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Element;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,6 +24,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -80,6 +83,111 @@ class CatalogControllerTests {
                 fixtures.fullMonth(), fixtures.noRates())) {
             tour.assignCountries(Set.of(destination));
         }
+    }
+
+    private static String tourLink(long id) {
+        return "href=\"" + tourPath(id) + "\"";
+    }
+
+    private static String tourPath(long id) {
+        return "/tours/" + id;
+    }
+
+    @Test
+    void shouldShowLocalizedEmptyHomeCatalogAndResetAnEmptyFilter() throws Exception {
+        translations.deleteAll();
+
+        var section = homeTours("en", null);
+        assertThat(section.select("article")).isEmpty();
+        assertThat(section.text()).contains("No tours are available in this language.");
+        assertThat(section.select("a[href=/callback]")).isNotEmpty();
+        assertThat(section.select("a[href=/questionnaire]")).isEmpty();
+        assertThat(homeTours("en", "stale").select("a").eachText()).contains("Reset filters");
+    }
+
+    @Test
+    void shouldShowOnlyEligibleToursAndUsePlainTextWithAnUncoveredTile() throws Exception {
+        fixtures.partialMonth().assignCountries(Set.of());
+        fixtures.noRates().assignCountries(Set.of());
+        var translation = translations.findByTemplateIdAndLanguage(fixtures.fullMonth().id(), TourLanguage.EN)
+                .orElseThrow();
+        String title = "Long title " + "unbroken".repeat(18);
+        translation.changeCopy(title, "<p>A <b>guided</b> walk &amp; picnic</p><script>hidden()</script>",
+                translation.whomItSuits(), translation.signatureExperience(), translation.itinerary());
+        var noCountry = homeTemplate(Set.of(), Set.of());
+        translations.save(CatalogFixtures.translation(noCountry, TourLanguage.EN, TranslationStatus.PUBLISHED,
+                "Unassigned tour"));
+
+        var section = homeTours("en", null);
+        assertThat(section.select("article h3").eachText()).containsExactly(title);
+        assertThat(section.select("article").text()).contains("A guided walk & picnic", "43 Travel")
+                .doesNotContain("hidden()", "AMD");
+        assertThat(section.select("article strong, article img")).isEmpty();
+        assertThat(section.select("article a").eachAttr("href")).containsExactly(tourPath(fixtures.fullMonth().id()));
+        assertThat(section.select("a[href=/tours/all]").eachText()).containsExactly("All tours");
+        assertThat(homeTours("ru", null).select("article h3").eachText()).containsExactly("Озёрный маршрут");
+    }
+
+    @Test
+    void shouldFilterBeforeLimitingAndBreakTitleTiesByTourId() throws Exception {
+        var interest = tags.save(new Tag("home-interest", TagCategory.INTEREST, "Պատմություն", "History", "История"));
+        var first = homeTemplate(Set.of(interest), Set.of(destination));
+        var second = homeTemplate(Set.of(interest), Set.of(destination));
+        translations.save(CatalogFixtures.translation(second, TourLanguage.EN, TranslationStatus.PUBLISHED, "Z Walk"));
+        translations.save(CatalogFixtures.translation(first, TourLanguage.EN, TranslationStatus.PUBLISHED, "Z Walk"));
+        for (int index = 1; index <= 3; index++) {
+            var tour = homeTemplate(Set.of(), Set.of(destination));
+            translations.save(CatalogFixtures.translation(tour, TourLanguage.EN, TranslationStatus.PUBLISHED,
+                    "A Tour " + index));
+        }
+
+        var all = homeTours("en", null);
+        assertThat(all.select("article h3").eachText())
+                .containsExactly("A Tour 1", "A Tour 2", "A Tour 3", "Forest walk", "Spring hike", "Valley walk");
+        assertThat(all.select("[aria-current=true]").eachText()).containsExactly("All (8)");
+        var filtered = homeTours("en", "home-interest");
+        assertThat(filtered.select("[aria-current=true]").eachText()).containsExactly("History");
+        assertThat(filtered.select("article a").eachAttr("href")).containsExactly(
+                tourPath(first.id()), tourPath(second.id()));
+        var stale = homeTours("en", "stale");
+        assertThat(stale.select("[aria-current=true]").eachText()).containsExactly("All (8)");
+        assertThat(stale.select("article h3").eachText()).isEqualTo(all.select("article h3").eachText());
+        assertThat(stale.select("a").eachText()).contains("Reset filters");
+
+        first.assignCountries(Set.of());
+        second.assignCountries(Set.of());
+        var six = homeTours("en", null);
+        assertThat(six.select("article")).hasSize(6);
+        assertThat(six.select("[aria-current=true]").eachText()).containsExactly("All (6)");
+    }
+
+    @Test
+    void shouldCountMultiCountryTourOnceAndChooseLowestCoveredCountryWithLocalizedInterestLabels() throws Exception {
+        var names = new DestinationNames("Երկիր", "Country", "Страна");
+        var cover = new DestinationCover(new byte[]{1}, "image/jpeg", 480, 320);
+        var firstCovered = countries.save(new Country(destination.region(), "first-covered", names, 8, cover));
+        var lastCovered = countries.save(new Country(destination.region(), "last-covered", names, 2, cover));
+        var interest = tags.save(new Tag("home-nature", TagCategory.INTEREST, "Բնություն", "Nature", "Природа"));
+        var group = tags.save(new Tag("home-group", TagCategory.GROUP_TYPE, "Խումբ", "Group", "Группа"));
+        var tour = homeTemplate(Set.of(interest, group), Set.of(lastCovered, destination, firstCovered));
+        translations.save(CatalogFixtures.translation(tour, TourLanguage.HY, TranslationStatus.PUBLISHED, "Բնության շրջագայություն"));
+        translations.save(CatalogFixtures.translation(tour, TourLanguage.EN, TranslationStatus.PUBLISHED, "Nature tour"));
+        translations.save(CatalogFixtures.translation(tour, TourLanguage.RU, TranslationStatus.PUBLISHED, "Тур на природу"));
+
+        assertThat(homeTours("hy", null).select("a[href='/?interest=home-nature#tours']").eachText()).containsExactly("Բնություն");
+        assertThat(homeTours("ru", null).select("a[href='/?interest=home-nature#tours']").eachText()).containsExactly("Природа");
+        var section = homeTours("en", null);
+        assertThat(section.select("a[href='/?interest=home-nature#tours']").eachText()).containsExactly("Nature");
+        assertThat(section.select("a[href*=home-group]")).isEmpty();
+        assertThat(section.select("[aria-current=true]").eachText()).containsExactly("All (4)");
+        assertThat(section.select("article a").eachAttr("href")).containsOnlyOnce(tourPath(tour.id()));
+        var image = section.selectFirst("article img");
+        assertThat(image).isNotNull();
+        assertThat(image.attr("src")).isEqualTo("/tours/regions/" + destination.region().id()
+                + "/countries/" + firstCovered.id() + "/cover");
+        assertThat(image.attr("loading")).isEqualTo("lazy");
+        assertThat(image.attr("width")).isEqualTo("480");
+        assertThat(image.attr("height")).isEqualTo("320");
     }
 
     @Test
@@ -179,8 +287,21 @@ class CatalogControllerTests {
                         + callbackLabel + "</a>")));
     }
 
-    private static String tourLink(long id) {
-        return "href=\"/tours/" + id + "\"";
+    private TourTemplate homeTemplate(Set<Tag> assignedTags, Set<Country> assignedCountries) {
+        var tour = templates.save(new TourTemplate(TourPace.MODERATE, assignedTags, Set.of(5)));
+        tour.assignCountries(assignedCountries);
+        return tour;
+    }
+
+    private Element homeTours(String language, String interest) throws Exception {
+        var request = get("/").cookie(new Cookie("language", language));
+        if (interest != null) {
+            request.param("interest", interest);
+        }
+        var response = mvc.perform(request).andExpect(status().isOk()).andReturn().getResponse();
+        var section = Jsoup.parse(response.getContentAsString()).selectFirst("section#tours");
+        assertThat(section).as("homepage tours section").isNotNull();
+        return section;
     }
 
     @Test
@@ -309,11 +430,14 @@ class CatalogControllerTests {
 
         changePublication(id, TourLanguage.EN, "publish");
         assertPublished(id, "en", englishTitle);
+        assertThat(homeTours("en", "wildlife").select("article h3").eachText()).containsExactly(englishTitle);
 
         changePublication(id, TourLanguage.EN, "withdraw");
         assertUnavailable(id, "en");
         assertOmittedFromList(id, "en");
         assertPublished(id, "hy", armenianTitle);
+        assertThat(homeTours("en", "wildlife").select("article h3").eachText()).doesNotContain(englishTitle);
+        assertThat(homeTours("hy", "wildlife").select("article h3").eachText()).containsExactly(armenianTitle);
     }
 
     private void changePublication(long id, TourLanguage language, String action) throws Exception {

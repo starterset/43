@@ -17,6 +17,21 @@ public interface TourTranslationRepository extends JpaRepository<TourTranslation
     List<TourTranslation> findByLanguageAndStatusAndTemplateCountriesIsNotEmptyOrderByTitleAscTemplateIdAsc(
             TourLanguage language, TranslationStatus status);
 
+    @EntityGraph(attributePaths = {"template", "template.tags"})
+    List<TourTranslation> findHomeToursByLanguageAndStatusAndTemplateCountriesIsNotEmptyOrderByTitleAscTemplateIdAsc(
+            TourLanguage language, TranslationStatus status);
+
+    @Query("""
+            select tour.id as tourId, country.id as countryId, country.region.id as regionId,
+                   country.cover.width as width, country.cover.height as height
+            from TourTemplate tour join tour.countries country
+            where tour.id in :tourIds and country.id = (
+                select min(covered.id) from TourTemplate candidate join candidate.countries covered
+                where candidate.id = tour.id and covered.cover.width is not null
+            )
+            """)
+    List<HomeCover> findHomeCovers(@Param("tourIds") List<Long> tourIds);
+
     List<TourTranslation> findByTemplateCountriesIdAndLanguageAndStatusOrderByTitleAscTemplateIdAsc(
             long countryId, TourLanguage language, TranslationStatus status);
 
@@ -41,5 +56,17 @@ public interface TourTranslationRepository extends JpaRepository<TourTranslation
         long getTemplateId();
 
         String getTitle();
+    }
+
+    interface HomeCover {
+        long getTourId();
+
+        long getCountryId();
+
+        long getRegionId();
+
+        int getWidth();
+
+        int getHeight();
     }
 }

@@ -26,7 +26,7 @@
         <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
         <div>
             <label for="pace" th:text="#{catalog.pace}"></label>
-            <select class="field" th:attr="aria-invalid=${#fields.hasErrors('pace') ? true : null},
+            <select class="field" id="pace" th:attr="aria-invalid=${#fields.hasErrors('pace') ? true : null},
                             aria-describedby=${#fields.hasErrors('pace') ? 'editor-error-pace' : null}"
                     th:field="*{pace}">
                 <option th:text="#{editor.choose}" value=""></option>
@@ -50,7 +50,8 @@
             <legend class="font-semibold" th:text="#{editor.tags}"></legend>
             <p th:if="${#lists.isEmpty(tagGroups)}" th:text="#{editor.tags.empty}"></p>
             <fieldset class="space-y-2" th:each="group : ${tagGroups}">
-                <legend class="font-semibold" th:text="#{${'editor.category.' + group.category}}"></legend>
+                <legend class="font-semibold"
+                        th:text="${customTagTypes.get(group.category)} ?: #{${'editor.category.' + group.category}}"></legend>
                 <div th:each="tag : ${group.tags}">
                     <label>
                         <input th:attr="aria-invalid=${#fields.hasErrors('tagIds') or (errorFields != null and errorFields.contains('tagIds')) ? true : null},

@@ -12,11 +12,11 @@
 </head>
 <body>
 <th:block th:fragment="header(path, mainId)">
-    <a class="skip-link max-w-[calc(100%-2rem)] wrap-anywhere" th:href="${'#' + mainId}"
+    <a class="skip-link max-w-[calc(100%-2rem)] wrap-anywhere" id="site-skip-link" th:href="${'#' + mainId}"
        th:text="#{nav.skipToContent}"></a>
     <header class="site-header" th:with="pageKeys=${publishedPageKeys ?: @sitePageService.publishedKeys(#locale)}">
         <div class="site-header-inner">
-            <nav class="site-header-nav" th:aria-label="#{pages.nav.header}">
+            <nav class="site-header-nav" id="site-navigation" th:aria-label="#{pages.nav.header}">
                 <a class="site-logo" th:aria-current="${path == '/' ? 'page' : null}"
                    th:href="@{/(lang=${#locale.language})}">
                     <img height="1254" th:alt="#{home.title}" th:src="@{/assets/logo.jpg}" width="1254">
@@ -24,31 +24,58 @@
                 <div class="site-primary-links">
                     <th:block th:replace="~{layout :: destinationLinks(${path})}"></th:block>
                 </div>
+                <div class="site-section-links" th:if="${path == '/'}">
+                    <a href="#tailor" th:text="#{questionnaire.title}"></a>
+                    <a href="#tours" th:text="#{catalog.title}"></a>
+                    <a href="#process" th:text="#{home.sections.process}"></a>
+                    <a href="#reviews" th:if="${stories != null and !stories.isEmpty()}"
+                       th:text="#{home.sections.reviews}"></a>
+                </div>
                 <div class="site-utility-links">
-                    <th:block th:replace="~{layout :: pageLinks(${pageKeys}, ${path})}"></th:block>
+                    <div class="site-editorial-links">
+                        <th:block th:replace="~{layout :: pageLinks(${pageKeys}, ${path})}"></th:block>
+                    </div>
                     <a th:replace="~{layout :: staffAccess(${path})}"></a>
                     <th:block th:if="${path != null}">
                         <th:block th:replace="~{layout :: languages(${path})}"></th:block>
                     </th:block>
                 </div>
+                <details class="site-menu">
+                    <summary th:text="#{nav.menu}"></summary>
+                    <div class="site-menu-links">
+                        <th:block th:replace="~{layout :: destinationLinks(${path})}"></th:block>
+                        <th:block th:replace="~{layout :: pageLinks(${pageKeys}, ${path})}"></th:block>
+                    </div>
+                </details>
+                <a class="site-tailor-link" href="#tailor" th:if="${path == '/'}"
+                   th:text="#{questionnaire.title}"></a>
             </nav>
         </div>
     </header>
 </th:block>
-<footer class="border-t border-basalt/20 bg-tuff" th:fragment="publicFooter"
+<footer class="site-footer" th:fragment="publicFooter"
         th:with="footerPageKeys=${publishedPageKeys ?: @sitePageService.publishedKeys(#locale)}">
-    <div class="mx-auto w-full max-w-page space-y-4 px-4 py-6 wrap-anywhere">
-        <nav class="flex flex-wrap items-center gap-x-6 gap-y-2" th:aria-label="#{pages.nav.footer}">
-            <a th:href="@{/(lang=${#locale.language})}" th:text="#{home.title}"></a>
-            <th:block th:replace="~{layout :: destinationLinks(null)}"></th:block>
-            <a th:href="@{/questionnaire(lang=${#locale.language})}" th:text="#{questionnaire.title}"></a>
-            <a th:href="@{/callback(lang=${#locale.language})}" th:text="#{inquiry.title}"></a>
-            <th:block th:replace="~{layout :: pageLinks(${footerPageKeys}, null)}"></th:block>
-            <a th:replace="~{layout :: staffAccess(null)}"></a>
+    <div class="site-footer-inner">
+        <div class="site-footer-brand">
+            <a class="site-logo" th:href="@{/(lang=${#locale.language})}">
+                <img height="1254" th:alt="#{home.title}" th:src="@{/assets/logo.jpg}" width="1254">
+            </a>
+        </div>
+        <nav class="site-footer-links" th:aria-label="#{pages.nav.footer}">
+            <div>
+                <a th:href="@{/(lang=${#locale.language})}" th:text="#{home.title}"></a>
+                <th:block th:replace="~{layout :: destinationLinks(null)}"></th:block>
+            </div>
+            <div>
+                <a th:href="@{/questionnaire(lang=${#locale.language})}" th:text="#{questionnaire.title}"></a>
+                <a th:href="@{/callback(lang=${#locale.language})}" th:text="#{inquiry.title}"></a>
+                <th:block th:replace="~{layout :: pageLinks(${footerPageKeys}, null)}"></th:block>
+                <a th:replace="~{layout :: staffAccess(null)}"></a>
+            </div>
         </nav>
-        <div>
+        <div class="site-footer-coming-soon">
             <p class="font-semibold" th:text="#{pages.nav.comingSoon}"></p>
-            <ul class="flex flex-wrap gap-x-6 gap-y-2" role="list">
+            <ul role="list">
                 <li th:text="#{pages.nav.privacy}"></li>
                 <li th:text="#{pages.nav.cookiePolicy}"></li>
                 <li th:text="#{pages.nav.faq}"></li>
@@ -75,6 +102,7 @@
 </th:block>
 <a class="site-staff-link" th:aria-current="${path == staffPath ? 'page' : (path != null and #strings.startsWith(path, staffPath + '/') ? 'location' : null)}"
    th:fragment="staffAccess(path)"
+   th:aria-label="${staffAccountName == null ? staffLabel : null}"
    th:href="@{${staffPath}(lang=${#locale.language})}"
    th:title="${staffLabel}" th:with="staffPath=${staffAccountName != null ? '/staff' : '/staff/login'},
             staffLabel=${staffAccountName != null} ? #{staff.title} : #{pages.nav.staffLogin}">
@@ -83,7 +111,7 @@
         <circle cx="12" cy="8" r="3.5"></circle>
         <path d="M5 21v-2a7 7 0 0 1 14 0v2"></path>
     </svg>
-    <span th:classappend="${staffAccountName == null ? 'sr-only' : null}">
+    <span th:classappend="${staffAccountName == null ? 'site-staff-login-label' : null}">
         <span th:text="${staffLabel}"></span>
         <span class="block text-small" th:if="${staffAccountName != null}" th:text="${staffAccountName}"></span>
     </span>

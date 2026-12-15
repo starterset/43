@@ -12,9 +12,8 @@ public class Tag {
     @Column(nullable = false, unique = true, length = 100, updatable = false)
     private String code;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 16, updatable = false)
-    private TagCategory category;
+    @Column(name = "category", nullable = false, length = 100, updatable = false)
+    private String categoryCode;
 
     @Column(nullable = false)
     private String labelHy;
@@ -33,8 +32,12 @@ public class Tag {
     }
 
     Tag(String code, TagCategory category, String labelHy, String labelEn, String labelRu) {
+        this(code, category.name(), labelHy, labelEn, labelRu);
+    }
+
+    Tag(String code, String categoryCode, String labelHy, String labelEn, String labelRu) {
         this.code = code;
-        this.category = category;
+        this.categoryCode = categoryCode;
         changeLabels(labelHy, labelEn, labelRu);
     }
 
@@ -52,8 +55,15 @@ public class Tag {
         return code;
     }
 
+    public String categoryCode() {
+        return categoryCode;
+    }
+
+    /**
+     * Returns the scoring category, or null for a staff-created type.
+     */
     public TagCategory category() {
-        return category;
+        return TagCategory.fromCode(categoryCode);
     }
 
     public String label(TourLanguage language) {

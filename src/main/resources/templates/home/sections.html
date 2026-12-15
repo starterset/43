@@ -1,0 +1,122 @@
+<section class="landing-hero" th:fragment="hero(resume, unavailable)" xmlns:th="http://www.thymeleaf.org">
+    <img alt="" class="landing-hero-image" fetchpriority="high" height="540"
+         th:src="@{/assets/home-landscape.webp}" width="960">
+    <div class="landing-container landing-section landing-hero-grid">
+        <div class="space-y-6">
+            <h1 class="font-semibold" th:text="#{home.title}"></h1>
+            <a class="landing-hero-browse" th:href="@{/tours}" th:text="#{home.browseDestinations}"></a>
+        </div>
+        <th:block th:replace="~{home/sections :: matcher(${resume}, ${unavailable})}"></th:block>
+        <dl class="col-span-full flex flex-wrap gap-6" id="hero-metrics"
+            th:if="${verifiedMetrics != null and !verifiedMetrics.isEmpty()}">
+            <div th:each="metric : ${verifiedMetrics}">
+                <dt th:text="${metric.label}"></dt>
+                <dd class="text-subheading font-semibold" th:text="${metric.value}"></dd>
+            </div>
+        </dl>
+    </div>
+    <p class="landing-container pb-4 text-small" th:text="#{home.photoCredit}"></p>
+</section>
+
+<div class="landing-matcher space-y-4" id="tailor" tabindex="-1"
+     th:fragment="matcher(resume, unavailable)" xmlns:th="http://www.thymeleaf.org">
+    <p th:if="${unavailable}" th:text="#{questionnaire.definition.unavailable}"></p>
+    <a class="button-cta" th:href="@{/questionnaire}" th:if="${resume}"
+       th:text="#{home.questionnaire.resume}"></a>
+    <form class="space-y-4" hx-boost="true" hx-disabled-elt="find button" hx-indicator="#matcher-pending"
+          hx-push-url="true"
+          hx-select="#questionnaire-content" hx-select-oob="#site-navigation:innerHTML,#site-skip-link"
+          hx-swap="outerHTML show:top" hx-target="#main-content" method="post"
+          th:action="@{/questionnaire/steps/1}" th:if="${question != null}">
+        <th:block th:replace="~{questionnaire/fields :: questionFields}"></th:block>
+        <div class="flex flex-wrap items-center gap-3">
+            <button class="button-cta" th:text="#{questionnaire.title}" type="submit"></button>
+            <span class="htmx-indicator landing-matcher-pending" id="matcher-pending" role="status"
+                  th:text="#{home.questionnaire.pending}"></span>
+        </div>
+    </form>
+    <a class="landing-matcher-callback" th:href="@{/callback}" th:text="#{inquiry.title}"></a>
+</div>
+
+<section aria-labelledby="tours-heading" class="landing-container landing-section space-y-6" id="tours" tabindex="-1"
+         th:fragment="expeditions(section, unavailable)" xmlns:th="http://www.thymeleaf.org">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+        <h2 id="tours-heading" th:text="#{catalog.title}"></h2>
+        <a class="button-secondary" th:href="@{/tours/all}" th:text="#{catalog.all}"></a>
+    </div>
+    <th:block
+            th:replace="~{home/sections :: interestFilters(${section.filters}, ${section.selectedCode}, ${section.total})}"></th:block>
+    <a class="landing-tour-action" th:href="@{/#tours}" th:if="${section.showReset}" th:text="#{home.tours.reset}"></a>
+    <div class="space-y-2" th:if="${section.cards.isEmpty()}">
+        <p th:text="#{catalog.empty}"></p>
+        <div class="flex flex-wrap gap-x-4">
+            <a class="landing-tour-action" th:href="@{/callback}" th:text="#{inquiry.title}"></a>
+            <a class="landing-tour-action" th:href="@{/questionnaire}" th:text="#{questionnaire.title}"
+               th:unless="${unavailable}"></a>
+        </div>
+    </div>
+    <div class="landing-tour-grid" th:unless="${section.cards.isEmpty()}">
+        <th:block th:each="card : ${section.cards}">
+            <th:block th:replace="~{home/sections :: tourCard(${card})}"></th:block>
+        </th:block>
+    </div>
+</section>
+
+<nav class="landing-tour-filters" th:aria-label="#{home.tours.filters}"
+     th:fragment="interestFilters(filters, selectedCode, total)" xmlns:th="http://www.thymeleaf.org">
+    <a th:attr="aria-current=${selectedCode == null ? 'true' : null}" th:href="@{/#tours}"
+       th:text="#{home.tours.all(${total})}"></a>
+    <a th:attr="aria-current=${filter.code == selectedCode ? 'true' : null}" th:each="filter : ${filters}"
+       th:href="@{/#tours(interest=${filter.code})}" th:text="${filter.label}"></a>
+</nav>
+
+<article class="landing-tour-card" th:fragment="tourCard(card)" xmlns:th="http://www.thymeleaf.org">
+    <div class="landing-tour-media" th:with="cover=${card.cover}">
+        <img alt="" decoding="async" fetchpriority="low" loading="lazy" th:height="${cover.height}"
+             th:if="${cover != null}" th:src="@{/tours/regions/{regionId}/countries/{countryId}/cover(regionId=${cover.regionId},countryId=${cover.countryId})}"
+             th:width="${cover.width}">
+        <span th:if="${cover == null}" th:text="#{home.tours.coverFallback}"></span>
+    </div>
+    <div class="landing-tour-copy">
+        <h3 th:id="|tour-title-${card.id}|" th:text="${card.title}"></h3>
+        <p th:text="${card.summary}" th:unless="${#strings.isEmpty(card.summary)}"></p>
+        <a class="landing-tour-action" th:attr="aria-describedby=|tour-title-${card.id}|"
+           th:href="@{/tours/{id}(id=${card.id})}" th:text="#{home.tours.itinerary}"></a>
+    </div>
+</article>
+
+<section class="landing-container landing-section space-y-6" id="process" tabindex="-1"
+         th:fragment="process()" xmlns:th="http://www.thymeleaf.org">
+    <h2 th:text="#{home.sections.process}"></h2>
+    <ol class="landing-process-grid" role="list">
+        <li class="landing-process-step space-y-2">
+            <h3 th:text="#{home.process.preferences.title}"></h3>
+            <p th:text="#{home.process.preferences.body}"></p>
+        </li>
+        <li class="landing-process-step space-y-2">
+            <h3 th:text="#{home.process.review.title}"></h3>
+            <p th:text="#{home.process.review.body}"></p>
+        </li>
+        <li class="landing-process-step space-y-2">
+            <h3 th:text="#{home.process.quote.title}"></h3>
+            <p th:text="#{home.process.quote.body}"></p>
+        </li>
+    </ol>
+</section>
+
+<section class="landing-stories" id="reviews" tabindex="-1" th:fragment="stories(stories)"
+         th:if="${stories != null and !stories.isEmpty()}" xmlns:th="http://www.thymeleaf.org">
+    <div class="landing-container landing-section space-y-6">
+        <h2 th:text="#{home.sections.reviews}"></h2>
+        <div class="landing-stories-grid">
+            <figure class="landing-story space-y-4" th:each="story : ${stories}">
+                <blockquote><p th:text="${story.quote}"></p></blockquote>
+                <figcaption>
+                    <p th:text="${story.attribution}"></p>
+                    <p class="landing-story-trip" th:if="${!#strings.isEmpty(story.tripLabel)}"
+                       th:text="${story.tripLabel}"></p>
+                </figcaption>
+            </figure>
+        </div>
+    </div>
+</section>

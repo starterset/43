@@ -18,6 +18,10 @@ Editors author 12 specialist-selected launch templates spanning Armenia and outb
 explains whom it suits, its pace, signature experience, itinerary, tags, suitable seasons, and indicative whole-package
 price in AMD when available. Each detail page offers personalization and a direct inquiry.
 
+Editors can flag tour templates for the homepage across languages. The homepage displays up to six staff picks
+that are published in the active language and assigned to a country. Interest filters apply to these picks.
+The full catalog link stays available when the featured set is empty.
+
 ### Seasonal pricing
 
 The departure date determines the whole-package rate. Editors cannot publish overlapping rates for one template. For a preferred month, show a single price only if one rate covers the entire month. If the price is uncertain, show “Request a quote” and keep the inquiry available.
@@ -110,12 +114,15 @@ Publish agency contact details and a direct inquiry link. Visitors can reach the
 
 ### Site navigation
 
-The shared header links the 43 Travel logo to Home and keeps About Us, Contacts, and staff access at the upper
-right on desktop. About Us and Contacts appear when published in the active language. Staff access uses a person
-icon and identifies the signed-in account. The header stays visible and becomes more compact on scroll.
+The shared sticky header links the agency icon and localized wordmark to Home. Its navigation links to the
+homepage matcher, featured tours, How It Works, Services, and Blog sections. Tours, Services, and Blog offer
+links to their full pages. The header also provides language selection, a direct questionnaire action, and
+a callback action that uses a labeled phone icon on narrow screens.
 
-The footer links all live public sections and staff access. List Privacy, Cookie Policy, FAQ, and The Team as
-coming-soon notes. The footer meets the viewport bottom on short pages and follows the content on long pages.
+The footer links the live public sections, including About and Contacts where published in the active
+language. It includes the staff login or signed-in workspace and Direct Desk callback access. List Privacy,
+Cookie Policy, FAQ, and The Team as coming-soon notes. The footer meets the viewport bottom on short pages
+and follows the content on long pages.
 
 ## Languages and privacy
 

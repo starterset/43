@@ -78,8 +78,9 @@ class BaselineStartupTests {
     void shouldStartWithAnUnavailableQuestionnaireAndAnEmptyEditorialCatalog() throws Exception {
         runningContext = context;
         flyway.validate();
-        assertThat(flyway.info().applied()).singleElement()
-                .satisfies(migration -> assertThat(migration.getVersion().getVersion()).isEqualTo("1"));
+        assertThat(flyway.info().applied())
+                .extracting(migration -> migration.getVersion().getVersion())
+                .containsExactly("1");
         assertThat(questions.count()).isZero();
         assertThat(weights.count()).isZero();
         assertThat(templates.count()).isZero();

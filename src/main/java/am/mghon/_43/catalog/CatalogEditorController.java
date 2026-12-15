@@ -14,7 +14,10 @@ import org.springframework.web.bind.annotation.*;
 
 import java.security.Principal;
 import java.time.Month;
-import java.util.*;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
 
 import static am.mghon._43.catalog.CatalogEditException.Code.*;
 import static am.mghon._43.catalog.CatalogEditorForms.*;
@@ -28,6 +31,7 @@ import static am.mghon._43.foundation.EditorRevision.revision;
 class CatalogEditorController {
     private static final String TOUR_URL = "/staff/editor/tours";
     private static final String TAG_URL = "/staff/editor/tags";
+    private static final String NEW_TAG_TYPE_URL = TAG_URL + "/types/new";
     private final CatalogEditorQueries queries;
     private final TagEditorService tags;
     private final TourEditorService tours;
@@ -110,12 +114,36 @@ class CatalogEditorController {
         binder.setDeclarativeBinding(true);
     }
 
+    private static String tagTypePage(Model model) {
+        model.addAttribute("path", NEW_TAG_TYPE_URL);
+        return "editor/tag-type";
+    }
+
     @GetMapping("/tags")
     String tags(Locale locale, Model model) {
         model.addAttribute("tags", queries.tags());
-        model.addAttribute("language", editorLanguage(locale));
+        addTagTypeLabels(locale, model);
         model.addAttribute("path", TAG_URL);
         return "editor/tags";
+    }
+
+    @GetMapping("/tags/types/new")
+    String newTagType(Model model) {
+        model.addAttribute("form", new TagTypeForm(null, null, null, null));
+        return tagTypePage(model);
+    }
+
+    @PostMapping("/tags/types/new")
+    String createTagType(@Valid @ModelAttribute("form") TagTypeForm form, BindingResult binding, Model model) {
+        if (!binding.hasErrors()) {
+            try {
+                tags.createTagType(form.code(), form.labels());
+                return redirect(TAG_URL);
+            } catch (CatalogEditException error) {
+                showError(error, model);
+            }
+        }
+        return tagTypePage(model);
     }
 
     @GetMapping("/tags/new")
@@ -128,7 +156,7 @@ class CatalogEditorController {
     String createTag(@Valid @ModelAttribute("form") TagForm form, BindingResult binding, Locale locale, Model model) {
         if (!binding.hasErrors()) {
             try {
-                long id = tags.createTag(form.code(), form.category(), form.labels());
+                long id = tags.createTagInCategory(form.code(), form.category(), form.labels());
                 return redirect(TAG_URL + "/" + id);
             } catch (CatalogEditException error) {
                 showError(error, model);
@@ -141,7 +169,7 @@ class CatalogEditorController {
     String editTag(@PathVariable long id, Locale locale, Model model) {
         Tag tag = queries.tag(id);
         TagLabels labels = TagLabels.from(tag);
-        model.addAttribute("form", new TagForm(tag.code(), tag.category(), labels.hy(), labels.en(), labels.ru(),
+        model.addAttribute("form", new TagForm(tag.code(), tag.categoryCode(), labels.hy(), labels.en(), labels.ru(),
                 revision(labels.hy(), labels.en(), labels.ru())));
         return tagPage(tag, locale, model);
     }
@@ -156,7 +184,7 @@ class CatalogEditorController {
                 if (!tag.code().equals(form.code())) {
                     throw new CatalogEditException(INVALID_VALUE, "code");
                 }
-                if (tag.category() != form.category()) {
+                if (!tag.categoryCode().equals(form.category())) {
                     throw new CatalogEditException(INVALID_VALUE, "category");
                 }
                 TagLabels original = TagLabels.from(tag);
@@ -228,14 +256,21 @@ class CatalogEditorController {
 
     private String tagPage(Tag tag, Locale locale, Model model) {
         model.addAttribute("tag", tag);
-        model.addAttribute("language", editorLanguage(locale));
-        model.addAttribute("categories", Arrays.stream(TagCategory.values())
-                .filter(category -> category != TagCategory.PACE).toList());
+        var customTypes = addTagTypeLabels(locale, model);
+        model.addAttribute("categories", CatalogEditorQueries.editableTagTypes(customTypes));
         model.addAttribute("path", TAG_URL + "/" + (tag == null ? "new" : tag.id()));
         if (tag != null) {
             model.addAttribute("deletePath", TAG_URL + "/" + tag.id() + "/delete");
         }
         return "editor/tag";
+    }
+
+    private Map<String, String> addTagTypeLabels(Locale locale, Model model) {
+        var language = editorLanguage(locale);
+        var labels = queries.customTagTypeLabels(language);
+        model.addAttribute("language", language);
+        model.addAttribute("customTagTypes", labels);
+        return labels;
     }
 
     @GetMapping("/tours")
@@ -357,8 +392,8 @@ class CatalogEditorController {
         model.addAttribute("paces", TourPace.values());
         model.addAttribute("months", Month.values());
         model.addAttribute("languages", TourLanguage.values());
-        model.addAttribute("language", editorLanguage(locale));
         model.addAttribute("tagGroups", queries.tagGroups());
+        addTagTypeLabels(locale, model);
         return "editor/tour";
     }
 

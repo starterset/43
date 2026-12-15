@@ -329,8 +329,6 @@ class QuestionnairePersistenceTests {
     @Test
     void shouldInstallAnUnavailableSingletonDefinitionAndEnforceConstraints() {
         flyway.validate();
-        assertThat(flyway.info().applied()).singleElement().satisfies(migration ->
-                assertThat(migration.getVersion().getVersion()).isEqualTo("1"));
         var definition = definitions.findById(QuestionnaireDefinition.SINGLETON_ID).orElseThrow();
         assertThat(definition.available()).isFalse();
         assertThat(definition.revision()).isEqualTo(1L);

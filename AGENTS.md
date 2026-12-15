@@ -70,15 +70,21 @@ On Windows, replace `bash ./gradlew` with `gradlew.bat`.
 - Repositories contain data access only. Business rules (transitions,
   retry schedule, role checks) stay in services.
 
+# Tool Usage & MCP Rules
+
 ## IDE tools (IntelliJ MCP)
 
 The IntelliJ MCP server is connected. Prefer it over shell commands when the IDE can do the job:
 
 - **Finding code:** use Search / Code Insight for symbols, usages, and type hierarchy instead of grep.
+- **IDE & Refactoring:** Always use JetBrains MCP tools (e.g., `search`, `refactoring`, `code_insight`, `analysis`) to
+  inspect symbols, find usages, or refactor code. Do NOT use `grep`, `find`, or `sed` in the terminal for code
+  navigation.
 - **Renames and moves:** use Refactoring tools, not manual edits or sed, so references update correctly.
 - **After editing:** run Code Analysis on changed files and fix errors and warnings before finishing.
 - **Build and test:** use Run Configurations to run existing configs (e.g. "<your test config>") instead of invoking
-  gradle/maven directly.
+  gradle/maven directly. Use the IDE execution/test MCP tools rather than running raw build commands in the shell unless
+  specifically instructed.
 - **Debugging:** use the Debugger tools when a failure isn't explained by logs or stack traces.
 - **Formatting:** use the Formatting tool rather than hand-formatting.
 - **Git:** use Version Control / Change List for status and diffs. Do not commit or push unless asked.

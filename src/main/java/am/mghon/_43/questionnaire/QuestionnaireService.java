@@ -76,7 +76,11 @@ class QuestionnaireService {
     }
 
     private static QuestionnaireTagKey tagKey(Tag tag) {
-        return new QuestionnaireTagKey(tag.category(), tag.code());
+        var category = tag.category();
+        if (category == null) {
+            throw new EditorError("tag");
+        }
+        return new QuestionnaireTagKey(category, tag.code());
     }
 
     private static QuestionnaireOption option(QuestionnaireQuestion question, long id) {
@@ -350,7 +354,10 @@ class QuestionnaireService {
     }
 
     List<Tag> editorTags() {
-        return tags.findAll().stream().sorted(Comparator.comparing(Tag::category).thenComparing(Tag::code)).toList();
+        return tags.findAll().stream()
+                .filter(tag -> tag.category() != null)
+                .sorted(Comparator.comparing(Tag::category).thenComparing(Tag::code))
+                .toList();
     }
 
     Map<QuestionnaireTagKey, BigDecimal> editorWeights() {

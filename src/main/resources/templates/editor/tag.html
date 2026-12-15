@@ -7,25 +7,26 @@
         <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
         <div th:if="${tag == null}">
             <label for="code" th:text="#{editor.field.code}"></label>
-            <input class="field" maxlength="100" required th:attr="aria-invalid=${#fields.hasErrors('code') or (errorFields != null and errorFields.contains('code')) ? true : null},
+            <input class="field" id="code" maxlength="100" required th:attr="aria-invalid=${#fields.hasErrors('code') or (errorFields != null and errorFields.contains('code')) ? true : null},
                             aria-describedby=${#fields.hasErrors('code') ? 'editor-error-code' : ((errorFields != null and errorFields.contains('code')) ? 'editor-domain-error' : null)}"
                    th:field="*{code}">
             <th:block th:replace="~{editor/layout :: fieldError('code')}"></th:block>
         </div>
         <div th:if="${tag == null}">
             <label for="category" th:text="#{editor.tag.type}"></label>
-            <select class="field" required th:attr="aria-invalid=${#fields.hasErrors('category') or (errorFields != null and errorFields.contains('category')) ? true : null},
+            <select class="field" id="category" required th:attr="aria-invalid=${#fields.hasErrors('category') or (errorFields != null and errorFields.contains('category')) ? true : null},
                             aria-describedby=${#fields.hasErrors('category') ? 'editor-error-category' : ((errorFields != null and errorFields.contains('category')) ? 'editor-domain-error' : null)}"
                     th:field="*{category}">
                 <option th:text="#{editor.choose}" value=""></option>
-                <option th:each="category : ${categories}" th:text="#{${'editor.category.' + category}}"
+                <option th:each="category : ${categories}"
+                        th:text="${customTagTypes.get(category)} ?: #{${'editor.category.' + category}}"
                         th:value="${category}"></option>
             </select>
             <th:block th:replace="~{editor/layout :: fieldError('category')}"></th:block>
         </div>
         <div th:if="${tag != null}">
             <input name="code" th:value="${tag.code}" type="hidden">
-            <input name="category" th:value="${tag.category}" type="hidden">
+            <input name="category" th:value="${tag.categoryCode()}" type="hidden">
             <input th:field="*{revision}" type="hidden">
             <dl class="grid gap-2 sm:grid-cols-3">
                 <div>
@@ -34,7 +35,8 @@
                 </div>
                 <div>
                     <dt class="font-semibold" th:text="#{editor.tag.type}"></dt>
-                    <dd th:text="#{${'editor.category.' + tag.category}}"></dd>
+                    <dd th:text="${customTagTypes.get(category)} ?: #{${'editor.category.' + category}}"
+                        th:with="category=${tag.categoryCode()}"></dd>
                 </div>
                 <div>
                     <dt class="font-semibold" th:text="#{editor.field.code}"></dt>
@@ -44,29 +46,29 @@
         </div>
         <div>
             <label for="hy" th:text="#{editor.tag.nameHy}"></label>
-            <input class="field" required th:attr="aria-invalid=${#fields.hasErrors('hy') or (errorFields != null and errorFields.contains('hy')) ? true : null},
+            <input class="field" id="hy" required th:attr="aria-invalid=${#fields.hasErrors('hy') or (errorFields != null and errorFields.contains('hy')) ? true : null},
                             aria-describedby=${#fields.hasErrors('hy') ? 'editor-error-hy' : ((errorFields != null and errorFields.contains('hy')) ? 'editor-domain-error' : null)}"
                    th:field="*{hy}">
             <th:block th:replace="~{editor/layout :: fieldError('hy')}"></th:block>
         </div>
         <div>
             <label for="en" th:text="#{editor.tag.nameEn}"></label>
-            <input class="field" required th:attr="aria-invalid=${#fields.hasErrors('en') or (errorFields != null and errorFields.contains('en')) ? true : null},
+            <input class="field" id="en" required th:attr="aria-invalid=${#fields.hasErrors('en') or (errorFields != null and errorFields.contains('en')) ? true : null},
                             aria-describedby=${#fields.hasErrors('en') ? 'editor-error-en' : ((errorFields != null and errorFields.contains('en')) ? 'editor-domain-error' : null)}"
                    th:field="*{en}">
             <th:block th:replace="~{editor/layout :: fieldError('en')}"></th:block>
         </div>
         <div>
             <label for="ru" th:text="#{editor.tag.nameRu}"></label>
-            <input class="field" required th:attr="aria-invalid=${#fields.hasErrors('ru') or (errorFields != null and errorFields.contains('ru')) ? true : null},
+            <input class="field" id="ru" required th:attr="aria-invalid=${#fields.hasErrors('ru') or (errorFields != null and errorFields.contains('ru')) ? true : null},
                             aria-describedby=${#fields.hasErrors('ru') ? 'editor-error-ru' : ((errorFields != null and errorFields.contains('ru')) ? 'editor-domain-error' : null)}"
                    th:field="*{ru}">
             <th:block th:replace="~{editor/layout :: fieldError('ru')}"></th:block>
         </div>
         <button class="button-primary" th:text="#{editor.save}"></button>
     </form>
-    <p th:if="${tag != null and tag.category().name() == 'PACE'}" th:text="#{editor.delete.fixedTag}"></p>
-    <nav class="editor-actions" th:if="${tag != null and tag.category().name() != 'PACE'}">
+    <p th:if="${tag != null and tag.categoryCode() == 'PACE'}" th:text="#{editor.delete.fixedTag}"></p>
+    <nav class="editor-actions" th:if="${tag != null and tag.categoryCode() != 'PACE'}">
         <a class="button-secondary" th:href="@{${deletePath}}" th:text="#{editor.delete.action}"></a>
     </nav>
 </section>

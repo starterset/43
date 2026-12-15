@@ -1,10 +1,12 @@
 package am.mghon._43.catalog;
 
 import am.mghon._43.foundation.RichText;
+import org.jsoup.Jsoup;
 import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.text.Collator;
 import java.time.Month;
 import java.util.*;
 
@@ -38,6 +40,56 @@ public class CatalogService {
                         TourLanguage.fromLocale(locale), TranslationStatus.PUBLISHED).stream()
                 .map(CatalogService::tourCard)
                 .toList();
+    }
+
+    public HomeTours homeTours(Locale locale, String requestedCode) {
+        var language = TourLanguage.fromLocale(locale);
+        var eligible = translations
+                .findHomeToursByLanguageAndStatusAndTemplateCountriesIsNotEmptyOrderByTitleAscTemplateIdAsc(
+                        language, TranslationStatus.PUBLISHED);
+        var filters = eligible.stream()
+                .flatMap(tour -> tour.template().tags().stream())
+                .filter(tag -> tag.category() == TagCategory.INTEREST)
+                .map(tag -> new InterestFilter(tag.code(), tag.label(language)))
+                .distinct()
+                .sorted(Comparator.comparing(InterestFilter::label, Collator.getInstance(locale))
+                        .thenComparing(InterestFilter::code))
+                .toList();
+        String selectedCode = filters.stream().anyMatch(filter -> filter.code().equals(requestedCode))
+                ? requestedCode : null;
+        var preview = eligible.stream()
+                .filter(tour -> selectedCode == null || tour.template().tags().stream()
+                        .anyMatch(tag -> tag.category() == TagCategory.INTEREST && tag.code().equals(selectedCode)))
+                .limit(6)
+                .toList();
+        var covers = new HashMap<Long, CoverReference>();
+        if (!preview.isEmpty()) {
+            var ids = preview.stream().map(tour -> tour.template().id()).toList();
+            for (var cover : translations.findHomeCovers(ids)) {
+                covers.put(cover.getTourId(), new CoverReference(cover.getRegionId(), cover.getCountryId(),
+                        cover.getWidth(), cover.getHeight()));
+            }
+        }
+        var cards = preview.stream().map(tour -> {
+            long id = tour.template().id();
+            String summary = Jsoup.parseBodyFragment(RichText.sanitizeForRender(tour.summary())).body().text();
+            return new HomeTourCard(id, tour.title(), summary, covers.get(id));
+        }).toList();
+        return new HomeTours(filters, selectedCode, eligible.size(), cards,
+                requestedCode != null && (selectedCode == null || cards.isEmpty()));
+    }
+
+    public record HomeTours(List<InterestFilter> filters, String selectedCode, int total,
+                            List<HomeTourCard> cards, boolean showReset) {
+    }
+
+    public record InterestFilter(String code, String label) {
+    }
+
+    public record HomeTourCard(long id, String title, String summary, CoverReference cover) {
+    }
+
+    public record CoverReference(long regionId, long countryId, int width, int height) {
     }
 
     List<DestinationTile> regions(Locale locale) {

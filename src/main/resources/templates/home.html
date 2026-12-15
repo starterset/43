@@ -1,42 +1,16 @@
 <!doctype html>
 <html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(#{home.title})}"></head>
-<body th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
+<body class="landing-page">
 <th:block th:replace="~{layout :: header('/', 'main-content')}"></th:block>
 <main id="main-content" tabindex="-1">
-    <section class="relative isolate grid min-h-[30rem] place-items-center px-4 pt-12 pb-16">
-        <img alt="" class="absolute inset-0 -z-20 h-full w-full object-cover"
-             fetchpriority="high" height="540" th:src="@{/assets/home-landscape.webp}" width="960">
-        <div aria-hidden="true" class="absolute inset-0 -z-10 bg-black/40"></div>
-        <div class="w-full min-w-0 max-w-reading space-y-6 rounded-panel bg-black/50 p-4 text-white wrap-anywhere md:p-8">
-            <h1 class="text-title font-serif font-semibold" th:text="#{home.title}"></h1>
-            <form class="space-y-4" method="post" th:action="@{/questionnaire/steps/1}"
-                  th:if="${question != null}">
-                <div class="rounded-control bg-mist p-4 text-basalt">
-                    <th:block th:replace="~{questionnaire/fields :: questionFields}"></th:block>
-                </div>
-                <button class="button-cta focus-visible:outline-white" th:text="#{questionnaire.title}"
-                        type="submit"></button>
-            </form>
-            <a class="button-primary focus-visible:outline-white" th:href="@{/questionnaire}"
-               th:if="${resumeQuestionnaire}"
-               th:text="#{home.questionnaire.resume}"></a>
-            <p th:if="${questionnaireUnavailable}" th:text="#{questionnaire.definition.unavailable}"></p>
-            <div class="flex flex-wrap gap-4">
-                <a class="button-secondary focus-visible:outline-white" th:href="@{/tours}"
-                   th:text="#{home.browseDestinations}"></a>
-                <a class="button-secondary focus-visible:outline-white" th:href="@{/callback}"
-                   th:text="#{inquiry.title}"></a>
-            </div>
-        </div>
-        <p class="absolute right-4 bottom-3 max-w-[calc(100%-2rem)] rounded-control bg-black/60 px-2 py-1 text-right text-small text-white/70 wrap-anywhere"
-           th:text="#{home.photoCredit}"></p>
-    </section>
-    <div class="shell-main space-y-6">
-        <div class="flex flex-wrap gap-4">
-            <a th:href="@{/services}" th:text="#{services.title}"></a>
-            <a th:href="@{/blog}" th:text="#{blog.title}"></a>
-        </div>
+    <th:block th:replace="~{home/sections :: hero(${resumeQuestionnaire}, ${questionnaireUnavailable})}"></th:block>
+    <th:block th:replace="~{home/sections :: expeditions(${homeTours}, ${questionnaireUnavailable})}"></th:block>
+    <th:block th:replace="~{home/sections :: process}"></th:block>
+    <th:block th:replace="~{home/sections :: stories(${stories})}"></th:block>
+    <div class="landing-container flex flex-wrap gap-4 pb-8">
+        <a th:href="@{/services}" th:text="#{services.title}"></a>
+        <a th:href="@{/blog}" th:text="#{blog.title}"></a>
     </div>
 </main>
 <footer th:replace="~{layout :: publicFooter}"></footer>

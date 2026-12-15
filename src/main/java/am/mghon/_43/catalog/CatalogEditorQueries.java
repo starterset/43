@@ -4,10 +4,9 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Arrays;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static am.mghon._43.catalog.CatalogEditException.Code.NOT_FOUND;
 import static am.mghon._43.catalog.TourEditorService.TemplateValues;
@@ -17,30 +16,52 @@ import static am.mghon._43.catalog.TourEditorService.TranslationValues;
 @Transactional(readOnly = true)
 class CatalogEditorQueries {
     private final TagRepository tags;
+    private final TagTypeRepository tagTypes;
     private final TourTemplateRepository templates;
     private final TourTranslationRepository translations;
     private final SeasonalRateRepository rates;
 
-    CatalogEditorQueries(TagRepository tags, TourTemplateRepository templates,
+    CatalogEditorQueries(TagRepository tags, TagTypeRepository tagTypes, TourTemplateRepository templates,
                          TourTranslationRepository translations, SeasonalRateRepository rates) {
         this.tags = tags;
+        this.tagTypes = tagTypes;
         this.templates = templates;
         this.translations = translations;
         this.rates = rates;
     }
 
+    static List<String> editableTagTypes(Map<String, String> customTypes) {
+        var builtIn = Arrays.stream(TagCategory.values())
+                .filter(category -> category != TagCategory.PACE)
+                .map(TagCategory::name);
+        return Stream.concat(builtIn, customTypes.keySet().stream()).toList();
+    }
+
+    private static int tagTypeOrder(String code) {
+        TagCategory category = TagCategory.fromCode(code);
+        return category == null ? Integer.MAX_VALUE : category.ordinal();
+    }
+
     List<Tag> tags() {
-        return tags.findAll(Sort.by("category", "code"));
+        return tags.findAll(Sort.by("categoryCode", "code"));
+    }
+
+    Map<String, String> customTagTypeLabels(TourLanguage language) {
+        var labels = new LinkedHashMap<String, String>();
+        for (TagType type : tagTypes.findByLabelEnIsNotNullOrderByCodeAsc()) {
+            labels.put(type.code(), type.label(language));
+        }
+        return labels;
     }
 
     List<TagGroup> tagGroups() {
-        var byCategory = tags().stream()
-                .filter(tag -> tag.category() != TagCategory.PACE)
-                .collect(Collectors.groupingBy(Tag::category));
-        return Arrays.stream(TagCategory.values())
-                .filter(category -> category != TagCategory.PACE
-                        && byCategory.containsKey(category))
-                .map(category -> new TagGroup(category, List.copyOf(byCategory.get(category))))
+        var byCategory = tags().stream().collect(Collectors.groupingBy(Tag::categoryCode));
+        var categoryOrder = Comparator.comparingInt(CatalogEditorQueries::tagTypeOrder)
+                .thenComparing(Comparator.naturalOrder());
+        return byCategory.entrySet().stream()
+                .filter(entry -> !TagCategory.PACE.name().equals(entry.getKey()))
+                .sorted(Map.Entry.comparingByKey(categoryOrder))
+                .map(entry -> new TagGroup(entry.getKey(), List.copyOf(entry.getValue())))
                 .toList();
     }
 
@@ -87,7 +108,7 @@ class CatalogEditorQueries {
         }
     }
 
-    public record TagGroup(TagCategory category, List<Tag> tags) {
+    public record TagGroup(String category, List<Tag> tags) {
     }
 
     public record TemplateRow(long id, String title) {

@@ -20,10 +20,13 @@ import static am.mghon._43.foundation.EditorRevision.revision;
 @Service
 public class TagEditorService {
     private final TagRepository tags;
+    private final TagTypeRepository tagTypes;
     private final TransactionOperations writeTx;
 
-    public TagEditorService(TagRepository tags, ObjectProvider<PlatformTransactionManager> transactionManager) {
+    public TagEditorService(TagRepository tags, TagTypeRepository tagTypes,
+                            ObjectProvider<PlatformTransactionManager> transactionManager) {
         this.tags = tags;
+        this.tagTypes = tagTypes;
         PlatformTransactionManager manager = transactionManager.getIfAvailable();
         this.writeTx = manager == null ? TransactionOperations.withoutTransaction() : new TransactionTemplate(manager);
     }
@@ -64,10 +67,15 @@ public class TagEditorService {
 
     @Transactional
     public long createTag(String code, TagCategory category, TagLabels labels) {
+        return createTagInCategory(code, category == null ? null : category.name(), labels);
+    }
+
+    @Transactional
+    public long createTagInCategory(String code, String category, TagLabels labels) {
         if (code == null || code.isBlank() || code.length() > 100) {
             throw new CatalogEditException(INVALID_VALUE, "code");
         }
-        if (category == null || category == TagCategory.PACE) {
+        if (category == null || TagCategory.PACE.name().equals(category) || !tagTypes.existsByCode(category)) {
             throw new CatalogEditException(INVALID_VALUE, "category");
         }
         if (Arrays.stream(TourPace.values()).anyMatch(pace -> pace.tagCode().equals(code))) {
@@ -80,6 +88,26 @@ public class TagEditorService {
             if (error.getCause() instanceof ConstraintViolationException violation
                     && "tag_code_key".equals(violation.getConstraintName())) {
                 throw new CatalogEditException(DUPLICATE_TAG_CODE, "code");
+            }
+            throw error;
+        }
+    }
+
+    @Transactional
+    public void createTagType(String code, TagLabels labels) {
+        if (code == null || code.length() > 100 || !code.matches(TagType.CODE_PATTERN)) {
+            throw new CatalogEditException(INVALID_VALUE, "code");
+        }
+        validateLabels(labels);
+        if (tagTypes.existsByCode(code)) {
+            throw new CatalogEditException(DUPLICATE_TAG_TYPE_CODE, "code");
+        }
+        try {
+            tagTypes.saveAndFlush(new TagType(code, labels.hy(), labels.en(), labels.ru()));
+        } catch (DataIntegrityViolationException error) {
+            if (error.getCause() instanceof ConstraintViolationException violation
+                    && "tag_type_code_key".equals(violation.getConstraintName())) {
+                throw new CatalogEditException(DUPLICATE_TAG_TYPE_CODE, "code");
             }
             throw error;
         }
@@ -146,7 +174,7 @@ public class TagEditorService {
                 "tag",
                 tagId,
                 code,
-                tag.category(),
+                tag.categoryCode(),
                 tag.label(TourLanguage.HY),
                 tag.label(TourLanguage.EN),
                 tag.label(TourLanguage.RU),

@@ -923,10 +923,19 @@ class InquiryIntegrationTests {
         long tour = rate.template().id();
         String priceParameter = field.equals("startDate") ? "date" : "month";
         boolean priced = kind.equals("PRICE");
+        var home = mvc.perform(get("/").param("lang", "en")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        var card = Jsoup.parse(home).selectFirst("#tours article a[href='/tours/" + tour + "']");
+        assertThat(card).as("Homepage card for Spring hike").isNotNull();
+        var detail = mvc.perform(get(card.attr("href")).param("lang", "en").param(priceParameter, value))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(priced ? "150,000 AMD" : "Request a quote")))
+                .andReturn().getResponse().getContentAsString();
+        var panel = Jsoup.parse(detail).selectFirst("#tour-price");
+        assertThat(panel).isNotNull();
         mvc.perform(get("/tours/{id}/price", tour).param("lang", "en").param(priceParameter, value))
                 .andExpect(content().string(containsString(priced ? "150,000 AMD" : "Request a quote")));
-        var page = mvc.perform(get("/callback").param("lang", "en")
-                        .param("tourTemplateId", Long.toString(tour)).param(field, value))
+        var page = mvc.perform(get(renderedLink(panel.html(), "/callback")).param("lang", "en"))
                 .andExpect(content().string(containsString("name=\"tourTemplateId\" value=\"" + tour + "\"")))
                 .andExpect(content().string(containsString("name=\"" + field + "\" value=\"" + value + "\"")))
                 .andExpect(content().string(containsString("form=\"inquiry-form\"")))
@@ -936,6 +945,14 @@ class InquiryIntegrationTests {
                 .andExpect(content().string(containsString(priced ? "150,000 AMD" : "Request a quote")))
                 .andReturn().getModelAndView();
         String key = ((InquiryForm) page.getModel().get("inquiryForm")).submissionKey();
+        mvc.perform(packageRequest(key, tour, "en").param(field, value)
+                        .with(request -> {
+                            request.setParameter("partySize", "0");
+                            return request;
+                        }))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("id=\"partySize-error\"")));
+        assertThat(count("inquiry")).isZero();
         updatePrice(rate.id(), 180000L);
         var request = packageRequest(key, tour, "en").param(field, value)
                 .param("amd", "1").param("title", "Untrusted title");
@@ -944,6 +961,9 @@ class InquiryIntegrationTests {
         }
         String location = mvc.perform(request).andExpect(status().isSeeOther())
                 .andReturn().getResponse().getRedirectedUrl();
+        mvc.perform(request).andExpect(status().isSeeOther()).andExpect(redirectedUrl(location));
+        assertThat(count("inquiry")).isOne();
+        assertThat(count("lead_notification")).isOne();
         mvc.perform(get(location).param("lang", "en"))
                 .andExpect(content().string(priced ? not(containsString("Quote requested"))
                         : containsString("Quote requested")));

@@ -47,11 +47,24 @@ final class CatalogEditorForms {
     public record TagForm(
             @NotBlank(message = "{editor.validation.required}")
             @Size(max = 100, message = "{editor.validation.size}") String code,
-            @NotNull(message = "{editor.validation.required}") TagCategory category,
+            @NotBlank(message = "{editor.validation.required}")
+            @Size(max = 100, message = "{editor.validation.size}") String category,
             @NotBlank(message = "{editor.validation.required}") String hy,
             @NotBlank(message = "{editor.validation.required}") String en,
             @NotBlank(message = "{editor.validation.required}") String ru,
             @NotBlank(groups = Edit.class, message = "{editor.error.STALE_EDIT}") String revision) {
+        TagLabels labels() {
+            return new TagLabels(hy, en, ru);
+        }
+    }
+
+    public record TagTypeForm(
+            @NotBlank(message = "{editor.validation.required}")
+            @Size(max = 100, message = "{editor.validation.size}")
+            @Pattern(regexp = TagType.CODE_PATTERN, message = "{editor.validation.tagTypeCode}") String code,
+            @NotBlank(message = "{editor.validation.required}") String hy,
+            @NotBlank(message = "{editor.validation.required}") String en,
+            @NotBlank(message = "{editor.validation.required}") String ru) {
         TagLabels labels() {
             return new TagLabels(hy, en, ru);
         }

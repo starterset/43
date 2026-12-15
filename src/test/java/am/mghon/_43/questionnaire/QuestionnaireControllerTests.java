@@ -9,6 +9,7 @@ import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
+import org.jsoup.Jsoup;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -145,7 +146,8 @@ class QuestionnaireControllerTests {
         mvc.perform(post(step(1)).session(session).param("questionKey", "traveler-interests")
                         .param("choices", "cultural-heritage", "natural-landscapes"))
                 .andExpect(status().isForbidden());
-        mvc.perform(answer(session, 1, "interests").param("choices", "cultural-heritage", "natural-landscapes"))
+        mvc.perform(answer(session, 1, "interests").param("choices", "cultural-heritage", "natural-landscapes")
+                        .param("definitionRevision", Long.toString(service.definition().revision())))
                 .andExpect(redirectedUrl(step(2)));
         assertThat(state(session).answers.get("traveler-interests").choices())
                 .containsExactly("cultural-heritage", "natural-landscapes");
@@ -154,6 +156,7 @@ class QuestionnaireControllerTests {
         assertThat(service.journeyCounts()).isEqualTo(new JourneyCounts(1, 0, 0));
 
         mvc.perform(get("/").session(session).cookie(ENGLISH))
+                .andExpect(hasElement("#tailor a[href=/questionnaire]"))
                 .andExpect(content().string(containsString("href=\"/questionnaire\"")))
                 .andExpect(content().string(containsString("Resume questionnaire")))
                 .andExpect(content().string(not(containsString("action=\"" + step(1) + "\""))));
@@ -174,12 +177,15 @@ class QuestionnaireControllerTests {
     void shouldRejectAnOutdatedHomeQuestionAfterReordering() throws Exception {
         fixture.load();
         var session = loadHomeQuestion();
+        long renderedRevision = service.definition().revision();
         var pace = service.questions().stream().filter(question -> question.key().equals("traveler-pace"))
                 .findFirst().orElseThrow();
         updateQuestion(pace, 0, true);
 
-        mvc.perform(answer(session, 1, "interests").param("choices", "cultural-heritage"))
+        mvc.perform(answer(session, 1, "interests").param("choices", "cultural-heritage")
+                        .param("definitionRevision", Long.toString(renderedRevision)))
                 .andExpect(status().isOk())
+                .andExpect(view().name("questionnaire/step"))
                 .andExpect(content().string(containsString("This question has changed. Please answer it again.")))
                 .andExpect(content().string(containsString("value=\"traveler-pace\"")));
         mvc.perform(get("/").session(session).cookie(ENGLISH))
@@ -189,11 +195,33 @@ class QuestionnaireControllerTests {
     }
 
     @Test
+    void shouldKeepTheHomeCatalogAndFiltersFreeOfQuestionnaireStarts() throws Exception {
+        fixture.load();
+        var session = loadHomeQuestion();
+        mvc.perform(get("/").session(session).cookie(ENGLISH).param("interest", "stale"))
+                .andExpect(status().isOk())
+                .andExpect(hasElement("#tours a[href='/#tours']:containsOwn(Reset filters)"))
+                .andExpect(hasElement("#tours a[href=/questionnaire]"));
+        publish("Cultural tour", "cultural-heritage", TourLanguage.EN);
+        mvc.perform(get("/").session(session).cookie(ENGLISH).param("interest", "cultural-heritage"))
+                .andExpect(status().isOk())
+                .andExpect(hasElement("#tours [aria-current=true][href='/?interest=cultural-heritage#tours']"))
+                .andExpect(hasElement("#tours article h3:containsOwn(Cultural tour)"));
+        assertThat(state(session)).isNull();
+        assertThat(service.journeyCounts()).isEqualTo(new JourneyCounts(0, 0, 0));
+    }
+
+    @Test
     void shouldValidateAnEmptyHomeSubmissionWithoutRecordingAStart() throws Exception {
         fixture.load();
         var session = loadHomeQuestion();
-        mvc.perform(answer(session, 1, "interests"))
+        mvc.perform(answer(session, 1, "interests")
+                        .param("definitionRevision", Long.toString(service.definition().revision())))
                 .andExpect(status().isOk())
+                .andExpect(view().name("questionnaire/step"))
+                .andExpect(hasElement("#questionnaire-errors[role=alert]"))
+                .andExpect(hasElement("#questionnaire-errors a[href='#questionnaire-choice-0']"))
+                .andExpect(hasElement("input[aria-invalid=true][aria-describedby=questionnaire-errors]"))
                 .andExpect(content().string(containsString("Please answer this question to continue.")))
                 .andExpect(content().string(containsString("aria-describedby=\"questionnaire-errors\"")));
         assertThat(state(session)).isNull();
@@ -206,6 +234,8 @@ class QuestionnaireControllerTests {
 
         mvc.perform(get("/").session(session).cookie(ENGLISH))
                 .andExpect(status().isOk())
+                .andExpect(hasElement("#tailor a[href=/callback]"))
+                .andExpect(hasElement("#main-content a[href=/tours]"))
                 .andExpect(content().string(containsString("The questionnaire is currently unavailable.")))
                 .andExpect(content().string(not(containsString("action=\"" + step(1) + "\""))))
                 .andExpect(content().string(containsString("href=\"/tours\"")))
@@ -226,6 +256,11 @@ class QuestionnaireControllerTests {
         var result = mvc.perform(get("/").cookie(ENGLISH))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(hasElement("#tailor form[method=post][action='/questionnaire/steps/1'][hx-indicator='#matcher-pending']"))
+                .andExpect(hasElement("#tailor form input[name=_csrf][type=hidden]"))
+                .andExpect(hasElement("#tailor form input[name=definitionRevision][value="
+                        + service.definition().revision() + "]"))
+                .andExpect(hasElement("#matcher-pending.htmx-indicator[role=status]"))
                 .andExpect(content().string(containsString("action=\"" + step(1) + "\"")))
                 .andExpect(content().string(containsString("name=\"_csrf\"")))
                 .andExpect(content().string(containsString("value=\"traveler-interests\"")))
@@ -233,6 +268,19 @@ class QuestionnaireControllerTests {
                 .andExpect(content().string(containsString("Find my tour")))
                 .andReturn();
         return (MockHttpSession) result.getRequest().getSession(false);
+    }
+
+    @Test
+    void shouldRenderTheProcessAndOmitUnverifiedContent() throws Exception {
+        var result = mvc.perform(get("/").cookie(ENGLISH))
+                .andExpect(status().isOk())
+                .andExpect(model().attributeExists("publishedPageKeys"))
+                .andExpect(model().attribute("stories", List.of()))
+                .andReturn();
+        var page = Jsoup.parse(result.getResponse().getContentAsString());
+        assertThat(page.select("#process ol > li")).hasSize(3);
+        assertThat(page.select("#reviews, a[href='#reviews'], a[href='/#reviews'], #hero-metrics")).isEmpty();
+        assertThat(service.journeyCounts()).isEqualTo(new JourneyCounts(0, 0, 0));
     }
 
     private void updateQuestion(QuestionnaireQuestion question, int order, boolean active) {
@@ -245,9 +293,28 @@ class QuestionnaireControllerTests {
         fixture.load();
         int heroBytes = responseBytes("/assets/home-landscape.webp");
         int assetBytes = heroBytes + responseBytes("/assets/tailwind.css") + responseBytes("/assets/htmx.min.js")
-                + responseBytes("/assets/logo.jpg") + responseBytes("/assets/site-header.js");
+                + responseBytes("/assets/logo.jpg") + responseBytes("/assets/site-header.js")
+                + responseBytes("/assets/noto-sans-armenian.woff2");
         assertThat(heroBytes).isBetween(1, 200_000);
 
+        assertHomeTransferBudget(assetBytes, 0);
+        var region = regions.save(new Region("budget-region",
+                new DestinationNames("Շրջան", "Region", "Регион"), 1, null));
+        var cover = new DestinationCover(new byte[]{1}, "image/jpeg", 480, 320);
+        var covered = countries.save(new Country(region, "budget-country",
+                new DestinationNames("Երկիր", "Country", "Страна"), 1, cover));
+        for (int index = 0; index < 6; index++) {
+            var tour = publish("Tour " + index, "cultural-heritage", TourLanguage.EN);
+            publishTranslation(tour, "Շրջագայություն " + index, TourLanguage.HY);
+            publishTranslation(tour, "Тур " + index, TourLanguage.RU);
+            if (index % 2 == 0) {
+                tour.assignCountries(Set.of(covered));
+            }
+        }
+        assertHomeTransferBudget(assetBytes, 6);
+    }
+
+    private void assertHomeTransferBudget(int assetBytes, int tourCount) throws Exception {
         for (String lang : List.of("hy", "en", "ru")) {
             var home = mvc.perform(get("/").param("lang", lang))
                     .andExpect(status().isOk())
@@ -256,6 +323,9 @@ class QuestionnaireControllerTests {
                     .andExpect(content().string(containsString("width=\"960\"")))
                     .andExpect(content().string(containsString("43")))
                     .andReturn().getResponse();
+            var page = Jsoup.parse(home.getContentAsString());
+            assertThat(page.select("#tours article")).hasSize(tourCount);
+            assertThat(page.select("#tours img[loading=lazy]")).hasSize(tourCount / 2);
             int totalBytes = assetBytes + home.getContentAsByteArray().length;
             assertThat(totalBytes).as("Uncompressed initial home response bodies (%s)", lang).isLessThanOrEqualTo(500_000);
         }
@@ -1220,6 +1290,7 @@ class QuestionnaireControllerTests {
                         .param("choices", "cultural-heritage")
                         .param("definitionRevision", oldHomeDefRev))
                 .andExpect(status().isOk())
+                .andExpect(view().name("questionnaire/step"))
                 .andExpect(content().string(containsString("The questionnaire was updated while you were answering.")));
         assertThat(service.journeyCounts().starts()).isEqualTo(journeysBefore);
 

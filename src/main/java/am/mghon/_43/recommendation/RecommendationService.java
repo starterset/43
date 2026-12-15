@@ -40,6 +40,7 @@ public class RecommendationService {
     private static Candidate candidate(TourTranslation translation) {
         var template = translation.template();
         var keys = template.tags().stream()
+                .filter(tag -> tag.category() != null)
                 .map(tag -> new TagKey(tag.category(), tag.code()))
                 .collect(Collectors.toSet());
         var countryIds = template.countries().stream().map(Country::id).collect(Collectors.toSet());

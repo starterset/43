@@ -19,6 +19,7 @@ import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.Cookie;
+import org.jsoup.Jsoup;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -31,9 +32,12 @@ import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 import static am.mghon._43.HtmlMatchers.hasElement;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -80,6 +84,8 @@ class ApplicationTests {
     @MockitoBean
     private TagRepository tags;
     @MockitoBean
+    private TagTypeRepository tagTypes;
+    @MockitoBean
     private TourTemplateRepository tourTemplates;
     @MockitoBean
     private TourOptionRepository tourOptions;
@@ -106,7 +112,6 @@ class ApplicationTests {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("lang=\"hy\"")))
                 .andExpect(content().string(containsString("Անհատական ուղևորություններ")))
-                .andExpect(content().string(containsString("<span class=\"sr-only\">")))
                 .andExpect(content().string(containsString("<span>Աշխատակիցների մուտք</span>")))
                 .andExpect(content().string(matchesPattern(
                         "(?s).*<a(?=[^>]*href=\"/staff/login\\?lang=hy\")[^>]*title=\"Աշխատակիցների մուտք\"[^>]*>.*")))
@@ -146,6 +151,71 @@ class ApplicationTests {
         mvc.perform(get("/").param("lang", "fr"))
                 .andExpect(cookie().doesNotExist("language"))
                 .andExpect(content().string(containsString("lang=\"hy\"")));
+    }
+
+    @Test
+    void shouldKeepLandingNavigationAndAnchorsOnTheHomepageOnly() throws Exception {
+        mvc.perform(get("/").param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(hasElement("body.landing-page > header details.site-menu > summary:contains(Menu)"))
+                .andExpect(hasElement("header details.site-menu a[href='/tours?lang=en']"))
+                .andExpect(hasElement("header a.site-tailor-link[href='#tailor']:contains(Find my tour)"))
+                .andExpect(hasElement("#language-switch a[hreflang=en][aria-current=true][href='/?lang=en']"))
+                .andExpect(result -> {
+                    var document = Jsoup.parse(result.getResponse().getContentAsString());
+                    assertThat(document.select(".site-section-links a").eachAttr("href"))
+                            .containsExactly("#tailor", "#tours", "#process");
+                    for (String id : List.of("tailor", "tours", "process")) {
+                        assertThat(document.select("body > main #" + id)).hasSize(1);
+                    }
+                });
+        mvc.perform(get("/tours").param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(hasElement("header details.site-menu > summary"))
+                .andExpect(hasElement("#language-switch a[hreflang=ru][href='/tours?lang=ru']"))
+                .andExpect(result -> assertThat(Jsoup.parse(result.getResponse().getContentAsString())
+                        .select("body.landing-page, header .site-tailor-link, header .site-section-links")).isEmpty());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"en, about, contacts", "ru, contacts, about", "hy, '', about"})
+    void shouldShowEditorialLinksOnlyWhenPublishedInTheActiveLanguage(
+            String language, String published, String unpublished) throws Exception {
+        when(sitePages.publishedKeys(Locale.forLanguageTag("en"))).thenReturn(List.of("about"));
+        when(sitePages.publishedKeys(Locale.forLanguageTag("ru"))).thenReturn(List.of("contacts"));
+
+        mvc.perform(get("/").param("lang", language))
+                .andExpect(status().isOk())
+                .andExpect(result -> {
+                    var document = Jsoup.parse(result.getResponse().getContentAsString());
+                    assertThat(document.select("a[href='/" + unpublished + "?lang=" + language + "']")).isEmpty();
+                    if (!published.isEmpty()) {
+                        String link = "a[href='/" + published + "?lang=" + language + "']";
+                        assertThat(document.select("header .site-menu " + link)).hasSize(1);
+                        assertThat(document.select("header .site-utility-links " + link)).hasSize(1);
+                        assertThat(document.select("footer " + link)).hasSize(1);
+                    } else {
+                        assertThat(document.select("a[href='/contacts?lang=hy']")).isEmpty();
+                    }
+                });
+    }
+
+    @Test
+    void shouldRenderFourFooterGroupsWithLiveLinksAndPlainTextComingSoonItems() throws Exception {
+        mvc.perform(get("/").param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(hasElement("body > footer .site-footer-brand a[href='/?lang=en']"))
+                .andExpect(result -> {
+                    var footer = Jsoup.parse(result.getResponse().getContentAsString()).selectFirst("body > footer");
+                    assertThat(footer.select("nav > div")).hasSize(2);
+                    assertThat(footer.select("a").eachAttr("href")).contains(
+                            "/?lang=en", "/tours?lang=en", "/services?lang=en", "/blog?lang=en",
+                            "/questionnaire?lang=en", "/callback?lang=en", "/staff/login?lang=en");
+                    assertThat(footer.select(".site-footer-coming-soon > p").eachText()).containsExactly("Coming soon");
+                    assertThat(footer.select(".site-footer-coming-soon li").eachText())
+                            .containsExactly("Privacy", "Cookie Policy", "FAQ", "The Team");
+                    assertThat(footer.select(".site-footer-coming-soon a")).isEmpty();
+                });
     }
 
     @ParameterizedTest

@@ -160,14 +160,14 @@ Add localized articles, editorial forms, publication state, public index, and ar
 ## 9. About and Contacts · depends on 2, 4, and 6
 
 - [ ] Verify independent publication by page and language, including direct HTTP 404 for
-  missing, draft, and withdrawn translations and matching header and footer visibility.
+  missing, draft, and withdrawn translations and matching footer visibility.
 
 Deliver the slice in three increments. See [Slice 9 notes](slice-9-notes.md) for the publishing rules and acceptance
 cases.
 
 1. Include the About and Contacts page identities in the baseline and implement persistence and publishing rules.
    Verify the baseline install and data constraints with PostgreSQL Testcontainers.
-2. Add localized public pages, publication-aware navigation, and the direct callback link.
+2. Add localized public pages, publication-aware footer links, and the direct callback link.
    Verify visibility, rendering, and callback language with MVC tests.
 3. Add the staff editor, shared page locking, and stale-form handling. Verify role access,
    CSRF protection, and concurrent edits.
@@ -182,9 +182,8 @@ Follow the [increment plan](admin-callback-plan.md) for delivery order, file lis
 
 ## Launch verification
 
-After slice 9, deliver the first three [frontend increments](frontend/DELIVERY.md) in order. Update the shared header
-and footer, then the homepage hero, then the destination catalog with editor assignments and cover uploads.
-Use the [frontend design brief](frontend/README.md) for visual direction and complete each increment's
-acceptance checks before starting the next.
+After slice 9, follow the [UI redesign plan](frontend/landing-page-plan.md) in its slice order.
+Use the [frontend delivery guide](frontend/DELIVERY.md) for route and regression checks. Complete each
+redesign slice’s acceptance checks before starting the next.
 
 Review all 12 tours with agency specialists. Exercise one direct request and one personalized request through agent follow-up. Verify metric counts, retention cleanup, notification retries, and backup restoration in the selected Armenia-hosted environment.

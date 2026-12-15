@@ -104,14 +104,32 @@ CREATE TABLE subregion (
         REFERENCES staff_account(id) ON DELETE RESTRICT
 );
 
+CREATE TABLE tag_type (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    code varchar(100) NOT NULL,
+    label_hy text,
+    label_en text,
+    label_ru text,
+    CONSTRAINT tag_type_code_key UNIQUE (code),
+    CONSTRAINT tag_type_code_format CHECK (code ~ '^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$'),
+    CONSTRAINT tag_type_labels CHECK (
+        (code IN ('INTEREST', 'PACE', 'BUDGET_BAND', 'GROUP_TYPE')
+            AND label_hy IS NULL AND label_en IS NULL AND label_ru IS NULL)
+        OR
+        (code NOT IN ('INTEREST', 'PACE', 'BUDGET_BAND', 'GROUP_TYPE')
+            AND label_hy IS NOT NULL AND label_en IS NOT NULL AND label_ru IS NOT NULL
+            AND label_hy ~ '[^[:space:]]' AND label_en ~ '[^[:space:]]' AND label_ru ~ '[^[:space:]]')
+    )
+);
+
 CREATE TABLE tag (
     id bigint GENERATED ALWAYS AS IDENTITY,
     code varchar(100) NOT NULL,
-    category varchar(16) NOT NULL,
+    category varchar(100) NOT NULL,
     label_hy text NOT NULL,
     label_en text NOT NULL,
     label_ru text NOT NULL,
-    CONSTRAINT tag_category_values CHECK (category IN ('INTEREST', 'PACE', 'BUDGET_BAND', 'GROUP_TYPE')),
+    CONSTRAINT tag_category_fkey FOREIGN KEY (category) REFERENCES tag_type(code),
     CONSTRAINT tag_nonblank_labels
         CHECK ((label_hy ~ '[^[:space:]]') AND (label_en ~ '[^[:space:]]') AND (label_ru ~ '[^[:space:]]')),
     CONSTRAINT tag_pace_keys CHECK ((category = 'PACE') = (code IN ('relaxed', 'moderate', 'active'))),
@@ -603,6 +621,8 @@ CREATE TRIGGER questionnaire_option_target_question
     FOR EACH ROW EXECUTE FUNCTION questionnaire_check_option_target();
 
 -- Fixed identities and the unavailable questionnaire definition.
+INSERT INTO tag_type (code) VALUES ('INTEREST'), ('PACE'), ('BUDGET_BAND'), ('GROUP_TYPE');
+
 INSERT INTO tag (code, category, label_hy, label_en, label_ru)
 VALUES ('relaxed', 'PACE', 'Հանգիստ', 'Relaxed', 'Спокойный'),
        ('moderate', 'PACE', 'Չափավոր', 'Moderate', 'Умеренный'),

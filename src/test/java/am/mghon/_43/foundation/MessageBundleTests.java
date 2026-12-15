@@ -44,6 +44,16 @@ class MessageBundleTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"messages.properties", "messages_en.properties", "messages_ru.properties"})
+    void shouldDefineLandingEditorialAndMatcherCopyInEveryLocale(String bundle) throws IOException {
+        assertThat(loadBundle(bundle).stringPropertyNames()).contains(
+                "home.questionnaire.pending", "home.sections.process", "home.sections.reviews",
+                "home.process.preferences.title", "home.process.preferences.body",
+                "home.process.review.title", "home.process.review.body",
+                "home.process.quote.title", "home.process.quote.body");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"messages.properties", "messages_en.properties", "messages_ru.properties"})
     void shouldHaveTextForEveryMessageKey(String bundle) throws IOException {
         var properties = loadBundle(bundle);
         for (String key : properties.stringPropertyNames()) {
