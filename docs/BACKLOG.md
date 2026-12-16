@@ -1,8 +1,6 @@
 # Deferred work
 
-- Before deployment, select the Armenia hosting provider for the application, database, and backups, and the mail service for the shared inbox.
+- Before deployment, select an Armenia hosting provider and shared-inbox mail service for [ADR 0001](adr/0001-stack.md).
 - Before launch verification, agree on a backup schedule and document how to restore a backup and verify the restored data.
-- Define launch performance and accessibility targets alongside the existing mobile questionnaire completion goal.
+- Confirm the [proposed frontend launch targets](frontend/README.md#acceptance).
 - Revisit which editorial changes require an audit history and which fields to retain.
-- Add the agent queue, claim and closure actions, status transitions, and retention cleanup in slice 2b, the Tour
-  Template reference in slice 3, and questionnaire snapshot fields in slice 6.

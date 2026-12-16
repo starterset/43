@@ -2,6 +2,8 @@
 
 ## Scope and workflow
 
+- Read docs/CONTRACT.md and only the active slice doc. Do not read docs/archive/ or other slice docs unless an ADR
+  conflict requires it.
 - Use [docs/PRD.md](docs/PRD.md) for product requirements and [docs/PLAN.md](docs/PLAN.md) for slice order,
   dependencies, and acceptance criteria.
 - Work on one plan slice at a time. Open only files relevant to the task. List the files you plan to change

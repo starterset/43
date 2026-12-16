@@ -1,140 +1,91 @@
 # Personalized tours for Armenia and abroad
 
-**Goal.** Help travelers find a curated tour that fits them, adjust it, and reach an agent who already understands their
-choices. “Find my tour” is the primary action on the home page when the questionnaire is available. Visitors can also
-browse the catalog or request a callback directly.
+Help travelers find a curated tour that fits, adjust it and reach an agent who understands their choices. **Find my
+tour** is the primary homepage action when the questionnaire is available. Visitors can also browse tours or request a
+callback directly. Couples, families, solo travelers and small groups explore trips. Agency specialists curate them and
+prepare final quotes.
 
-**Users.** Couples, families, solo travelers, and small groups explore trips. Agency specialists curate them. Editors publish content and tune recommendations. Agents handle inquiries and prepare final quotes. One staff account may hold both roles.
+The [contract](CONTRACT.md) defines shared rules. The [frontend guide](frontend/README.md) specifies the homepage,
+public and staff presentation, and shared navigation.
 
-## Features
+## Catalog
 
-### Curated catalog
+Visitors browse regions, countries and tours, including **All tours**. Tours can belong to multiple countries. Show only
+branches with eligible tours. Public routes include `/tours`, shareable region and country URLs, `/tours/{id}`, and its
+`/price` endpoint. Tour detail offers personalization and a package callback. Unknown or uncovered rates display
+“Request a quote” with inquiry still available.
 
-Visitors browse broad destination regions, then countries, then the tours available in each country. Tours can
-appear under multiple countries. Show only branches with published tours in the active language. The **All tours**
-view and shareable tour detail URLs require publication in the active language and at least one assigned country.
+Editors manage tours, translations, destination assignments, suitable seasons, rates and itinerary options. Editors can
+flag tours for homepage promotion across languages. They manage translated region, country and subregion names and
+destination covers. Tags have stable, globally unique codes, fixed categories and nonblank labels in HY, EN and RU. Show
+localized name, type and code separately and group the tour picker by type. Derive the single pace tag from template
+pace using `relaxed`, `moderate` or `active`.
 
-Editors author 12 specialist-selected launch templates spanning Armenia and outbound destinations. Each published tour
-explains whom it suits, its pace, signature experience, itinerary, tags, suitable seasons, and indicative whole-package
-price in AMD when available. Each detail page offers personalization and a direct inquiry.
+## Questionnaire and recommendations
 
-Editors can flag tour templates for the homepage across languages. The homepage displays up to six staff picks
-that are published in the active language and assigned to a country. Interest filters apply to these picks.
-The full catalog link stays available when the featured set is empty.
+Target a three-minute mobile flow of 6–8 ordered questions. Each question has a stable key, answer type, required or
+optional setting and localized prompts. Choice options have stable keys and localized labels. Editors manage questions,
+options, answer-to-tag mappings and weights. An option can map to multiple keys. Replacing an answer removes its prior
+contributions. Collect weighted interests, pace, budget band and group type, optional geography, and structured dates or
+a preferred month. Give each geographic choice at most one typed target. “No preference” carries none.
 
-### Seasonal pricing
+Enter or resume with GET `/questionnaire`. Use GET and POST `/questionnaire/steps/{n}`, advance after validation, and
+link back to answered steps for revision. Show results at GET `/questionnaire/results`. Standard forms and HTMX use the
+same server validation and scoring. Keep the catalog and direct callback available while entry is unavailable.
 
-The departure date determines the whole-package rate. Editors cannot publish overlapping rates for one template. For a preferred month, show a single price only if one rate covers the entire month. If the price is uncertain, show “Request a quote” and keep the inquiry available.
+Keep answers, completion ID and displayed shortlist in the server session. Serve results with `Cache-Control: no-store`
+and keep identifiers out of URLs. Redirect expired sessions to entry and incomplete journeys to the first unanswered
+required step. Reuse results on reload in the same language. Refresh after revisions, language changes or a displayed
+result losing eligibility. Individual public tour pages remain shareable.
 
-### Questionnaire
+Show localized match reasons and an indicative whole-package price where available. For zero matches, offer revision or
+sending preferences to an agent. On a selected package, offer editor-defined activity swaps and optional excursions,
+previewing the revised itinerary and estimate before submission.
 
-Target a three-minute mobile flow of 6–8 questions. Capture weighted interests, pace, budget band, and group type, plus
-one optional geographic preference and dates or a preferred month. Travelers can go back and revise answers before
-viewing results. The production questionnaire starts unavailable. It opens when editors build a valid definition
-and reopen it. Default questionnaire content exists only as a test fixture. Test the completion-time target with
-representative travelers before launch.
+## Callback and agent follow-up
 
-### Ranked recommendations · Level A
+Use `/callback` for a direct request. Carry the tour ID and any selected pricing dates from a package detail. Link
+services with `/callback?serviceId={id}&lang={lang}` and Contacts with `/callback?lang={lang}` using `hy`, `en` or `ru`.
+Resolve a service translation on GET or return 404. Show its title alongside the destination. Preserve service ID,
+selected language, signed submission key and entered values across validation redisplay and language changes.
 
-Show up to three tours published in the selected language with an assigned country. Match the requested geographic
-preference against live catalog regions, countries, and subregions. Show reasons tied to the traveler’s answers and an
-indicative whole-package price where available. Keep the shortlist private. Individual public tour pages can be shared.
-If nothing fits, offer to revise answers or send the preferences to an agent.
+Show an inquiry immediately in the agent queue once committed. Agents review the frozen snapshot, claim the inquiry and
+track follow-up. The assigned agent verifies availability and supplier rates, prepares the final itinerary and quote
+manually, and contacts the traveler through the selected channel. Email the shared inbox the authenticated agent detail
+link using [ADR 0004's delivery rules](adr/0004-inquiry-submission-and-notification.md#notification-delivery).
 
-### Itinerary adjustments · Level B
+## Editorial pages
 
-Suggest editor-defined activity swaps and optional excursions for the selected template. Swappable activities require
-explicit `[[key|label]]` markers. Before submission, show the
-revised itinerary, the estimated whole-party total, and the estimated price per person, both in whole AMD. Apply each
-signed whole-AMD adjustment once per package. Add all selected adjustments to the base, floor the total at zero once,
-then divide by party size and round half up once for the per-person figure. Removing an option restores the itinerary
-and prices for the remaining choices. If the base rate is unknown, show “Request a quote” and preserve the choices for a
-manual quote.
+- **Services.** Publish visa assistance, guided tours and personalized roadmaps. `/services` lists title and summary by
+  display order, then ID. `/services/{id}` displays the description and relevant callback.
+- **Blog.** `/blog` lists linked titles, summaries and dates, newest date then highest numeric ID first. `/blog/{id}`
+  shows title, date and body. Articles have no tour or service relationship or inquiry link.
+- **About.** `/about` explains who curates tours and how the agency chooses and adapts them.
+- **Contacts.** `/contacts` publishes agency channels with a direct callback so visitors can reach the agency without a
+  questionnaire.
 
-### Callback request
+## Staff routes
 
-Accept a catalog country or the predefined “Destination to discuss” option where offered, a date range or
-preferred month, 1–999 whole travelers, a name, and one contact method. The general callback offers “Destination
-to discuss” even with an empty catalog. Package callbacks require an assigned country. A package with one
-assigned country prefills it. A multi-country package limits the choice to its assigned countries.
+Use a shared staff landing page and role-specific actions. Tour editing starts at `/staff/editor/tours` for listing and
+creation and `/staff/editor/tours/{id}` for shared edits. Manage seasonal prices under `/{id}/rates` and tags at
+`/staff/editor/tags`. Edit questionnaire definitions at `/staff/editor/questionnaire`.
 
-Offer email, Telegram username or international phone number, WhatsApp, and international phone. Validate and
-retain only the selected contact. Require a username or phone subtype for Telegram and an initially unchecked
-consent box for follow-up through the selected channel.
+List and create services at `/staff/editor/services`, with shared edits at `/staff/editor/services/{id}`. List and
+create articles at `/staff/editor/blog` with a GET creation form at `/staff/editor/blog/new` and shared edits at
+`/staff/editor/blog/{id}`. Under each tour, service or article editor URL, use `/translations/{language}` for copy and
+POST to `/publish` or `/withdraw` beneath the translation URL.
 
-### Inquiry snapshot
+List pages at `/staff/editor/pages`. Under that root, use GET and POST `/contacts` for shared contact settings and
+`/{key}/translations/{language}` for localized copy, with POST `/publish` and `/withdraw` beneath the translation URL.
+Staff account commands are in [Foundation](FOUNDATION.md#staff-account-operations).
 
-An inquiry from results preserves the profile, ranked tours, localized match reasons, and displayed base prices. Agents
-see the final itinerary, selected swaps and extras with their displayed labels and deltas, and both adjusted price
-figures or the quote request exactly as the traveler saw them. A zero-match referral preserves the profile and empty
-shortlist. Immutable v5 snapshots freeze canonical destination identity and its localized display name. Direct
-inquiries work without a questionnaire. Agents can read committed v5 snapshots after editorial changes.
+## Privacy and success
 
-### Staff workspace
-
-A designated agency operator uses a restricted command to create or disable staff accounts, assign roles, and reset passwords. Staff sign in to a shared landing page. An account with both roles can use all editor and agent functions.
-
-Editors manage tours, translations, tags, questions, scoring weights, prices, itinerary options, and public content.
-They also manage translated region and country names, upload destination covers, and assign tours to countries.
-Draft tours may be unassigned. Require a country when publishing or saving edits to a published tour. Show tag
-names and types separately, with tags grouped by type in the tour editor. Production ships without default tours,
-editorial tags, or questionnaire content.
-
-Record the creating staff account on new tours, destinations, services, and articles. Any enabled editor can
-confirm deletion of eligible content, unused tags, and questionnaire definitions. Withdraw tours and services
-while inquiries reference them. Questionnaire deletion preserves measured journeys and inquiry attribution.
-The questionnaire may be unavailable during rebuilding.
-
-Support formatted copy for blog bodies, tour long-form fields, and service summary, description, and call to
-action. Sanitize the allowed formatting on save and display.
-
-Agents can claim an inquiry, review its snapshot, mark it contacted, and close it as booked or declined. The
-assigned agent verifies availability and supplier rates, prepares the final itinerary and quote manually, and
-follows up through the chosen channel.
-
-### Lead notification
-
-A successful submission appears immediately in the agent queue. Email the shared inbox an authenticated admin link. Failed email delivery retries independently. Repeated submission of the same form creates one inquiry.
-
-### Services
-
-Publish localized descriptions of visa assistance, guided tours, and personalized roadmaps. Each service page offers a relevant next action.
-
-### Blog
-
-Visitors can browse published posts and open a localized article. Editors can draft, publish, and withdraw each translation independently.
-
-### About us
-
-Explain who curates the tours and how the agency selects and adapts them. Editors can update the localized page.
-
-### Contacts
-
-Publish agency contact details and a direct inquiry link. Visitors can reach the agency without completing the questionnaire.
-
-### Site navigation
-
-The shared sticky header links the agency icon and localized wordmark to Home. Its navigation links to the
-homepage matcher, featured tours, How It Works, Services, and Blog sections. Tours, Services, and Blog offer
-links to their full pages. The header also provides language selection, a direct questionnaire action, and
-a callback action that uses a labeled phone icon on narrow screens.
-
-The footer links the live public sections, including About and Contacts where published in the active
-language. It includes the staff login or signed-in workspace and Direct Desk callback access. List Privacy,
-Cookie Policy, FAQ, and The Team as coming-soon notes. The footer meets the viewport bottom on short pages
-and follows the content on long pages.
-
-## Languages and privacy
-
-Default to Armenian and support English and Russian. Publish translations independently and show only published content in the active language. Record consent time and notice version. Exclude marketing use. Delete closed inquiries, contacts, and snapshots after 90 days. Host the application, database, and backups in Armenia.
-
-## Success measure
-
-Group completed questionnaires by their first completion timestamp. Divide completions with at least one attributed
-inquiry by all completions in the same cohort, including zero-match completions. Several inquiries from one completion
-count as one conversion in that original cohort. Direct inquiries are excluded. Also track starts, completion rate,
-zero-match rate, and booked outcomes using the same completion identifier for attribution.
+Use follow-up consent for the selected channel and exclude marketing use.
+See [hosting and first-party measurement](adr/0001-stack.md), [retention](CONTRACT.md#staff-roles-and-deletion)
+and [success measures](CONTRACT.md#measurement).
 
 ## Non-goals
 
-Automatic itinerary composition, live supplier availability, online checkout, automated final quotes, public shortlist links, and marketing outreach.
+Automatic itinerary composition, live supplier availability, online checkout, automated final quotes, public shortlist
+links and marketing outreach.
