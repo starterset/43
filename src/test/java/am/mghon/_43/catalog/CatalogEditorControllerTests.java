@@ -475,6 +475,46 @@ class CatalogEditorControllerTests {
     }
 
     @Test
+    void shouldRenderAndToggleFeaturedCheckboxForEditorsOnly() throws Exception {
+        String createHtml = formHtml(TOURS + "/new");
+        assertTrue(createHtml.contains("Feature on homepage"));
+        assertTrue(createHtml.contains("name=\"featured\""));
+
+        mvc.perform(get(TOURS + "/3").with(user("editor")).cookie(new Cookie("language", "hy")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Ցուցադրել գլխավոր էջում")));
+        mvc.perform(get(TOURS + "/3").with(user("editor")).cookie(new Cookie("language", "ru")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Показывать на главной странице")));
+
+        var featuredValues = new TemplateValues(new TemplateDetails(TourPace.RELAXED, Set.of(5), true), Set.of(7L));
+        when(queries.template(3)).thenReturn(featuredValues);
+        String checkedHtml = mvc.perform(get(TOURS + "/3").with(user("editor")).cookie(new Cookie("language", "en")))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertTrue(Pattern.compile("<input[^>]*id=\"featured\"[^>]*checked=\"checked\"").matcher(checkedHtml).find());
+
+        when(queries.template(3)).thenReturn(TEMPLATE);
+        mvc.perform(submit(TOURS + "/3").param("revision", revision(TOURS + "/3"))
+                        .param("pace", "RELAXED").param("suitableMonths", "5").param("tagIds", "7")
+                        .param("featured", "on"))
+                .andExpect(redirectedUrl(TOURS + "/3"));
+        verify(tours).updateTemplate(3, TEMPLATE, featuredValues);
+
+        when(queries.template(3)).thenReturn(featuredValues);
+        mvc.perform(submit(TOURS + "/3").param("revision", revision(TOURS + "/3"))
+                        .param("pace", "RELAXED").param("suitableMonths", "5").param("tagIds", "7")
+                        .param("_featured", "on"))
+                .andExpect(redirectedUrl(TOURS + "/3"));
+        verify(tours).updateTemplate(3, featuredValues, TEMPLATE);
+
+        mvc.perform(post(TOURS + "/3").with(user("agent")).with(csrf()).param("featured", "on"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(TOURS + "/3").with(csrf()).param("featured", "on"))
+                .andExpect(status().isFound()).andExpect(redirectedUrl("/staff/login"));
+    }
+
+    @Test
     void shouldSavePartialTranslationAndRejectStaleEdits() throws Exception {
         String revision = revision(TRANSLATION);
         mvc.perform(submit(TRANSLATION).param("revision", revision).param("title", "Walking tour"))
@@ -484,7 +524,10 @@ class CatalogEditorControllerTests {
         mvc.perform(submit(TRANSLATION).param("revision", "old").param("title", "Unsaved copy"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Reload the page")))
-                .andExpect(content().string(containsString("Unsaved copy")));
+                .andExpect(content().string(containsString("editor-stale")))
+                .andExpect(content().string(containsString("id=\"editor-domain-error\"")))
+                .andExpect(content().string(containsString("href=\"" + TRANSLATION + "\"")))
+                .andExpect(content().string(containsString("value=\"Unsaved copy\"")));
         mvc.perform(submit(TRANSLATION).param("title", "No revision"))
                 .andExpect(status().isOk()).andExpect(content().string(containsString("Reload the page")));
         verifyNoMoreInteractions(tours);
@@ -545,7 +588,9 @@ class CatalogEditorControllerTests {
         mvc.perform(rateSubmit(RATES, "-1"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Enter a whole amount of zero or more.")))
-                .andExpect(content().string(containsString("aria-describedby=\"editor-error-amountAmd\"")));
+                .andExpect(content().string(containsString("aria-describedby=\"editor-error-amountAmd\"")))
+                .andExpect(content().string(containsString("id=\"editor-error-amountAmd\"")))
+                .andExpect(content().string(containsString("value=\"-1\"")));
         mvc.perform(rateSubmit(RATES, "bad"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Enter a valid value.")));

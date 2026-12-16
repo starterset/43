@@ -1,33 +1,35 @@
 <!doctype html>
 <html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(#{staff.title})}"></head>
-<body>
+<body class="design-body surface-alabaster">
 <th:block th:replace="~{layout :: header('/staff', 'main-content')}"></th:block>
-<main class="shell-main space-y-8" id="main-content" tabindex="-1">
-    <h1 class="text-heading font-semibold" th:text="#{staff.title}"></h1>
-    <nav class="grid max-w-reading gap-4 sm:grid-cols-2" th:aria-label="#{staff.title}">
-        <a class="button-secondary justify-start text-start" th:href="@{/staff/agent/inquiries}"
+<main class="design-container staff-main space-y-6" id="main-content" tabindex="-1">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+        <h1 class="display-heading text-section-title" th:text="#{staff.title}"></h1>
+        <form method="post" th:action="@{/staff/logout}">
+            <button class="button-outline" th:text="#{staff.logout}" type="submit"></button>
+        </form>
+    </div>
+    <nav class="design-card surface-white grid gap-3 sm:grid-cols-2 lg:grid-cols-3" th:aria-label="#{staff.title}">
+        <a class="button-ember justify-start text-start" th:href="@{/staff/agent/inquiries}"
            th:if="${inquiryAgent}" th:text="#{inquiry.queue.title}"></a>
         <th:block th:if="${catalogEditor}">
-            <a class="button-secondary justify-start text-start"
+            <a class="button-outline justify-start text-start"
                th:href="@{/staff/editor/destinations}" th:text="#{editor.destinations}"></a>
-            <a class="button-secondary justify-start text-start"
+            <a class="button-outline justify-start text-start"
                th:href="@{/staff/editor/tours}" th:text="#{editor.tours}"></a>
-            <a class="button-secondary justify-start text-start"
+            <a class="button-outline justify-start text-start"
                th:href="@{/staff/editor/services}" th:text="#{editor.services}"></a>
-            <a class="button-secondary justify-start text-start"
+            <a class="button-outline justify-start text-start"
                th:href="@{/staff/editor/blog}" th:text="#{editor.blog}"></a>
-            <a class="button-secondary justify-start text-start"
+            <a class="button-outline justify-start text-start"
                th:href="@{/staff/editor/pages}" th:text="#{editor.pages}"></a>
-            <a class="button-secondary justify-start text-start"
+            <a class="button-outline justify-start text-start"
                th:href="@{/staff/editor/tags}" th:text="#{editor.tags}"></a>
-            <a class="button-secondary justify-start text-start"
+            <a class="button-outline justify-start text-start"
                th:href="@{/staff/editor/questionnaire}" th:text="#{editor.questionnaire.title}"></a>
         </th:block>
     </nav>
-    <form method="post" th:action="@{/staff/logout}">
-        <button class="button-secondary" th:text="#{staff.logout}" type="submit"></button>
-    </form>
 </main>
 <footer th:replace="~{layout :: publicFooter}"></footer>
 </body>

@@ -112,15 +112,18 @@ class ApplicationTests {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("lang=\"hy\"")))
                 .andExpect(content().string(containsString("Անհատական ուղևորություններ")))
-                .andExpect(content().string(containsString("<span>Աշխատակիցների մուտք</span>")))
-                .andExpect(content().string(matchesPattern(
-                        "(?s).*<a(?=[^>]*href=\"/staff/login\\?lang=hy\")[^>]*title=\"Աշխատակիցների մուտք\"[^>]*>.*")))
+                .andExpect(hasElement("footer a[href='/staff/login?lang=hy']:containsOwn(Աշխատակիցների մուտք)"))
+                .andExpect(hasElement("header .site-logo:contains(43 Մղոն.am)"))
                 .andExpect(content().string(matchesPattern(
                         "(?s).*<section[^>]*>.*?home-landscape\\.webp.*?"
                                 + "Լուսանկարը՝ Վահե Ավետիքյանի / 43Մղոն</p>\\s*</section>.*")))
-                .andExpect(hasElement("summary.site-language-trigger[title=Հայերեն] > img[src='/assets/flag-hy.png'][alt=Հայերեն]"))
-                .andExpect(content().string(matchesPattern(
-                        "(?s).*<a(?=[^>]*hreflang=\"en\")[^>]*title=\"English\"[^>]*>.*")))
+                .andExpect(hasElement("summary.site-language-trigger > img[src='/assets/flag-hy.png'][alt=Հայերեն]"))
+                .andExpect(hasElement("#language-switch a[hreflang=hy][aria-current=true][href='/?lang=hy']"
+                        + " > img[src='/assets/flag-hy.png'][alt=Հայերեն]"))
+                .andExpect(hasElement("#language-switch a[hreflang=en][href='/?lang=en']"
+                        + " > img[src='/assets/flag-en.png'][alt=English]"))
+                .andExpect(hasElement("#language-switch a[hreflang=ru][href='/?lang=ru']"
+                        + " > img[src='/assets/flag-ru.png'][alt=Русский]"))
                 .andExpect(content().string(containsString("<link rel=\"stylesheet\" href=\"/assets/tailwind.css\">")))
                 .andExpect(content().string(containsString("<script defer src=\"/assets/htmx.min.js\"></script>")))
                 .andExpect(content().string(matchesPattern(
@@ -153,28 +156,52 @@ class ApplicationTests {
                 .andExpect(content().string(containsString("lang=\"hy\"")));
     }
 
-    @Test
-    void shouldKeepLandingNavigationAndAnchorsOnTheHomepageOnly() throws Exception {
-        mvc.perform(get("/").param("lang", "en"))
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "instrument-serif-latin-400-normal",
+            "instrument-serif-latin-400-italic",
+            "plus-jakarta-sans-latin-wght-normal",
+            "noto-serif-armenian-armenian-400-normal",
+            "noto-sans-armenian",
+            "noto-serif-cyrillic-400-normal",
+            "noto-serif-cyrillic-400-italic",
+            "noto-sans-cyrillic-wght-normal"
+    })
+    void shouldServeDesignFontsWithoutAuthentication(String font) throws Exception {
+        byte[] bytes = mvc.perform(get("/assets/{font}.woff2", font))
                 .andExpect(status().isOk())
-                .andExpect(hasElement("body.landing-page > header details.site-menu > summary:contains(Menu)"))
-                .andExpect(hasElement("header details.site-menu a[href='/tours?lang=en']"))
-                .andExpect(hasElement("header a.site-tailor-link[href='#tailor']:contains(Find my tour)"))
-                .andExpect(hasElement("#language-switch a[hreflang=en][aria-current=true][href='/?lang=en']"))
-                .andExpect(result -> {
-                    var document = Jsoup.parse(result.getResponse().getContentAsString());
-                    assertThat(document.select(".site-section-links a").eachAttr("href"))
-                            .containsExactly("#tailor", "#tours", "#process");
-                    for (String id : List.of("tailor", "tours", "process")) {
-                        assertThat(document.select("body > main #" + id)).hasSize(1);
-                    }
-                });
-        mvc.perform(get("/tours").param("lang", "en"))
-                .andExpect(status().isOk())
-                .andExpect(hasElement("header details.site-menu > summary"))
-                .andExpect(hasElement("#language-switch a[hreflang=ru][href='/tours?lang=ru']"))
-                .andExpect(result -> assertThat(Jsoup.parse(result.getResponse().getContentAsString())
-                        .select("body.landing-page, header .site-tailor-link, header .site-section-links")).isEmpty());
+                .andReturn().getResponse().getContentAsByteArray();
+
+        assertThat(bytes).startsWith((byte) 'w', (byte) 'O', (byte) 'F', (byte) '2');
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"hy", "en", "ru"})
+    void shouldKeepTheSameLocalizedSectionLinksOnHomeAndCatalog(String language) throws Exception {
+        var sections = List.of("tailor", "tours", "process", "services", "blog");
+        var destinations = sections.stream().map(id -> "/?lang=" + language + "#" + id).toList();
+        for (String path : List.of("/", "/tours")) {
+            mvc.perform(get(path).param("lang", language))
+                    .andExpect(status().isOk())
+                    .andExpect(hasElement("header details.site-menu > summary"))
+                    .andExpect(hasElement("header .site-tailor-link[href='/questionnaire?lang=" + language + "']"))
+                    .andExpect(hasElement("header .site-callback-link[href='/callback?lang=" + language
+                            + "'][aria-label]"))
+                    .andExpect(hasElement("#language-switch a[hreflang=" + language + "][aria-current=true]"
+                            + "[href='" + path + "?lang=" + language + "']"))
+                    .andExpect(result -> {
+                        var document = Jsoup.parse(result.getResponse().getContentAsString());
+                        assertThat(document.select(".site-primary-links a").eachAttr("href"))
+                                .containsExactlyElementsOf(destinations);
+                        assertThat(document.select(".site-menu-links a").eachAttr("href"))
+                                .containsExactlyElementsOf(destinations);
+                        if (path.equals("/")) {
+                            for (String id : sections) {
+                                assertThat(document.select("body > main #" + id)).hasSize(1);
+                            }
+                        }
+                    });
+        }
     }
 
     @ParameterizedTest
@@ -191,8 +218,7 @@ class ApplicationTests {
                     assertThat(document.select("a[href='/" + unpublished + "?lang=" + language + "']")).isEmpty();
                     if (!published.isEmpty()) {
                         String link = "a[href='/" + published + "?lang=" + language + "']";
-                        assertThat(document.select("header .site-menu " + link)).hasSize(1);
-                        assertThat(document.select("header .site-utility-links " + link)).hasSize(1);
+                        assertThat(document.select("header " + link)).isEmpty();
                         assertThat(document.select("footer " + link)).hasSize(1);
                     } else {
                         assertThat(document.select("a[href='/contacts?lang=hy']")).isEmpty();
@@ -206,8 +232,8 @@ class ApplicationTests {
                 .andExpect(status().isOk())
                 .andExpect(hasElement("body > footer .site-footer-brand a[href='/?lang=en']"))
                 .andExpect(result -> {
-                    var footer = Jsoup.parse(result.getResponse().getContentAsString()).selectFirst("body > footer");
-                    assertThat(footer.select("nav > div")).hasSize(2);
+                    var footer = Jsoup.parse(result.getResponse().getContentAsString()).select("body > footer");
+                    assertThat(footer.select(".site-footer-inner > .site-footer-column")).hasSize(4);
                     assertThat(footer.select("a").eachAttr("href")).contains(
                             "/?lang=en", "/tours?lang=en", "/services?lang=en", "/blog?lang=en",
                             "/questionnaire?lang=en", "/callback?lang=en", "/staff/login?lang=en");
@@ -329,23 +355,22 @@ class ApplicationTests {
     }
 
     @Test
-    void shouldShowStaffLoginInBothNavigationLandmarksForAnonymousVisitors() throws Exception {
+    void shouldShowStaffLoginInTheFooterForAnonymousVisitors() throws Exception {
         mvc.perform(get("/").param("lang", "en"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(matchesPattern(
-                        "(?s).*<header\\b[^>]*>.*href=\"/staff/login\\?lang=en\".*Staff login.*</header>"
-                                + ".*<footer\\b[^>]*>.*href=\"/staff/login\\?lang=en\".*Staff login.*</footer>.*")))
-                .andExpect(content().string(containsString("src=\"/assets/logo.jpg\"")));
+                .andExpect(hasElement("footer a[href='/staff/login?lang=en']:containsOwn(Staff login)"))
+                .andExpect(result -> assertThat(Jsoup.parse(result.getResponse().getContentAsString())
+                        .select("header a[href^='/staff'], footer a[href='/staff?lang=en']")).isEmpty());
     }
 
     @Test
-    void shouldShowStaffWorkspaceAndAccountNameInBothNavigationLandmarks() throws Exception {
+    void shouldShowStaffWorkspaceAndAccountNameInTheFooter() throws Exception {
         mvc.perform(get("/").param("lang", "en").with(user("agency-agent").roles("AGENT")))
                 .andExpect(status().isOk())
-                .andExpect(content().string(matchesPattern(
-                        "(?s).*<header\\b[^>]*>.*href=\"/staff\\?lang=en\".*Staff workspace.*agency-agent.*</header>"
-                                + ".*<footer\\b[^>]*>.*href=\"/staff\\?lang=en\".*Staff workspace.*agency-agent.*</footer>.*")))
-                .andExpect(content().string(not(containsString("href=\"/staff/login"))));
+                .andExpect(hasElement("footer a[href='/staff?lang=en']:containsOwn(Staff workspace)"))
+                .andExpect(hasElement("footer p:containsOwn(agency-agent)"))
+                .andExpect(result -> assertThat(Jsoup.parse(result.getResponse().getContentAsString())
+                        .select("header a[href^='/staff'], footer a[href^='/staff/login']")).isEmpty());
     }
 
     @Test

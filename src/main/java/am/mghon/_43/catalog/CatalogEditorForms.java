@@ -77,9 +77,11 @@ final class CatalogEditorForms {
             @Max(value = 12, message = "{editor.validation.invalid}") Integer> suitableMonths,
             Set<@NotNull(message = "{editor.validation.invalid}")
             @Positive(message = "{editor.validation.invalid}") Long> tagIds,
+            Boolean featured,
             @NotBlank(groups = Edit.class, message = "{editor.error.STALE_EDIT}") String revision) {
         TemplateValues values() {
-            return new TemplateValues(new TemplateDetails(pace, orEmpty(suitableMonths)), orEmpty(tagIds));
+            return new TemplateValues(new TemplateDetails(pace, orEmpty(suitableMonths), Boolean.TRUE.equals(featured)),
+                    orEmpty(tagIds));
         }
     }
 

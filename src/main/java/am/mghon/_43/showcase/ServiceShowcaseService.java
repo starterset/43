@@ -3,6 +3,8 @@ package am.mghon._43.showcase;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.catalog.TranslationStatus;
 import am.mghon._43.foundation.RichText;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,7 +22,16 @@ public class ServiceShowcaseService {
     }
 
     List<ServiceCard> list(Locale locale) {
-        return translations.findCards(TourLanguage.fromLocale(locale), TranslationStatus.PUBLISHED).stream()
+        return list(locale, Pageable.unpaged());
+    }
+
+    public List<ServiceCard> homepagePreview(Locale locale) {
+        return list(locale, PageRequest.of(0, 3));
+    }
+
+    private List<ServiceCard> list(Locale locale, Pageable pageable) {
+        return translations.findCards(TourLanguage.fromLocale(locale), TranslationStatus.PUBLISHED, pageable)
+                .stream()
                 .map(card -> new ServiceCard(card.id(), card.title(), RichText.sanitizeForRender(card.summary())))
                 .toList();
     }

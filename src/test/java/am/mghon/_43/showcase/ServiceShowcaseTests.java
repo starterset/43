@@ -6,6 +6,8 @@ import jakarta.persistence.EntityManager;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.Cookie;
 import org.hibernate.SessionFactory;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Element;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -78,8 +80,13 @@ class ServiceShowcaseTests {
                     .andExpect(content().string(containsString(ResourceBundle
                             .getBundle("messages", lang.equals("hy") ? Locale.ROOT : Locale.forLanguageTag(lang))
                             .getString("services.empty"))));
+            var preview = servicePreview(lang);
+            assertThat(preview.select("article")).isEmpty();
+            assertThat(preview.select("a").eachAttr("href")).containsExactly("/services?lang=" + lang);
+            assertThat(preview.text()).contains(ResourceBundle
+                    .getBundle("messages", lang.equals("hy") ? Locale.ROOT : Locale.forLanguageTag(lang))
+                    .getString("services.empty"));
         }
-        mvc.perform(get("/")).andExpect(content().string(containsString("href=\"/services\"")));
     }
 
     @Test
@@ -108,6 +115,48 @@ class ServiceShowcaseTests {
         mvc.perform(get("/services").cookie(new Cookie("language", "ru"))).andExpect(status().isOk())
                 .andExpect(content().string(containsString("Персональные маршруты")))
                 .andExpect(content().string(not(containsString("Personalized roadmaps"))));
+    }
+
+    @Test
+    void shouldLimitServicePreviewAfterFilteringAndReplaceWithdrawnCopyInIndexOrder() throws Exception {
+        var draft = templates.save(new ServiceTemplate("draft", 0));
+        translations.save(new ServiceTranslation(draft, EN, "Draft service", null, null, null));
+        publish(draft, RU, "Другая услуга");
+        var last = templates.save(new ServiceTemplate("last", 30));
+        var first = templates.save(new ServiceTemplate("first", 10));
+        var second = templates.save(new ServiceTemplate("second", 10));
+        var third = templates.save(new ServiceTemplate("third", 20));
+        publish(last, EN, "Last service");
+        var englishFirst = new ServiceTranslation(first, EN, "First service", "<strong>Formatted summary</strong>",
+                "Description", "Request");
+        englishFirst.changeStatus(PUBLISHED);
+        translations.save(englishFirst);
+        publish(first, RU, "Первая услуга");
+        publish(second, EN, "Second service");
+        publish(third, EN, "Third service");
+
+        var preview = servicePreview("en");
+        assertThat(preview.select("article h3").eachText())
+                .containsExactly("First service", "Second service", "Third service");
+        assertThat(preview.select("article a").eachAttr("href")).containsExactly(
+                "/services/" + first.id() + "?lang=en", "/services/" + second.id() + "?lang=en",
+                "/services/" + third.id() + "?lang=en");
+        assertThat(preview.select("article .rich-text strong").eachText()).containsExactly("Formatted summary");
+        assertThat(preview.select("a[href='/services?lang=en']")).hasSize(1);
+
+        englishFirst.changeStatus(WITHDRAWN);
+        assertThat(servicePreview("en").select("article h3").eachText())
+                .containsExactly("Second service", "Third service", "Last service");
+        assertThat(servicePreview("ru").select("article h3").eachText())
+                .containsExactly("Другая услуга", "Первая услуга");
+    }
+
+    private Element servicePreview(String language) throws Exception {
+        var response = mvc.perform(get("/").param("lang", language)).andExpect(status().isOk())
+                .andReturn().getResponse();
+        var sections = Jsoup.parse(response.getContentAsString(StandardCharsets.UTF_8)).select("#services");
+        assertThat(sections).hasSize(1);
+        return sections.getFirst();
     }
 
     @Test
@@ -205,8 +254,8 @@ class ServiceShowcaseTests {
                 .andReturn().getResponse().getContentAsString();
         var callbackLink = Pattern.compile("href=\"(/callback\\?serviceId=" + id + "&amp;lang=ru)\"")
                 .matcher(detail);
-        assertThat(Pattern.compile("<a(?=[^>]*aria-current=\"location\")(?=[^>]*href=\"/services\\?lang=ru\")[^>]*>")
-                .matcher(detail).find()).isTrue();
+        assertThat(Jsoup.parse(detail).select("header .site-primary-links a[href='/?lang=ru#services']"))
+                .hasSize(1);
         assertThat(callbackLink.find()).isTrue();
 
         var page = mvc.perform(get(URI.create(callbackLink.group(1).replace("&amp;", "&"))))

@@ -4,51 +4,55 @@
 <head th:replace="~{layout :: head(${title})}"></head>
 <body th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
 <th:block th:replace="~{layout :: header(${path}, 'main-content')}"></th:block>
-<main class="shell-main space-y-8" id="main-content" tabindex="-1">
+<main class="design-container design-body py-12 wrap-anywhere space-y-8" id="main-content" tabindex="-1">
     <nav th:aria-label="#{catalog.breadcrumbs}">
         <ol class="flex flex-wrap gap-x-2 gap-y-1 text-small" role="list">
-            <li><a class="underline" th:href="@{/}" th:text="#{home.title}"></a></li>
+            <li><a class="design-focus underline" th:href="@{/}" th:text="#{home.title}"></a></li>
             <li th:if="${path != '/tours'}">
-                <span aria-hidden="true">/ </span><a class="underline" th:href="@{/tours}"
+                <span aria-hidden="true">/ </span><a class="design-focus underline" th:href="@{/tours}"
                                                      th:text="#{catalog.title}"></a>
             </li>
             <li th:if="${countryName != null}">
-                <span aria-hidden="true">/ </span><a class="underline" th:href="@{/tours/regions/{id}(id=${regionId})}"
+                <span aria-hidden="true">/ </span><a class="design-focus underline"
+                                                     th:href="@{/tours/regions/{id}(id=${regionId})}"
                                                      th:text="${regionName}"></a>
             </li>
             <li aria-current="page"><span aria-hidden="true">/ </span><span th:text="${title}"></span></li>
         </ol>
     </nav>
     <div class="flex flex-wrap items-center justify-between gap-4">
-        <h1 class="text-title font-serif font-semibold" th:text="${title}"></h1>
-        <a class="button-secondary" th:href="@{/tours/all}"
+        <h1 class="display-heading text-headline" th:text="${title}"></h1>
+        <a class="button-outline" th:href="@{/tours/all}"
            th:if="${tiles != null or countryName != null}" th:text="#{catalog.all}"></a>
     </div>
     <th:block th:if="${tiles != null}">
-        <p th:if="${tiles.isEmpty()}"
+        <p class="design-card surface-alabaster max-w-reading" th:if="${tiles.isEmpty()}"
            th:text="${regionId == null} ? #{catalog.empty.regions} : #{catalog.empty.countries}"></p>
-        <ul class="grid gap-4 md:grid-cols-3" role="list" th:unless="${tiles.isEmpty()}">
+        <ul class="grid gap-4 lg:grid-cols-3" role="list" th:unless="${tiles.isEmpty()}">
             <li th:each="tile, row : ${tiles}"
                 th:with="tilePath=${regionId == null ? '/tours/regions/' + tile.id : path + '/countries/' + tile.id}">
-                <a class="relative isolate flex aspect-video items-end overflow-hidden rounded-panel bg-navy text-white"
+                <a class="design-focus relative isolate flex min-h-48 items-end rounded-panel bg-obsidian text-white"
                    th:href="@{${tilePath}}">
-                    <img alt="" class="absolute inset-0 -z-10 size-full object-cover" th:height="${tile.height}"
+                    <img alt="" class="absolute inset-0 -z-10 size-full rounded-panel object-cover"
+                         th:height="${tile.height}"
                          th:if="${tile.width != null}" th:loading="${row.first ? 'eager' : 'lazy'}"
                          th:src="@{${tilePath + '/cover'}}" th:width="${tile.width}">
-                    <span class="w-full bg-navy/90 p-4 text-subheading font-serif font-semibold wrap-anywhere"
+                    <span class="w-full rounded-b-panel bg-obsidian/90 p-4 display-heading text-section-title"
                           th:text="${tile.name}"></span>
                 </a>
             </li>
         </ul>
     </th:block>
     <th:block th:if="${tours != null}">
-        <p th:if="${tours.isEmpty()}" th:text="${countryName == null} ? #{catalog.empty} : #{catalog.empty.tours}"></p>
-        <ul class="divide-y divide-basalt/25 border-y border-basalt/25" role="list" th:unless="${tours.isEmpty()}">
-            <li class="grid gap-2 py-6 md:grid-cols-3 md:gap-8" th:each="tour : ${tours}">
-                <h2 class="text-subheading font-serif font-semibold">
-                    <a class="underline" th:href="@{/tours/{id}(id=${tour.id})}" th:text="${tour.title}"></a>
+        <p class="design-card surface-alabaster max-w-reading" th:if="${tours.isEmpty()}"
+           th:text="${countryName == null} ? #{catalog.empty} : #{catalog.empty.tours}"></p>
+        <ul class="grid gap-4 lg:grid-cols-3" role="list" th:unless="${tours.isEmpty()}">
+            <li class="design-card surface-alabaster space-y-3" th:each="tour : ${tours}">
+                <h2 class="display-heading text-section-title">
+                    <a class="design-focus underline" th:href="@{/tours/{id}(id=${tour.id})}"
+                       th:text="${tour.title}"></a>
                 </h2>
-                <div class="rich-text md:col-span-2" th:utext="${tour.summary}"></div>
+                <div class="rich-text" th:utext="${tour.summary}"></div>
             </li>
         </ul>
     </th:block>

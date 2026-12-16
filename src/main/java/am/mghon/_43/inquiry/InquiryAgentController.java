@@ -50,8 +50,12 @@ class InquiryAgentController {
                             @RequestHeader(name = "HX-Request", defaultValue = "false") boolean htmx,
                             HttpServletResponse response) {
         if (errors.hasErrors()) {
-            return new ModelAndView("error", HttpStatus.BAD_REQUEST)
-                    .addObject("status", HttpStatus.BAD_REQUEST.value());
+            if (!htmx && errors.getFieldValue("from") == null && errors.getFieldValue("to") == null) {
+                return new ModelAndView("error", HttpStatus.BAD_REQUEST)
+                        .addObject("status", HttpStatus.BAD_REQUEST.value());
+            }
+            return redisplay(id, principal, htmx, model, response, HttpStatus.BAD_REQUEST)
+                    .addObject("workflowInvalid", true);
         }
         return actionResult(id, principal, service.transition(id, principal.getName(), form.from(), form.to()),
                 htmx, model, response);
@@ -66,15 +70,17 @@ class InquiryAgentController {
                 redirect.setExposeModelAttributes(false);
                 yield new ModelAndView(redirect);
             }
-            case CONFLICT -> {
-                detail(id, principal, model);
-                model.addAttribute("workflowConflict", true);
-                response.addHeader("Vary", "HX-Request");
-                yield new ModelAndView(htmx ? "inquiry-detail :: detail" : "inquiry-detail",
-                        model.asMap(), HttpStatus.CONFLICT);
-            }
+            case CONFLICT -> redisplay(id, principal, htmx, model, response, HttpStatus.CONFLICT)
+                    .addObject("workflowConflict", true);
             case MISSING, FORBIDDEN -> throw new InquiryHandlingService.Rejected(result);
         };
+    }
+
+    private ModelAndView redisplay(long id, Principal principal, boolean htmx, Model model,
+                                   HttpServletResponse response, HttpStatus status) {
+        detail(id, principal, model);
+        response.addHeader("Vary", "HX-Request");
+        return new ModelAndView(htmx ? "inquiry-detail :: detail" : "inquiry-detail", model.asMap(), status);
     }
 
     @ExceptionHandler(InquiryHandlingService.Rejected.class)

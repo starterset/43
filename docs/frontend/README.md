@@ -1,44 +1,165 @@
-# Frontend launch design
+# Frontend redesign
 
-Help couples, families and small groups discover trips in Armenia and abroad on a phone. **Find my tour** opens the
-questionnaire from the header. The homepage matcher submits the first answer directly. Visitors can also
-browse tours or request a callback. Follow
-the [page sequence and verification plan](DELIVERY.md), [PRD](../PRD.md), [delivery slices](../PLAN.md)
-and [binding ADRs](../adr/).
+Use the supplied HTML sketch (`AIR_File_2026-12-15_20-41-24.html`) and hero, process and footer screenshots. Lead with
+outbound travel on Home and keep entry to the questionnaire, catalog and callback. Apply the design to public and staff
+pages with Thymeleaf, HTMX and local compiled Tailwind. Keep the [product contract](../CONTRACT.md)
+and [project instructions](../../AGENTS.md) in scope for each slice.
 
-The [UI redesign plan](landing-page-plan.md) specifies the shared shell, homepage, featured-tour editor
-control, and delivery order. Use these design conventions across public and staff pages.
+## Design system and assets
 
-## Existing interface
+| Element | Specification                                                                                                                                                                                                                                                                                 |
+|---------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Palette | Use obsidian `#0B0D10` for the shell, charcoal `#161A20` for the matcher, and white and alabaster `#F8F9FA` for content. Use ember `#E85D3F` for accents and primary actions, with obsidian button text and `#E15638` hover to maintain contrast.                                             |
+| Type    | Self-host Instrument Serif for display and Plus Jakarta Sans for body and controls, with Noto Serif and Noto Sans coverage for Armenian and Cyrillic. Include the font licenses. Proof mixed-script labels and italic emphasis in HY/EN/RU. Use responsive headings and 1.6 body line height. |
+| Layout  | Use an 80rem outer container, 24px gutters below 1024px and 48px above, with a 65-character reading measure where appropriate. Use rounded cards and pill actions. Allow localized text and controls to wrap.                                                                                 |
 
-- Thymeleaf renders the public pages, traveler forms, staff screens, and errors. The shared layout supplies
-  the head, header, language switch, and footer. About and Contacts footer links depend on publication in the active
-  language.
-- The destination catalog groups tours by region and country. The tour price panel, questionnaire, itinerary
-  previews, and agent detail use HTMX. Keep interface copy in the three message bundles and editor-authored
-  translations in the database.
-- The pinned build scans templates from the checked-in Tailwind input. The site ships compiled Tailwind 4.3.5,
-  HTMX 2.0.11, the 43 Travel logo, and the credited homepage
-  landscape. [Asset build](../FOUNDATION.md#local-frontend-assets)
+Apply `design-body` for the shared body type and `display-heading` with `text-headline` or `text-section-title`
+for display type. Use `design-container` for responsive gutters and `max-w-reading` for the reading measure.
+Pair `design-card` with `surface-white`, `surface-alabaster`, `surface-shell`, or `surface-matcher`.
+Surface classes also set foreground, border, and control colors for nested components.
 
-## Design system
+Use `button-ember`, `button-outline`, or `button-white` for pill actions. Add `field-design` to `field`
+and `field-error-design` to `field-error` for the surface-aware form styles. Keep native disabled semantics,
+visible labels, and server-rendered errors linked with `aria-describedby` and `aria-invalid`. Use `design-focus`
+for a matching keyboard outline on other controls. On light surfaces, reserve ember for fills and decorative accents.
 
-| Element               | Proposed specification                                                                                                                                                                                                                                                                                                                                                                                                       |
-|-----------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Palette               | Use obsidian `#0B0D10` for the shell, charcoal `#161A20` for the matcher, and white and alabaster `#F8F9FA` for content. Use ember `#E85D3F` for accents and primary actions, with obsidian button text and `#E15638` hover to maintain contrast.                                                                                                                                                                            |
-| Type                  | Self-host Instrument Serif for display and Plus Jakarta Sans for body and controls, with Noto Serif and Noto Sans coverage for Armenian and Cyrillic. Include the font licenses. Proof mixed-script labels and italic emphasis in HY/EN/RU. Use responsive headings and 1.6 body line height.                                                                                                                                |
-| Layout                | Use an 80rem outer container, 24px gutters below 1024px and 48px above, with a 65-character reading measure where appropriate. Use rounded cards and pill actions. Allow localized text and controls to wrap.                                                                                                                                                                                                                |
-| Navigation and forms  | Provide skip navigation, a linked logo and wordmark, responsive section links, and a language picker with the current language identified. Place staff access in the footer. Give controls visible focus, persistent labels, and linked field errors. Announce refreshed estimates.                                                                                                                                          |
-| Photography and price | Use the credited landscape and questionnaire layout from the [landing-page plan](landing-page-plan.md). Use closely spaced destination tiles with readable labels over cover photos and branded text tiles as fallbacks. Reserve image dimensions and lazy-load below the fold. Lead with whole-package AMD, then per-person AMD wherever calculated. An unknown rate shows **Request a quote** and keeps inquiry available. |
+The local WOFF2 subsets come from Fontsource 5.3.1 for Instrument Serif, Plus Jakarta Sans Variable,
+Noto Serif Armenian, Noto Serif, and Noto Sans Variable. The matching SIL Open Font License files ship
+next to the fonts in `static/assets`. The design reuses the existing Noto Sans Armenian subset.
+Latin and Cyrillic headlines have dedicated italic faces. Armenian emphasis uses browser-synthesized italic
+from the upright Noto Serif Armenian face. Font requests follow the rendered scripts and styles.
 
-## Decisions and assets
+Use [logo.jpg](../../src/main/resources/static/assets/logo.jpg) for the linked home mark and
+the [homepage landscape](../../src/main/resources/static/assets/home-landscape.webp) with its credit. Editors supply
+rights-cleared destination covers. Use closely spaced tiles with readable labels on covers and a branded text fallback.
+Reserve image dimensions and lazy-load below-the-fold covers. See
+the [pinned asset build](../FOUNDATION.md#local-frontend-assets).
 
-Use [logo.jpg](../../src/main/resources/static/assets/logo.jpg) for the linked home mark. Keep the
-current language switch's context URLs, eligible languages, and current-language indicator. Package fonts and compiled
-assets locally.
+## Shared shell
 
-Use the existing [homepage landscape](../../src/main/resources/static/assets/home-landscape.webp) with its photo
-credit. Follow the supplied sketch for the hero and use the shared card styles for destination grids.
+- Link the existing agency icon and wordmark to Home. Use **43mghon.am** in English and Russian and **43 Մղոն.am** in
+  Armenian. Highlight `.am` in ember.
+- Use one sticky dark header row on desktop. The five navigation items link to the homepage sections from every page and
+  preserve the active language.
 
-Agency editors supply rights-cleared region and country photos through the destination editor. Review mobile
-crops, three-script typography, and translated CTA copy.
+  | Armenian label           | Destination  |
+  |--------------------------|--------------|
+  | Գտնել իմ տուրը           | `/#tailor`   |
+  | Դիտել շրջագայությունները | `/#tours`    |
+  | Ինչպես է աշխատում        | `/#process`  |
+  | Ծառայություններ          | `/#services` |
+  | Բլոգ                     | `/#blog`     |
+
+- Place the language selector, outlined **Զանգի հայտ ուղարկել** link to `/callback`, and solid ember **Գտնել իմ
+  տուրը** link to `/questionnaire` on the right. Show the current language and each available Armenian, English, and
+  Russian option as a flag image with the language name as alternative text. Mark the current option with
+  `aria-current="true"`. Below 1024px, use a native navigation disclosure and a callback phone icon with a localized
+  accessible name. Keep the primary action visible. Allow the header to grow as needed and retain the measured sticky
+  offset for anchor jumps.
+- Use a dark four-column footer. The brand column has the icon, wordmark, **Curated expeditions and bespoke overland
+  travel**, and **14 Pushkin St, Yerevan, Armenia** marked as a temporary address until verified. The Explore column
+  links to Home (**Անհատական ուղևորություններ Հայաստանում և արտերկրում**), Tours, Services, and Blog. The Information
+  column lists Privacy, Cookie Policy, FAQ, and The Team as coming-soon text and links to About and Contacts when
+  published in the active language. The final column has **Աշխատակիցների մուտք** and **Direct Desk** with callback and
+  published contact details. Use `/staff/login` when signed out and show the workspace link and account identity when
+  signed in. Add a direct questionnaire link in Explore. Stack or wrap columns on small screens, with the brand full
+  width. Use a flex-column body with `min-height: 100vh` then `100dvh` and a growing direct-child `main`.
+  Share the footer with staff shells and keep it outside HTMX swap targets.
+- Localize interface copy and controls in the Armenian, English, and Russian message bundles. Retain language-switch
+  context, publication eligibility, and skip navigation. Keep both landmarks visible when neither editorial page is
+  published.
+
+## Homepage and questionnaire
+
+- **Hero.** Darken the existing credited outbound landscape and keep a 7:5 text-to-matcher split from 1024px. On mobile,
+  show the introduction and browse button before the matcher. Use **43 Mghon Travel Agency** as the badge and **Every
+  great journey starts *43 miles* off the main road.** as the headline, with *43 miles* in italic ember serif. English
+  description: “Explore the world beyond the familiar, from Mediterranean coastlines to Asia’s vibrant cities. Choose
+  one of our signature tours or let us create a journey around you.” Use a white **Browse Signature Tours ↓** pill
+  linking to `#tours` and the adjacent **or customize yours on the right →** link to `#tailor` (point down on mobile).
+  Show trust metrics and stories only when verified.
+- **Tailored Route Matcher.** Style the live first question and standalone questionnaire with a rounded charcoal panel,
+  an ember label, a light heading, actual step progress, dark inputs, selected tiles with a white surface, and a
+  full-width ember continue button. Use two columns for compatible choices where space permits. Reuse the shared
+  question fields and `POST /questionnaire/steps/1`, keep resume at `/questionnaire`, and use the same styling for HTMX
+  transitions and the results page. Preserve validation, previous answers, multiple selection and the unavailable-state
+  links to tours and callback.
+- **Featured tours.** Add an editor-only **Feature on homepage** checkbox shared across translations. Store it as a
+  non-null boolean on the tour template, defaulting to false for new and existing tours. Use a new versioned Flyway
+  migration and JPA mapping. Include only flagged tours published in the current language with at least one assigned
+  country. Build existing interest filters and the All count from this eligible set. Filter before limiting, sort by
+  localized title then stable ID, and show up to six distinct tours. Reuse existing detail and destination-cover routes
+  with the branded fallback. Keep the empty state and full-catalog link to `/tours` visible even when no picks qualify.
+  Editors populate featured tours through the usual tour editor before launch.
+- **How It Works.** Use the eyebrow **THE 43MGHON STANDARD**, the serif heading **Two ways to travel. Zero guesswork.**,
+  and three pale rounded cards with dark **01** and **02** badges and an ember **03** badge. Describe choosing or
+  personalizing a trip, refining it with a travel specialist, and receiving a personalized itinerary and quote. This
+  section stays on Home.
+- **Services and Blog.** Replace the bare links with preview sections. Show up to three published services in existing
+  index order and the three most recent published articles in existing blog order. Include summaries and detail links
+  for both, plus dates for articles. Render localized empty states and keep links to `/services` and `/blog` available.
+  Use the same active-language publication rules and summary handling as the indexes.
+
+## Delivery slices
+
+Complete each slice's verification before starting the next. List exact files before editing. Update the HY, EN and RU
+message bundles for UI copy and regenerate compiled assets when their inputs change.
+
+| Slice                 | Deliverable and verification                                                                                                                                                                                                                                                                                              |
+|-----------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 1. Design foundations | Install the shared fonts, tokens, surfaces and controls. Give controls persistent labels, linked errors and visible focus. Verify the deterministic local asset build and bundle parity.                                                                                                                                  |
+| 2. Shared shell       | Apply the header and footer to all shells. Verify anchor offset, localized publication links, error layouts and anonymous versus signed-in staff navigation.                                                                                                                                                              |
+| 3. Hero and matcher   | Implement Home and standalone first-step presentation. Test questionnaire entry, CSRF, validation, reordered questions, back, resume, optional skip, stale definitions and the unavailable state. Confirm homepage browsing adds no questionnaire starts.                                                                 |
+| 4. Featured tours     | Implement the editor control, migration and homepage filter. Use PostgreSQL Testcontainers to verify the upgrade and default for existing tours. Verify editor-only writes, translation withdrawal, missing countries, multi-country deduplication, filter counts, ordering, no fallback picks and the six-card cap.      |
+| 5. Homepage sections  | Implement How It Works and verify active-language service and blog previews, limits, index order, empty states and links.                                                                                                                                                                                                 |
+| 6. Public pages       | Style catalog, questionnaire results, callback, Services, Blog, About, Contacts and errors. Exercise the route checks below.                                                                                                                                                                                              |
+| 7. Staff pages        | Style login, workspace, editors, tables, queue and snapshots. On phones, stack rows, fields and actions. Distinguish empty, failed login, forbidden, claim conflict and stale edit with reload. Exercise editor and agent suites, including dual roles, CSRF, rendered HTMX 409s and stored snapshots with manual quotes. |
+| 8. Acceptance         | Complete the checklist below, including end-to-end traveler and staff regression checks.                                                                                                                                                                                                                                  |
+
+### Public route checks
+
+- **Tours.** Show region and country grids with breadcrumbs and country tour lists. Use three tile columns on desktop
+  and one on phones. Stack signature experience, audience, pace, itinerary and estimate on detail. Display whole-package
+  AMD first, followed by per-person AMD where calculated. Pair known or quote pricing with package callbacks. Verify
+  empty branches, legacy detail URLs, invalid dates, exact-date gaps, partial or split months, time-zone independence,
+  and price parity on full-page GET and HTMX. Cover destination persistence, editor permissions and JPEG/PNG uploads
+  that validate byte size and pixel dimensions before processing and keep bounded images in PostgreSQL backups.
+- **Questionnaire results.** Present one question per screen. Stack up to three ranked tours with reasons, swaps, extras
+  and estimates. Test zero, one and three matches, revisions, stale or invalid selections, quote state and private
+  history. Check focus after swaps, announce refreshed estimates and provide an explicit no-JS update.
+- **Callback.** Stack trip, reviewed itinerary, contact and consent. Use a native destination select with localized
+  region groups. Give party size a labeled number input with `inputmode="numeric"`, `min="1"`, `max="999"`, `step="1"`
+  and 44 px minus/plus buttons. Preserve invalid raw input in a text input with linked error. Use labeled contact radios
+  with 44 px targets, reveal only the selected field and announce changes. Use a CSRF-protected, non-committing “Update
+  contact fields” POST without JS, focusing the chosen field and retaining the signed token. Refresh by non-committing
+  POST, carry entered values and signed assisted context, and renew consent if the notice changed. Keep personal data
+  out of URLs. Use the non-committing POST for locale changes. Verify direct, service, tour and assisted paths, the
+  existing date fallback, input retention, challenge failure, review, expiry, replay and 409 restart. Explain the chosen
+  follow-up channel on confirmation. Reserve “quote requested” for a submitted request.
+- **Editorial pages.** Use compact indexes and single-column details. Keep both About blocks and group available
+  Contacts channels with callback. Test empty indexes, missing optional fields, localized 404s and preserved callback
+  context.
+- **Errors.** Give 403 and 404 distinct recovery guidance and retain generic errors. Preserve status and numeric
+  `status` model attribute on both Boot error dispatch and direct agent-controller renders. Reuse `staff.title`,
+  `pages.nav.*`, `language.*` and `error.{title,home}`. Localize `nav.skipToContent` and
+  `error.{403,404}.{title,guidance}`.
+
+## Acceptance
+
+- Compare shell, hero, process and footer against supplied references at desktop, tablet and mobile sizes. Review mobile
+  crops, HY/EN/RU type and translated actions. Run
+  the [shared navigation checks](../FOUNDATION.md#shared-navigation-checks). Verify public, staff and error footers on
+  short and long pages, including HTMX swaps and dynamic mobile toolbars.
+- Run the slice and route checks above. Exercise direct and tour callbacks through priced and quote paths and the
+  zero-match referral through confirmation. Check full-page and HTMX rendering, including keyboard and no-JS fallback.
+  Run affected MVC, persistence and template suites, IDE code analysis, and the pinned JDK 25 test and check suite for
+  Java changes.
+- Rebuild Tailwind twice and compare bytes. Keep the mobile hero within 200 KB and initial first-party homepage transfer
+  within 500 KB.
+- Proposed launch targets include WCAG 2.2 AA, 4.5:1 normal text contrast, 3:1 large text and essential control
+  boundaries, 44 × 44 CSS px primary controls, and a keyboard and screen-reader walkthrough. Time representative
+  travelers on phones from the first question to results and target a median of three minutes or
+  less. [WCAG 2.2](https://www.w3.org/TR/WCAG22/)
+- Proposed mobile field targets are p75 LCP ≤2.5 s, INP ≤200 ms and CLS ≤0.1. Before launch, record five cold-cache runs
+  each on home, detail and results using the same mobile 4G and CPU
+  profile. [Web Vitals](https://web.dev/articles/vitals)

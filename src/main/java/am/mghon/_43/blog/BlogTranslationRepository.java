@@ -3,6 +3,7 @@ package am.mghon._43.blog;
 import am.mghon._43.blog.BlogService.ArticleCard;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.catalog.TranslationStatus;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -18,7 +19,8 @@ interface BlogTranslationRepository extends JpaRepository<BlogTranslation, Long>
             where translation.language = :language and translation.status = :status
             order by article.articleDate desc, article.id desc
             """)
-    List<ArticleCard> findCards(@Param("language") TourLanguage language, @Param("status") TranslationStatus status);
+    List<ArticleCard> findCards(@Param("language") TourLanguage language,
+                                @Param("status") TranslationStatus status, Pageable pageable);
 
     List<BlogTranslation> findByArticleIdOrderByLanguageAsc(long articleId);
 

@@ -1,5 +1,6 @@
 package am.mghon._43.questionnaire;
 
+import am.mghon._43.blog.BlogService;
 import am.mghon._43.catalog.CatalogPricing;
 import am.mghon._43.catalog.CatalogService;
 import am.mghon._43.catalog.TourLanguage;
@@ -10,6 +11,7 @@ import am.mghon._43.questionnaire.QuestionnaireEditorForms.*;
 import am.mghon._43.questionnaire.QuestionnaireEditorForms.Mapping;
 import am.mghon._43.questionnaire.QuestionnaireItinerary.SelectionForm;
 import am.mghon._43.questionnaire.QuestionnaireService.EditorError;
+import am.mghon._43.showcase.ServiceShowcaseService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
@@ -48,13 +50,17 @@ class QuestionnaireController {
     private final QuestionnaireItinerary itinerary;
     private final SitePageService sitePages;
     private final CatalogService catalog;
+    private final ServiceShowcaseService showcase;
+    private final BlogService blog;
 
     QuestionnaireController(QuestionnaireService service, QuestionnaireItinerary itinerary, SitePageService sitePages,
-                            CatalogService catalog) {
+                            CatalogService catalog, ServiceShowcaseService showcase, BlogService blog) {
         this.service = service;
         this.itinerary = itinerary;
         this.sitePages = sitePages;
         this.catalog = catalog;
+        this.showcase = showcase;
+        this.blog = blog;
     }
 
     private static QuestionnaireSession state(HttpSession session) {
@@ -92,6 +98,8 @@ class QuestionnaireController {
         model.addAttribute("publishedPageKeys", sitePages.publishedKeys(locale));
         model.addAttribute("stories", List.of());
         model.addAttribute("homeTours", catalog.homeTours(locale, interest));
+        model.addAttribute("homeServices", showcase.homepagePreview(locale));
+        model.addAttribute("homeArticles", blog.homepagePreview(locale));
         synchronized (WebUtils.getSessionMutex(session)) {
             var definition = service.definition();
             var questions = service.questions();
@@ -103,7 +111,7 @@ class QuestionnaireController {
             model.addAttribute("questionnaireUnavailable", !available);
             if (!resume && available) {
                 var question = questions.getFirst();
-                addQuestionFields(question, definition.revision(), locale, blankForm(question), List.of(), model);
+                addStepFields(questions, 1, definition.revision(), locale, blankForm(question), List.of(), model);
             }
             return "home";
         }
@@ -556,10 +564,7 @@ class QuestionnaireController {
     private String renderStep(List<QuestionnaireQuestion> questions, QuestionnaireSession state, int number,
                               long definitionRevision, Locale locale, QuestionnaireForm form,
                               List<String> errors, Model model) {
-        addQuestionFields(questions.get(number - 1), definitionRevision, locale, form, errors, model);
-        model.addAttribute("number", number);
-        model.addAttribute("total", questions.size());
-        model.addAttribute("last", number == questions.size());
+        addStepFields(questions, number, definitionRevision, locale, form, errors, model);
         model.addAttribute("path", ENTRY + "/steps/" + number);
         if (state != null) {
             for (int index = number - 2; index >= 0; index--) {
@@ -573,8 +578,12 @@ class QuestionnaireController {
         return "questionnaire/step";
     }
 
-    private void addQuestionFields(QuestionnaireQuestion question, long definitionRevision, Locale locale,
-                                   QuestionnaireForm form, List<String> errors, Model model) {
+    private void addStepFields(List<QuestionnaireQuestion> questions, int number, long definitionRevision,
+                               Locale locale, QuestionnaireForm form, List<String> errors, Model model) {
+        var question = questions.get(number - 1);
+        model.addAttribute("number", number);
+        model.addAttribute("total", questions.size());
+        model.addAttribute("last", number == questions.size());
         model.addAttribute("question", question);
         model.addAttribute("definitionRevision", definitionRevision);
         model.addAttribute("language", TourLanguage.fromLocale(locale));

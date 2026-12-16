@@ -18,7 +18,7 @@ public interface TourTranslationRepository extends JpaRepository<TourTranslation
             TourLanguage language, TranslationStatus status);
 
     @EntityGraph(attributePaths = {"template", "template.tags"})
-    List<TourTranslation> findHomeToursByLanguageAndStatusAndTemplateCountriesIsNotEmptyOrderByTitleAscTemplateIdAsc(
+    List<TourTranslation> findHomeToursByLanguageAndStatusAndTemplateFeaturedTrueAndTemplateCountriesIsNotEmptyOrderByTitleAscTemplateIdAsc(
             TourLanguage language, TranslationStatus status);
 
     @Query("""

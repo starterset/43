@@ -2,12 +2,12 @@
 <html th:fragment="page(title, body)" th:lang="${#locale.language}"
       xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(${title})}"></head>
-<body>
+<body class="design-body surface-alabaster">
 <th:block th:replace="~{layout :: header(${path}, 'main-content')}"></th:block>
-<main class="shell-main editor-main space-y-6" hx-history="false"
+<main class="design-container staff-main editor-main space-y-6" hx-history="false"
       hx-select="#main-content" hx-select-oob="#language-switch" hx-swap="outerHTML show:top"
       hx-target="#main-content" id="main-content" tabindex="-1">
-    <nav class="editor-actions editor-nav" hx-boost="true" th:aria-label="#{staff.title}">
+    <nav class="editor-actions editor-nav design-card surface-white" hx-boost="true" th:aria-label="#{staff.title}">
         <a class="button-secondary" hx-boost="false" th:href="@{/staff}" th:text="#{staff.title}"></a>
         <a class="button-secondary" th:href="@{/staff/editor/tours}" th:text="#{editor.tours}"></a>
         <a class="button-secondary" th:href="@{/staff/editor/destinations}" th:text="#{editor.destinations}"></a>
@@ -18,7 +18,7 @@
         <a class="button-secondary" th:href="@{/staff/editor/questionnaire}"
            th:text="#{editor.questionnaire.title}"></a>
     </nav>
-    <h1 class="text-heading font-semibold" th:text="${title}"></h1>
+    <h1 class="display-heading text-section-title" th:text="${title}"></h1>
     <th:block th:replace="${body}"></th:block>
 </main>
 <footer th:replace="~{layout :: publicFooter}"></footer>
@@ -33,7 +33,7 @@
         <a class="button-secondary" hx-boost="false" th:href="@{${path}}"
            th:if="${reloadRequired == true or domainError == 'editor.error.STALE_EDIT'}"
            th:text="#{editor.reload}"></a>
-        <ul th:if="${errorFields != null and !#lists.isEmpty(errorFields)}">
+        <ul class="list-disc ps-5" th:if="${errorFields != null and !#lists.isEmpty(errorFields)}">
             <li th:each="field : ${errorFields}" th:text="#{${'editor.field.' + field}}"></li>
         </ul>
     </div>
@@ -47,7 +47,7 @@
     </ul>
 </div>
 
-<ul class="field-error" th:fragment="fieldError(field)"
+<ul class="field-error field-error-design" th:fragment="fieldError(field)"
     th:id="${'editor-error-' + field}" th:if="${#fields.hasErrors(field)}">
     <li th:each="error : ${#fields.errors(field)}" th:text="${error}"></li>
 </ul>

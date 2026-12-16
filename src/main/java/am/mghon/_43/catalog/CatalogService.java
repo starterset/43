@@ -45,7 +45,7 @@ public class CatalogService {
     public HomeTours homeTours(Locale locale, String requestedCode) {
         var language = TourLanguage.fromLocale(locale);
         var eligible = translations
-                .findHomeToursByLanguageAndStatusAndTemplateCountriesIsNotEmptyOrderByTitleAscTemplateIdAsc(
+                .findHomeToursByLanguageAndStatusAndTemplateFeaturedTrueAndTemplateCountriesIsNotEmptyOrderByTitleAscTemplateIdAsc(
                         language, TranslationStatus.PUBLISHED);
         var filters = eligible.stream()
                 .flatMap(tour -> tour.template().tags().stream())
@@ -55,8 +55,7 @@ public class CatalogService {
                 .sorted(Comparator.comparing(InterestFilter::label, Collator.getInstance(locale))
                         .thenComparing(InterestFilter::code))
                 .toList();
-        String selectedCode = filters.stream().anyMatch(filter -> filter.code().equals(requestedCode))
-                ? requestedCode : null;
+        String selectedCode = requestedCode == null || requestedCode.isBlank() ? null : requestedCode;
         var preview = eligible.stream()
                 .filter(tour -> selectedCode == null || tour.template().tags().stream()
                         .anyMatch(tag -> tag.category() == TagCategory.INTEREST && tag.code().equals(selectedCode)))

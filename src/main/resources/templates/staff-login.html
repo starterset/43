@@ -1,25 +1,26 @@
 <!doctype html>
 <html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(#{staff.login})}"></head>
-<body>
+<body class="design-body surface-alabaster">
 <th:block th:replace="~{layout :: header('/staff/login', 'main-content')}"></th:block>
-<main class="shell-main max-w-sm" id="main-content" tabindex="-1">
-    <form class="panel space-y-4" method="post"
-          th:action="@{/staff/login}">
-        <h1 class="text-heading font-semibold" th:text="#{staff.login}"></h1>
-        <p class="rounded-control border border-red-800 bg-white p-3 text-red-800" role="alert"
-           th:if="${param.error != null}" th:text="#{staff.login.error}"></p>
-        <label class="block">
+<main class="design-container staff-main staff-login" id="main-content" tabindex="-1">
+    <form class="design-card surface-white space-y-5" method="post"
+          th:action="@{/staff/login}" th:with="failed=${param.error != null}">
+        <h1 class="display-heading text-section-title" th:text="#{staff.login}"></h1>
+        <p class="editor-error" id="staff-login-error" role="alert"
+           th:if="${failed}" th:text="#{staff.login.error}"></p>
+        <label class="block font-semibold">
             <span th:text="#{staff.username}"></span>
             <input autocomplete="username"
-                   class="field mt-1" name="username" required type="text">
+                   class="field field-design mt-1" name="username" required
+                   th:attr="aria-describedby=${failed ? 'staff-login-error' : null}" type="text">
         </label>
-        <label class="block">
+        <label class="block font-semibold">
             <span th:text="#{staff.password}"></span>
             <input autocomplete="current-password"
-                   class="field mt-1" name="password" required type="password">
+                   class="field field-design mt-1" name="password" required type="password">
         </label>
-        <button class="button-primary w-full" th:text="#{staff.login}" type="submit"></button>
+        <button class="button-ember w-full" th:text="#{staff.login}" type="submit"></button>
     </form>
 </main>
 <footer th:replace="~{layout :: publicFooter}"></footer>

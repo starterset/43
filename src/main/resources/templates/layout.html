@@ -14,134 +14,124 @@
 <th:block th:fragment="header(path, mainId)">
     <a class="skip-link max-w-[calc(100%-2rem)] wrap-anywhere" id="site-skip-link" th:href="${'#' + mainId}"
        th:text="#{nav.skipToContent}"></a>
-    <header class="site-header" th:with="pageKeys=${publishedPageKeys ?: @sitePageService.publishedKeys(#locale)}">
+    <header class="site-header">
         <div class="site-header-inner">
-            <nav class="site-header-nav" id="site-navigation" th:aria-label="#{pages.nav.header}">
-                <a class="site-logo" th:aria-current="${path == '/' ? 'page' : null}"
-                   th:href="@{/(lang=${#locale.language})}">
-                    <img height="1254" th:alt="#{home.title}" th:src="@{/assets/logo.jpg}" width="1254">
-                </a>
-                <div class="site-primary-links">
-                    <th:block th:replace="~{layout :: destinationLinks(${path})}"></th:block>
-                </div>
-                <div class="site-section-links" th:if="${path == '/'}">
-                    <a href="#tailor" th:text="#{questionnaire.title}"></a>
-                    <a href="#tours" th:text="#{catalog.title}"></a>
-                    <a href="#process" th:text="#{home.sections.process}"></a>
-                    <a href="#reviews" th:if="${stories != null and !stories.isEmpty()}"
-                       th:text="#{home.sections.reviews}"></a>
-                </div>
-                <div class="site-utility-links">
-                    <div class="site-editorial-links">
-                        <th:block th:replace="~{layout :: pageLinks(${pageKeys}, ${path})}"></th:block>
-                    </div>
-                    <a th:replace="~{layout :: staffAccess(${path})}"></a>
-                    <th:block th:if="${path != null}">
-                        <th:block th:replace="~{layout :: languages(${path})}"></th:block>
-                    </th:block>
-                </div>
-                <details class="site-menu">
-                    <summary th:text="#{nav.menu}"></summary>
-                    <div class="site-menu-links">
-                        <th:block th:replace="~{layout :: destinationLinks(${path})}"></th:block>
-                        <th:block th:replace="~{layout :: pageLinks(${pageKeys}, ${path})}"></th:block>
-                    </div>
-                </details>
-                <a class="site-tailor-link" href="#tailor" th:if="${path == '/'}"
-                   th:text="#{questionnaire.title}"></a>
+            <a th:replace="~{layout :: brand(${path})}"></a>
+            <nav class="site-primary-links" id="site-navigation" th:aria-label="#{pages.nav.header}">
+                <th:block th:replace="~{layout :: sectionLinks}"></th:block>
             </nav>
+            <details class="site-menu">
+                <summary th:text="#{nav.menu}"></summary>
+                <nav class="site-menu-links" th:aria-label="#{pages.nav.header}">
+                    <th:block th:replace="~{layout :: sectionLinks}"></th:block>
+                </nav>
+            </details>
+            <div class="site-utility-links">
+                <th:block th:replace="~{layout :: languages(${path ?: '/'})}"></th:block>
+                <a class="site-callback-link" th:aria-label="#{inquiry.title}"
+                   th:href="@{/callback(lang=${#locale.language})}">
+                    <svg aria-hidden="true" fill="none" focusable="false" height="20"
+                         stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"
+                         stroke-width="1.75" viewBox="0 0 24 24" width="20">
+                        <path d="M7 3H4a1 1 0 0 0-1 1 17 17 0 0 0 17 17 1 1 0 0 0 1-1v-3l-5-2-2 2a13 13 0 0 1-7-7l2-2Z"></path>
+                    </svg>
+                    <span th:text="#{inquiry.title}"></span>
+                </a>
+                <a class="site-tailor-link button-ember" th:href="@{/questionnaire(lang=${#locale.language})}"
+                   th:text="#{questionnaire.title}"></a>
+            </div>
         </div>
     </header>
 </th:block>
+
+<a class="site-logo" th:aria-current="${path == '/' ? 'page' : null}" th:fragment="brand(path)"
+   th:href="@{/(lang=${#locale.language})}">
+    <img alt="" height="1254" th:src="@{/assets/logo.jpg}" width="1254">
+    <span><span th:text="#{brand.wordmark}"></span><span class="site-wordmark-domain">.am</span></span>
+</a>
+
+<th:block th:fragment="sectionLinks">
+    <a th:href="@{/(lang=${#locale.language})} + '#tailor'" th:text="#{questionnaire.title}"></a>
+    <a th:href="@{/(lang=${#locale.language})} + '#tours'" th:text="#{nav.browseTours}"></a>
+    <a th:href="@{/(lang=${#locale.language})} + '#process'" th:text="#{nav.process}"></a>
+    <a th:href="@{/(lang=${#locale.language})} + '#services'" th:text="#{services.title}"></a>
+    <a th:href="@{/(lang=${#locale.language})} + '#blog'" th:text="#{blog.title}"></a>
+</th:block>
+
 <footer class="site-footer" th:fragment="publicFooter"
         th:with="footerPageKeys=${publishedPageKeys ?: @sitePageService.publishedKeys(#locale)}">
     <div class="site-footer-inner">
-        <div class="site-footer-brand">
-            <a class="site-logo" th:href="@{/(lang=${#locale.language})}">
-                <img height="1254" th:alt="#{home.title}" th:src="@{/assets/logo.jpg}" width="1254">
-            </a>
+        <div class="site-footer-column site-footer-brand">
+            <a th:replace="~{layout :: brand(null)}"></a>
+            <p th:text="#{brand.tagline}"></p>
+            <p class="site-footer-muted" th:text="#{brand.temporaryAddress}"></p>
         </div>
-        <nav class="site-footer-links" th:aria-label="#{pages.nav.footer}">
-            <div>
-                <a th:href="@{/(lang=${#locale.language})}" th:text="#{home.title}"></a>
-                <th:block th:replace="~{layout :: destinationLinks(null)}"></th:block>
-            </div>
-            <div>
-                <a th:href="@{/questionnaire(lang=${#locale.language})}" th:text="#{questionnaire.title}"></a>
-                <a th:href="@{/callback(lang=${#locale.language})}" th:text="#{inquiry.title}"></a>
-                <th:block th:replace="~{layout :: pageLinks(${footerPageKeys}, null)}"></th:block>
-                <a th:replace="~{layout :: staffAccess(null)}"></a>
-            </div>
+        <nav class="site-footer-column" th:aria-label="#{pages.nav.footer}">
+            <h2 th:text="#{pages.nav.explore}"></h2>
+            <a th:href="@{/(lang=${#locale.language})}" th:text="#{home.title}"></a>
+            <a th:href="@{/tours(lang=${#locale.language})}" th:text="#{catalog.title}"></a>
+            <a th:href="@{/services(lang=${#locale.language})}" th:text="#{services.title}"></a>
+            <a th:href="@{/blog(lang=${#locale.language})}" th:text="#{blog.title}"></a>
+            <a th:href="@{/questionnaire(lang=${#locale.language})}" th:text="#{questionnaire.title}"></a>
         </nav>
-        <div class="site-footer-coming-soon">
-            <p class="font-semibold" th:text="#{pages.nav.comingSoon}"></p>
-            <ul role="list">
-                <li th:text="#{pages.nav.privacy}"></li>
-                <li th:text="#{pages.nav.cookiePolicy}"></li>
-                <li th:text="#{pages.nav.faq}"></li>
-                <li th:text="#{pages.nav.team}"></li>
-            </ul>
+        <div class="site-footer-column">
+            <h2 th:text="#{pages.nav.information}"></h2>
+            <a th:href="@{/about(lang=${#locale.language})}" th:if="${footerPageKeys.contains('about')}"
+               th:text="#{pages.nav.about}"></a>
+            <a th:href="@{/contacts(lang=${#locale.language})}" th:if="${footerPageKeys.contains('contacts')}"
+               th:text="#{pages.nav.contacts}"></a>
+            <div class="site-footer-coming-soon site-footer-muted">
+                <p class="font-semibold" th:text="#{pages.nav.comingSoon}"></p>
+                <ul role="list">
+                    <li th:text="#{pages.nav.privacy}"></li>
+                    <li th:text="#{pages.nav.cookiePolicy}"></li>
+                    <li th:text="#{pages.nav.faq}"></li>
+                    <li th:text="#{pages.nav.team}"></li>
+                </ul>
+            </div>
+        </div>
+        <div class="site-footer-column">
+            <h2 th:text="#{pages.nav.directDesk}"></h2>
+            <a th:href="@{${staffAccountName != null ? '/staff' : '/staff/login'}(lang=${#locale.language})}"
+               th:text="${staffAccountName != null} ? #{staff.title} : #{pages.nav.staffLogin}"></a>
+            <p th:if="${staffAccountName != null}" th:text="${staffAccountName}"></p>
+            <a th:href="@{/callback(lang=${#locale.language})}" th:text="#{inquiry.title}"></a>
+            <th:block th:if="${footerPageKeys.contains('contacts')}">
+                <a th:aria-label="#{${channel.label}} + ' ' + ${channel.value}"
+                   th:each="channel : ${@sitePageService.publishedContactLinks(#locale)}" th:href="${channel.href}"
+                   th:text="${channel.value}"></a>
+            </th:block>
         </div>
     </div>
 </footer>
-<th:block th:fragment="destinationLinks(path)">
-    <a th:aria-current="${path == '/tours' ? 'page' : (path != null and #strings.startsWith(path, '/tours/') ? 'location' : null)}" th:href="@{/tours(lang=${#locale.language})}"
-       th:text="#{catalog.title}"></a>
-    <a th:aria-current="${path == '/services' ? 'page' : (path != null and #strings.startsWith(path, '/services/') ? 'location' : null)}" th:href="@{/services(lang=${#locale.language})}"
-       th:text="#{services.title}"></a>
-    <a th:aria-current="${path == '/blog' ? 'page' : (path != null and #strings.startsWith(path, '/blog/') ? 'location' : null)}" th:href="@{/blog(lang=${#locale.language})}"
-       th:text="#{blog.title}"></a>
-</th:block>
-<th:block th:fragment="pageLinks(keys, path)">
-    <a th:href="@{/about(lang=${#locale.language})}"
-       th:aria-current="${path == '/about' ? 'page' : null}"
-       th:if="${keys != null and keys.contains('about')}" th:text="#{pages.nav.about}"></a>
-    <a th:href="@{/contacts(lang=${#locale.language})}"
-       th:aria-current="${path == '/contacts' ? 'page' : null}"
-       th:if="${keys != null and keys.contains('contacts')}" th:text="#{pages.nav.contacts}"></a>
-</th:block>
-<a class="site-staff-link" th:aria-current="${path == staffPath ? 'page' : (path != null and #strings.startsWith(path, staffPath + '/') ? 'location' : null)}"
-   th:fragment="staffAccess(path)"
-   th:aria-label="${staffAccountName == null ? staffLabel : null}"
-   th:href="@{${staffPath}(lang=${#locale.language})}"
-   th:title="${staffLabel}" th:with="staffPath=${staffAccountName != null ? '/staff' : '/staff/login'},
-            staffLabel=${staffAccountName != null} ? #{staff.title} : #{pages.nav.staffLogin}">
-    <svg aria-hidden="true" fill="none" focusable="false" height="20" stroke="currentColor" stroke-linecap="round"
-         stroke-width="1.75" viewBox="0 0 24 24" width="20">
-        <circle cx="12" cy="8" r="3.5"></circle>
-        <path d="M5 21v-2a7 7 0 0 1 14 0v2"></path>
-    </svg>
-    <span th:classappend="${staffAccountName == null ? 'site-staff-login-label' : null}">
-        <span th:text="${staffLabel}"></span>
-        <span class="block text-small" th:if="${staffAccountName != null}" th:text="${staffAccountName}"></span>
-    </span>
-</a>
 <details class="site-languages" th:fragment="languages(path)">
     <summary class="site-language-trigger" th:title="#{${'language.' + #locale.language}}">
         <img th:replace="~{layout :: languageFlag(${#locale.language})}">
     </summary>
     <nav class="site-language-options" id="language-switch" th:aria-label="#{language.label}">
-        <th:block th:each="tag : ${publishedLanguageTags ?: {'hy', 'en', 'ru'}}">
-            <button class="grid min-h-11 min-w-11 place-items-center" formnovalidate
+        <th:block th:each="tag : ${publishedLanguageTags ?: {'hy', 'en', 'ru'}}"
+                  th:with="label=#{${'language.' + tag}}">
+            <button formnovalidate
                     name="switchLanguage"
                     th:aria-current="${#locale.language == tag ? 'true' : null}"
                     th:attr="form=${languagePostForm}"
                     th:formaction="@{${languagePostPath ?: path}(lang=${tag})}"
                     th:if="${languagePostForm != null}"
-                    th:lang="${tag}" th:title="#{${'language.' + tag}}"
+                    th:lang="${tag}" th:title="${label}"
                     th:value="${tag}" type="submit">
                 <img th:replace="~{layout :: languageFlag(${tag})}">
             </button>
             <a th:aria-current="${#locale.language == tag ? 'true' : null}"
                th:href="@{${path}(lang=${tag})}"
-               th:hreflang="${tag}" th:lang="${tag}" th:title="#{${'language.' + tag}}"
+               th:hreflang="${tag}" th:lang="${tag}" th:title="${label}"
                th:unless="${languagePostForm != null}">
                 <img th:replace="~{layout :: languageFlag(${tag})}">
             </a>
         </th:block>
     </nav>
 </details>
-<img class="site-flag" height="18" th:alt="#{${'language.' + tag}}" th:fragment="languageFlag(tag)"
-     th:src="@{${'/assets/flag-' + tag + '.png'}}" width="28">
+
+<img class="inline-block object-contain align-middle" height="16" th:alt="#{${'language.' + tag}}" th:fragment="languageFlag(tag)"
+     th:src="@{/assets/flag-{tag}.png(tag=${tag})}" width="24">
 </body>
 </html>

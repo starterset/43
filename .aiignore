@@ -1,0 +1,29 @@
+# An .aiignore file follows the same syntax as a .gitignore file.
+
+# you can ignore files
+.DS_Store
+src/main/resources/static/assets/tailwind.css
+src/main/resources/static/assets/htmx.min.js
+*.webp
+*.png
+*.LICENSE
+
+# Ignore build output directories
+target/
+out/
+dist/
+build/
+.gradle/
+node_modules/
+
+# Ignore project files
+.idea/
+*.iml
+
+# Ignore compiled Java class files
+*.class
+
+# Ignore logs and temporary files
+logs/
+*.log
+*.tmp

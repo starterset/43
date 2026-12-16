@@ -67,6 +67,8 @@ class QuestionnaireControllerTests {
     @Autowired
     TourTemplateRepository templates;
     @Autowired
+    TourEditorService tourEditor;
+    @Autowired
     TourTranslationRepository translations;
     @Autowired
     TagRepository tags;
@@ -202,7 +204,7 @@ class QuestionnaireControllerTests {
                 .andExpect(status().isOk())
                 .andExpect(hasElement("#tours a[href='/#tours']:containsOwn(Reset filters)"))
                 .andExpect(hasElement("#tours a[href=/questionnaire]"));
-        publish("Cultural tour", "cultural-heritage", TourLanguage.EN);
+        feature(publish("Cultural tour", "cultural-heritage", TourLanguage.EN));
         mvc.perform(get("/").session(session).cookie(ENGLISH).param("interest", "cultural-heritage"))
                 .andExpect(status().isOk())
                 .andExpect(hasElement("#tours [aria-current=true][href='/?interest=cultural-heritage#tours']"))
@@ -211,21 +213,40 @@ class QuestionnaireControllerTests {
         assertThat(service.journeyCounts()).isEqualTo(new JourneyCounts(0, 0, 0));
     }
 
-    @Test
-    void shouldValidateAnEmptyHomeSubmissionWithoutRecordingAStart() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void shouldValidateAndAdvanceFromHomeWithOrWithoutHtmx(boolean htmx) throws Exception {
         fixture.load();
         var session = loadHomeQuestion();
-        mvc.perform(answer(session, 1, "interests")
-                        .param("definitionRevision", Long.toString(service.definition().revision())))
+        String revision = Long.toString(service.definition().revision());
+        var invalid = answer(session, 1, "interests").param("definitionRevision", revision);
+        var valid = answer(session, 1, "interests").param("definitionRevision", revision)
+                .param("choices", "cultural-heritage");
+        var next = get(step(2)).session(session).cookie(ENGLISH);
+        if (htmx) {
+            invalid.header("HX-Request", "true");
+            valid.header("HX-Request", "true");
+            next.header("HX-Request", "true");
+        }
+        mvc.perform(invalid)
                 .andExpect(status().isOk())
                 .andExpect(view().name("questionnaire/step"))
-                .andExpect(hasElement("#questionnaire-errors[role=alert]"))
+                .andExpect(hasElement("#questionnaire-content .questionnaire-panel progress[value=1][max=6]"))
+                .andExpect(hasElement("#questionnaire-errors[role=alert][tabindex='-1']"))
                 .andExpect(hasElement("#questionnaire-errors a[href='#questionnaire-choice-0']"))
                 .andExpect(hasElement("input[aria-invalid=true][aria-describedby=questionnaire-errors]"))
-                .andExpect(content().string(containsString("Please answer this question to continue.")))
-                .andExpect(content().string(containsString("aria-describedby=\"questionnaire-errors\"")));
+                .andExpect(hasElement("#language-switch a[hreflang=ru][href='" + step(1) + "?lang=ru']"))
+                .andExpect(content().string(containsString("Please answer this question to continue.")));
         assertThat(state(session)).isNull();
         assertThat(service.journeyCounts()).isEqualTo(new JourneyCounts(0, 0, 0));
+
+        mvc.perform(valid).andExpect(redirectedUrl(step(2)));
+        mvc.perform(next)
+                .andExpect(status().isOk())
+                .andExpect(hasElement("#questionnaire-content .questionnaire-panel progress[value=2][max=6]"))
+                .andExpect(hasElement("legend[data-questionnaire-focus][tabindex='-1']"))
+                .andExpect(hasElement("#language-switch a[hreflang=ru][href='" + step(2) + "?lang=ru']"));
+        assertThat(service.journeyCounts()).isEqualTo(new JourneyCounts(1, 0, 0));
     }
 
     @Test
@@ -235,13 +256,19 @@ class QuestionnaireControllerTests {
         mvc.perform(get("/").session(session).cookie(ENGLISH))
                 .andExpect(status().isOk())
                 .andExpect(hasElement("#tailor a[href=/callback]"))
-                .andExpect(hasElement("#main-content a[href=/tours]"))
+                .andExpect(hasElement("#tailor a[href=/tours]"))
+                .andExpect(hasElement(".landing-hero a[href='#tours'] span:containsOwn(Browse Signature Tours)"))
                 .andExpect(content().string(containsString("The questionnaire is currently unavailable.")))
                 .andExpect(content().string(not(containsString("action=\"" + step(1) + "\""))))
                 .andExpect(content().string(containsString("href=\"/tours\"")))
                 .andExpect(content().string(containsString("Browse destinations")))
                 .andExpect(content().string(containsString("href=\"/callback\"")))
                 .andExpect(content().string(containsString("Request a callback")));
+        mvc.perform(get(ENTRY).session(session).cookie(ENGLISH))
+                .andExpect(status().isOk())
+                .andExpect(hasElement("#questionnaire-content .questionnaire-panel a[href=/tours]"))
+                .andExpect(hasElement("#questionnaire-content .questionnaire-panel a[href=/callback]"))
+                .andExpect(content().string(not(containsString("id=\"questionnaire-progress\""))));
         mvc.perform(answer(session, 1, "interests").param("choices", "cultural-heritage"))
                 .andExpect(redirectedUrl(ENTRY));
         assertThat(service.journeyCounts()).isEqualTo(new JourneyCounts(0, 0, 0));
@@ -261,6 +288,11 @@ class QuestionnaireControllerTests {
                 .andExpect(hasElement("#tailor form input[name=definitionRevision][value="
                         + service.definition().revision() + "]"))
                 .andExpect(hasElement("#matcher-pending.htmx-indicator[role=status]"))
+                .andExpect(hasElement("#tailor.questionnaire-panel progress[value=1][max=6]"))
+                .andExpect(hasElement("#tailor .questionnaire-choices input[name=choices]"))
+                .andExpect(hasElement("#tailor .questionnaire-continue:containsOwn(Continue)"))
+                .andExpect(hasElement(".landing-hero h1 em:containsOwn(43 miles)"))
+                .andExpect(hasElement(".landing-hero a[href='#tailor']"))
                 .andExpect(content().string(containsString("action=\"" + step(1) + "\"")))
                 .andExpect(content().string(containsString("name=\"_csrf\"")))
                 .andExpect(content().string(containsString("value=\"traveler-interests\"")))
@@ -294,7 +326,9 @@ class QuestionnaireControllerTests {
         int heroBytes = responseBytes("/assets/home-landscape.webp");
         int assetBytes = heroBytes + responseBytes("/assets/tailwind.css") + responseBytes("/assets/htmx.min.js")
                 + responseBytes("/assets/logo.jpg") + responseBytes("/assets/site-header.js")
-                + responseBytes("/assets/noto-sans-armenian.woff2");
+                + responseBytes("/assets/plus-jakarta-sans-latin-wght-normal.woff2")
+                + responseBytes("/assets/flag-hy.png") + responseBytes("/assets/flag-en.png")
+                + responseBytes("/assets/flag-ru.png");
         assertThat(heroBytes).isBetween(1, 200_000);
 
         assertHomeTransferBudget(assetBytes, 0);
@@ -305,6 +339,7 @@ class QuestionnaireControllerTests {
                 new DestinationNames("Երկիր", "Country", "Страна"), 1, cover));
         for (int index = 0; index < 6; index++) {
             var tour = publish("Tour " + index, "cultural-heritage", TourLanguage.EN);
+            feature(tour);
             publishTranslation(tour, "Շրջագայություն " + index, TourLanguage.HY);
             publishTranslation(tour, "Тур " + index, TourLanguage.RU);
             if (index % 2 == 0) {
@@ -326,7 +361,17 @@ class QuestionnaireControllerTests {
             var page = Jsoup.parse(home.getContentAsString());
             assertThat(page.select("#tours article")).hasSize(tourCount);
             assertThat(page.select("#tours img[loading=lazy]")).hasSize(tourCount / 2);
-            int totalBytes = assetBytes + home.getContentAsByteArray().length;
+            int localeFontBytes = switch (lang) {
+                case "hy" -> responseBytes("/assets/noto-sans-armenian.woff2")
+                        + responseBytes("/assets/noto-serif-armenian-armenian-400-normal.woff2");
+                case "ru" -> responseBytes("/assets/noto-sans-cyrillic-wght-normal.woff2")
+                        + responseBytes("/assets/noto-serif-cyrillic-400-normal.woff2")
+                        + responseBytes("/assets/noto-serif-cyrillic-400-italic.woff2");
+                default -> 0;
+            };
+            int totalBytes = assetBytes + localeFontBytes + home.getContentAsByteArray().length
+                    + responseBytes("/assets/instrument-serif-latin-400-normal.woff2")
+                    + responseBytes("/assets/instrument-serif-latin-400-italic.woff2");
             assertThat(totalBytes).as("Uncompressed initial home response bodies (%s)", lang).isLessThanOrEqualTo(500_000);
         }
     }
@@ -362,7 +407,15 @@ class QuestionnaireControllerTests {
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(result -> assertThat(result.getResponse().getContentAsString())
                         .containsSubsequence("First heritage match", "Second heritage match", "Third heritage match")
-                        .doesNotContain("Fourth heritage match", state(session).opaqueId.toString()));
+                        .doesNotContain("Fourth heritage match", state(session).opaqueId.toString()))
+                .andExpect(result -> {
+                    var page = Jsoup.parse(result.getResponse().getContentAsString());
+                    var cards = page.select("#questionnaire-content ol > li.design-card");
+                    assertThat(cards).hasSize(3);
+                    assertThat(cards.select("form[method=post] button[type=submit]")).hasSize(3);
+                    assertThat(cards.select("[aria-live=polite] a.button-ember[href*='selectionRevision=']"))
+                            .hasSize(3);
+                });
     }
 
     private static String packageCallbackLink(String html) {
@@ -734,6 +787,21 @@ class QuestionnaireControllerTests {
         }
         mvc.perform(get(RESULTS).session(session).cookie(ENGLISH)).andExpect(status().isOk());
         return session;
+    }
+
+    @Test
+    void shouldRenderTheLanguageSwitchForTheCurrentHtmxStep() throws Exception {
+        fixture.load();
+        var session = enter();
+        mvc.perform(answer(session, 1, "interests").param("choices", "natural-landscapes")
+                        .header("HX-Request", "true"))
+                .andExpect(redirectedUrl(step(2)));
+        mvc.perform(get(step(2)).session(session).cookie(ENGLISH).header("HX-Request", "true"))
+                .andExpect(status().isOk())
+                .andExpect(hasElement("#questionnaire-content[hx-select-oob='#language-switch']"))
+                .andExpect(hasElement("#language-switch a[aria-current=true][href='" + step(2) + "?lang=en']"))
+                .andExpect(hasElement("#language-switch a[hreflang=hy][href='" + step(2) + "?lang=hy']"))
+                .andExpect(hasElement("#language-switch a[hreflang=ru][href='" + step(2) + "?lang=ru']"));
     }
 
     @Test
@@ -1327,6 +1395,12 @@ class QuestionnaireControllerTests {
             default -> throw new IllegalArgumentException("Unknown test step");
         };
         mvc.perform(request).andExpect(redirectedUrl(number == 6 ? RESULTS : step(number + 1)));
+    }
+
+    private void feature(TourTemplate tour) {
+        var original = TourEditorService.TemplateValues.from(tour);
+        tourEditor.updateTemplate(tour.id(), original,
+                new TourEditorService.TemplateDetails(tour.pace(), tour.suitableMonths(), true));
     }
 
     private TourTemplate publish(String title, String tag, TourLanguage language) {

@@ -7,24 +7,27 @@
 <head th:replace="~{layout :: head(${title})}"></head>
 <body th:with="publishedPageKeys=${{}}">
 <th:block th:replace="~{layout :: header(null, 'main-content')}"></th:block>
-<main class="shell-main space-y-8" id="main-content" tabindex="-1">
-    <h1 class="text-4xl font-semibold" th:text="${title}"></h1>
-    <p th:if="${notFound or forbidden}" th:text="#{${errorKey + '.guidance'}}"></p>
-    <ul class="space-y-4" th:unless="${staffDenied}">
-        <li><a th:href="@{/(lang=${#locale.language})}" th:text="#{error.home}"></a></li>
-        <li th:if="${notFound}">
-            <a th:href="@{/tours(lang=${#locale.language})}" th:text="#{catalog.title}"></a>
-        </li>
-        <li th:if="${notFound}">
-            <a th:href="@{/callback(lang=${#locale.language})}" th:text="#{inquiry.title}"></a>
-        </li>
-    </ul>
-    <th:block th:if="${staffDenied}">
-        <p><a th:href="@{/staff(lang=${#locale.language})}" th:text="#{staff.title}"></a></p>
-        <form method="post" th:action="@{/staff/logout}">
-            <button class="button-secondary" th:text="#{staff.logout}" type="submit"></button>
-        </form>
-    </th:block>
+<main class="design-container design-body py-12 wrap-anywhere" id="main-content" tabindex="-1">
+    <div class="mx-auto max-w-reading space-y-8">
+        <h1 class="display-heading text-headline" th:text="${title}"></h1>
+        <p th:if="${notFound or forbidden}" th:text="#{${errorKey + '.guidance'}}"></p>
+        <ul class="flex flex-wrap gap-3" th:unless="${staffDenied}">
+            <li><a class="button-ember" th:href="@{/(lang=${#locale.language})}" th:text="#{error.home}"></a></li>
+            <li th:if="${notFound}">
+                <a class="button-outline" th:href="@{/tours(lang=${#locale.language})}" th:text="#{catalog.title}"></a>
+            </li>
+            <li th:if="${notFound}">
+                <a class="button-outline" th:href="@{/callback(lang=${#locale.language})}"
+                   th:text="#{inquiry.title}"></a>
+            </li>
+        </ul>
+        <th:block th:if="${staffDenied}">
+            <p><a class="button-ember" th:href="@{/staff(lang=${#locale.language})}" th:text="#{staff.title}"></a></p>
+            <form method="post" th:action="@{/staff/logout}">
+                <button class="button-outline" th:text="#{staff.logout}" type="submit"></button>
+            </form>
+        </th:block>
+    </div>
 </main>
 <footer th:replace="~{layout :: publicFooter}"></footer>
 </body>

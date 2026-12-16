@@ -16,6 +16,9 @@ public class TourTemplate {
     @Enumerated(EnumType.STRING)
     private TourPace pace;
 
+    @Column(nullable = false)
+    private boolean featured;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by", updatable = false)
     private StaffAccount createdBy;
@@ -51,15 +54,21 @@ public class TourTemplate {
     }
 
     public TourTemplate(TourPace pace, Set<Tag> tags, Set<Integer> suitableMonths, StaffAccount createdBy) {
-        this.createdBy = createdBy;
-        this.tags.addAll(tags);
-        changeDetails(pace, suitableMonths);
+        this(pace, tags, suitableMonths, createdBy, false);
     }
 
-    void changeDetails(TourPace pace, Set<Integer> suitableMonths) {
+    TourTemplate(TourPace pace, Set<Tag> tags, Set<Integer> suitableMonths, StaffAccount createdBy,
+                 boolean featured) {
+        this.createdBy = createdBy;
+        this.tags.addAll(tags);
+        changeDetails(pace, suitableMonths, featured);
+    }
+
+    void changeDetails(TourPace pace, Set<Integer> suitableMonths, boolean featured) {
         this.pace = pace;
         this.suitableMonths.clear();
         this.suitableMonths.addAll(suitableMonths);
+        this.featured = featured;
     }
 
     void assignTags(Set<Tag> tags) {
@@ -91,6 +100,10 @@ public class TourTemplate {
 
     public TourPace pace() {
         return pace;
+    }
+
+    public boolean featured() {
+        return featured;
     }
 
     public StaffAccount createdBy() {

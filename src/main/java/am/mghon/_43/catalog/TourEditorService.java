@@ -122,7 +122,7 @@ public class TourEditorService {
     public long createTemplate(TemplateDetails details, Set<Long> tagIds, String creatorLogin) {
         validateMonths(details);
         return templates.save(new TourTemplate(details.pace(), resolveTags(tagIds), details.suitableMonths(),
-                resolveCreator(creatorLogin))).id();
+                resolveCreator(creatorLogin), details.featured())).id();
     }
 
     @Transactional
@@ -132,7 +132,7 @@ public class TourEditorService {
         validateMonths(details);
         Set<Tag> assigned = resolveTags(values.tagIds());
         validateSharedEdit(template, details, assigned);
-        template.changeDetails(details.pace(), details.suitableMonths());
+        template.changeDetails(details.pace(), details.suitableMonths(), details.featured());
         template.assignTags(assigned);
     }
 
@@ -141,7 +141,7 @@ public class TourEditorService {
         TourTemplate template = lockCurrentTemplate(templateId, original);
         validateMonths(details);
         validateSharedEdit(template, details, template.tags());
-        template.changeDetails(details.pace(), details.suitableMonths());
+        template.changeDetails(details.pace(), details.suitableMonths(), details.featured());
     }
 
     @Transactional
@@ -303,6 +303,7 @@ public class TourEditorService {
         return revision(
                 templateId,
                 template.pace(),
+                template.featured(),
                 template.createdBy() == null ? null : template.createdBy().id(),
                 template.suitableMonths().stream().sorted().toList(),
                 template.tags().stream().map(Tag::id).sorted().toList(),
@@ -355,13 +356,17 @@ public class TourEditorService {
         }
     }
 
-    public record TemplateDetails(TourPace pace, Set<Integer> suitableMonths) {
+    public record TemplateDetails(TourPace pace, Set<Integer> suitableMonths, boolean featured) {
         public TemplateDetails {
             suitableMonths = Set.copyOf(suitableMonths);
         }
 
+        public TemplateDetails(TourPace pace, Set<Integer> suitableMonths) {
+            this(pace, suitableMonths, false);
+        }
+
         public static TemplateDetails from(TourTemplate template) {
-            return new TemplateDetails(template.pace(), template.suitableMonths());
+            return new TemplateDetails(template.pace(), template.suitableMonths(), template.featured());
         }
     }
 

@@ -4,125 +4,132 @@
 <body hx-history="false"
       th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
 <th:block th:replace="~{layout :: header(${path}, 'questionnaire-content')}"></th:block>
-<main class="shell-main max-w-reading space-y-6" hx-history="false" hx-on::after-settle="if (event.target === this) (this.querySelector('[data-questionnaire-focus]') || this.querySelector('h1')).focus()"
+<main class="design-container design-body py-12 wrap-anywhere" hx-history="false"
+      hx-on::after-settle="if (event.target === this) (this.querySelector('[data-questionnaire-focus]') || this.querySelector('h1')).focus()"
       hx-select-oob="#language-switch"
       tabindex="-1"
       hx-select="#questionnaire-content" hx-swap="outerHTML show:top" hx-target="#questionnaire-content"
       id="questionnaire-content">
-    <script defer th:src="@{/assets/party-size.js}"></script>
-    <h1 class="font-serif text-title font-semibold" tabindex="-1" th:text="#{questionnaire.results.title}"></h1>
-    <p class="field-error" data-questionnaire-focus role="alert" tabindex="-1"
-       th:if="${selectionError == true and errorTemplate == null}"
-       th:text="#{questionnaire.results.selectionError}"></p>
-    <div class="panel space-y-4" th:if="${tours.isEmpty()}">
-        <p th:text="#{questionnaire.results.empty}"></p>
-        <div class="flex flex-wrap gap-3">
-            <a class="button-primary" hx-boost="true" th:href="@{/questionnaire/steps/1}"
-               th:text="#{questionnaire.revise}"></a>
-            <a class="button-secondary" th:href="@{/callback(questionnaire=true,revision=${revision})}"
-               th:text="#{questionnaire.results.sendPreferences}"></a>
+    <div class="mx-auto max-w-reading space-y-6">
+        <script defer th:src="@{/assets/party-size.js}"></script>
+        <h1 class="display-heading text-headline" tabindex="-1" th:text="#{questionnaire.results.title}"></h1>
+        <p class="field-error field-error-design" data-questionnaire-focus role="alert" tabindex="-1"
+           th:if="${selectionError == true and errorTemplate == null}"
+           th:text="#{questionnaire.results.selectionError}"></p>
+        <div class="design-card surface-white space-y-4" th:if="${tours.isEmpty()}">
+            <p th:text="#{questionnaire.results.empty}"></p>
+            <div class="flex flex-wrap gap-3">
+                <a class="button-ember" hx-boost="true" th:href="@{/questionnaire/steps/1}"
+                   th:text="#{questionnaire.revise}"></a>
+                <a class="button-outline" th:href="@{/callback(questionnaire=true,revision=${revision})}"
+                   th:text="#{questionnaire.results.sendPreferences}"></a>
+            </div>
         </div>
-    </div>
-    <a class="button-secondary" hx-boost="true" th:href="@{/questionnaire/steps/1}"
-       th:text="#{questionnaire.revise}" th:unless="${tours.isEmpty()}"></a>
-    <ol class="space-y-6" role="list" th:unless="${tours.isEmpty()}">
-        <li class="panel min-w-0 space-y-4 wrap-anywhere" th:each="tour : ${tours}">
-            <h2 class="font-serif text-heading font-semibold">
-                <a class="underline" th:href="@{/tours/{id}(id=${tour.id()})}"
-                   th:text="${tour.title()}"></a>
-            </h2>
-            <div th:unless="${tour.reasons().isEmpty()}">
-                <h3 class="font-semibold" th:text="#{questionnaire.results.reasons}"></h3>
-                <ul class="list-disc ps-6">
-                    <li th:each="reason : ${tour.reasons()}" th:text="${reason}"></li>
-                </ul>
-            </div>
-            <p class="font-semibold" th:if="${tour.baseAmd() != null}"
-               th:text="${hasDepartureDate} ? #{catalog.price.dateAmount(${tour.baseAmd()})} : #{catalog.price.monthAmount(${tour.baseAmd()})}"></p>
-            <p th:if="${!hasTravelDates}" th:text="#{questionnaire.results.chooseDates}"></p>
-            <div class="space-y-3"
-                 hx-on::after-settle="if (event.target === this) this.querySelector('[data-preview-focus]').focus()"
-                 th:id="${editorId}"
-                 th:with="preview=${tour.preview()}, previewId=|itinerary-preview-${tour.id()}|,
-                          editorId=|itinerary-editor-${tour.id()}|, partyId=|party-size-${tour.id()}|,
-                          helpId=|party-size-help-${tour.id()}|, errorId=|party-size-error-${tour.id()}|,
-                          invalidPartySize=${partySizeError == true and errorTemplate == tour.id()}">
-                <form class="space-y-3" hx-push-url="false" hx-swap="outerHTML"
-                      method="post" th:action="@{/questionnaire/results} + '#' + ${previewId}"
-                      th:attr="hx-post=@{/questionnaire/results},hx-select=|#${editorId}|,hx-target=|#${editorId}|">
-                    <input name="revision" th:value="${revision}" type="hidden">
-                    <input name="templateId" th:value="${tour.id()}" type="hidden">
-                    <div>
-                        <label th:for="${partyId}" th:text="#{inquiry.partySize}"></label>
-                        <div class="flex items-center gap-2" data-party-size>
-                            <button class="button-secondary min-h-11 min-w-11" data-party-step="-1" hidden th:aria-label="#{inquiry.partySize.decrease}"
-                                    type="button">−
-                            </button>
-                            <input class="field max-w-32" inputmode="numeric" max="999" min="1" name="partySize"
-                                   required
-                                   step="1" th:aria-describedby="${invalidPartySize ? errorId : helpId}"
-                                   th:aria-invalid="${invalidPartySize ? 'true' : null}"
-                                   th:id="${partyId}"
-                                   th:type="${invalidPartySize ? 'text' : 'number'}"
-                                   th:value="${invalidPartySize ? rawPartySize : preview.selection().partySize()}">
-                            <button class="button-secondary min-h-11 min-w-11" data-party-step="1" hidden th:aria-label="#{inquiry.partySize.increase}"
-                                    type="button">+
-                            </button>
-                        </div>
-                        <p class="text-small" th:id="${helpId}" th:text="#{inquiry.partySize.help}"></p>
-                        <p class="field-error" data-preview-focus role="alert" tabindex="-1"
-                           th:id="${errorId}" th:if="${invalidPartySize}" th:text="#{inquiry.error.partySize}"></p>
-                    </div>
-                    <fieldset class="min-w-0 space-y-2" th:unless="${preview.swapGroups().isEmpty()}">
-                        <legend class="font-semibold" th:text="#{questionnaire.results.swaps}"></legend>
-                        <label class="block" th:each="group : ${preview.swapGroups()}">
-                            <span th:text="#{inquiry.itinerary.activity(${group.value[0].activityLabel()})}"></span>
-                            <select class="field" name="optionKeys">
-                                <option th:text="#{inquiry.itinerary.keep}" value=""></option>
-                                <option th:each="option : ${group.value}"
-                                        th:selected="${preview.selection().optionKeys().contains(option.key())}"
-                                        th:text="${hasTravelDates} ? |${option.label()} (#{inquiry.detail.delta(${option.deltaAmd()})})| : ${option.label()}"
-                                        th:value="${option.key()}"></option>
-                            </select>
-                        </label>
-                    </fieldset>
-                    <fieldset class="min-w-0 space-y-2" th:unless="${preview.extras().isEmpty()}">
-                        <legend class="font-semibold" th:text="#{questionnaire.results.extras}"></legend>
-                        <label class="flex min-h-11 items-center gap-3" th:each="option : ${preview.extras()}">
-                            <input class="shrink-0 accent-sevan" name="optionKeys"
-                                   th:checked="${preview.selection().optionKeys().contains(option.key())}"
-                                   th:value="${option.key()}"
-                                   type="checkbox">
-                            <span th:text="${hasTravelDates} ? |${option.label()} (#{inquiry.detail.delta(${option.deltaAmd()})})| : ${option.label()}"></span>
-                        </label>
-                    </fieldset>
-                    <p class="text-small" th:text="#{questionnaire.results.updateHelp}"></p>
-                    <button class="button-secondary" th:text="#{questionnaire.results.update}"
-                            type="submit"></button>
-                </form>
-                <div aria-atomic="true" aria-live="polite">
-                    <section class="space-y-2 rounded-control bg-mist p-4"
-                             th:id="${previewId}">
-                        <p class="field-error" data-preview-focus role="alert" tabindex="-1"
-                           th:if="${selectionError == true and errorTemplate == tour.id() and !invalidPartySize}"
-                           th:text="#{questionnaire.results.selectionError}"></p>
-                        <h3 class="font-semibold" data-preview-focus tabindex="-1"
-                            th:text="#{questionnaire.results.preview}"></h3>
-                        <div class="rich-text" th:utext="${preview.itinerary()}"></div>
-                        <th:block th:if="${preview.total() != null}">
-                            <p class="font-semibold"
-                               th:text="#{questionnaire.results.partyTotal(${preview.total()})}"></p>
-                            <p th:text="#{questionnaire.results.perPerson(${preview.perPerson()},${preview.selection().partySize()})}"></p>
-                            <p class="text-small" th:text="#{questionnaire.results.estimateBasis}"></p>
-                        </th:block>
-                        <a class="button-primary"
-                           th:href="@{/callback(questionnaire=true,revision=${revision},tourTemplateId=${tour.id()},selectionRevision=${preview.selection().revision()})}"
-                           th:text="${preview.total() == null} ? #{catalog.price.quote} : #{inquiry.itinerary.customize}"></a>
-                    </section>
+        <a class="button-outline" hx-boost="true" th:href="@{/questionnaire/steps/1}"
+           th:text="#{questionnaire.revise}" th:unless="${tours.isEmpty()}"></a>
+        <ol class="space-y-6" role="list" th:unless="${tours.isEmpty()}">
+            <li class="design-card surface-alabaster space-y-6" th:each="tour : ${tours}">
+                <h2 class="display-heading text-section-title">
+                    <a class="design-focus underline" th:href="@{/tours/{id}(id=${tour.id()})}"
+                       th:text="${tour.title()}"></a>
+                </h2>
+                <div th:unless="${tour.reasons().isEmpty()}">
+                    <h3 class="font-semibold" th:text="#{questionnaire.results.reasons}"></h3>
+                    <ul class="list-disc ps-6">
+                        <li th:each="reason : ${tour.reasons()}" th:text="${reason}"></li>
+                    </ul>
                 </div>
-            </div>
-        </li>
-    </ol>
+                <p class="font-semibold" th:if="${tour.baseAmd() != null}"
+                   th:text="${hasDepartureDate} ? #{catalog.price.dateAmount(${tour.baseAmd()})} : #{catalog.price.monthAmount(${tour.baseAmd()})}"></p>
+                <p th:if="${!hasTravelDates}" th:text="#{questionnaire.results.chooseDates}"></p>
+                <div class="space-y-3"
+                     hx-on::after-settle="if (event.target === this) this.querySelector('[data-preview-focus]').focus()"
+                     th:id="${editorId}"
+                     th:with="preview=${tour.preview()}, previewId=|itinerary-preview-${tour.id()}|,
+                              editorId=|itinerary-editor-${tour.id()}|, partyId=|party-size-${tour.id()}|,
+                              helpId=|party-size-help-${tour.id()}|, errorId=|party-size-error-${tour.id()}|,
+                              invalidPartySize=${partySizeError == true and errorTemplate == tour.id()}">
+                    <form class="space-y-4" hx-push-url="false" hx-swap="outerHTML"
+                          method="post" th:action="@{/questionnaire/results} + '#' + ${previewId}"
+                          th:attr="hx-post=@{/questionnaire/results},hx-select=|#${editorId}|,hx-target=|#${editorId}|">
+                        <input name="revision" th:value="${revision}" type="hidden">
+                        <input name="templateId" th:value="${tour.id()}" type="hidden">
+                        <div>
+                            <label class="block font-semibold" th:for="${partyId}"
+                                   th:text="#{inquiry.partySize}"></label>
+                            <div class="flex items-center gap-2" data-party-size>
+                                <button class="button-outline min-h-11 min-w-11" data-party-step="-1" hidden
+                                        th:aria-label="#{inquiry.partySize.decrease}"
+                                        type="button">−
+                                </button>
+                                <input class="field field-design max-w-32" inputmode="numeric" max="999" min="1"
+                                       name="partySize"
+                                       required
+                                       step="1" th:aria-describedby="${invalidPartySize ? errorId : helpId}"
+                                       th:aria-invalid="${invalidPartySize ? 'true' : null}"
+                                       th:id="${partyId}"
+                                       th:type="${invalidPartySize ? 'text' : 'number'}"
+                                       th:value="${invalidPartySize ? rawPartySize : preview.selection().partySize()}">
+                                <button class="button-outline min-h-11 min-w-11" data-party-step="1" hidden
+                                        th:aria-label="#{inquiry.partySize.increase}"
+                                        type="button">+
+                                </button>
+                            </div>
+                            <p class="text-small" th:id="${helpId}" th:text="#{inquiry.partySize.help}"></p>
+                            <p class="field-error field-error-design" data-preview-focus role="alert" tabindex="-1"
+                               th:id="${errorId}" th:if="${invalidPartySize}" th:text="#{inquiry.error.partySize}"></p>
+                        </div>
+                        <fieldset class="min-w-0 space-y-2" th:unless="${preview.swapGroups().isEmpty()}">
+                            <legend class="font-semibold" th:text="#{questionnaire.results.swaps}"></legend>
+                            <label class="block" th:each="group : ${preview.swapGroups()}">
+                                <span th:text="#{inquiry.itinerary.activity(${group.value[0].activityLabel()})}"></span>
+                                <select class="field field-design" name="optionKeys">
+                                    <option th:text="#{inquiry.itinerary.keep}" value=""></option>
+                                    <option th:each="option : ${group.value}"
+                                            th:selected="${preview.selection().optionKeys().contains(option.key())}"
+                                            th:text="${hasTravelDates} ? |${option.label()} (#{inquiry.detail.delta(${option.deltaAmd()})})| : ${option.label()}"
+                                            th:value="${option.key()}"></option>
+                                </select>
+                            </label>
+                        </fieldset>
+                        <fieldset class="min-w-0 space-y-2" th:unless="${preview.extras().isEmpty()}">
+                            <legend class="font-semibold" th:text="#{questionnaire.results.extras}"></legend>
+                            <label class="flex min-h-11 items-center gap-3" th:each="option : ${preview.extras()}">
+                                <input class="design-focus shrink-0 accent-obsidian" name="optionKeys"
+                                       th:checked="${preview.selection().optionKeys().contains(option.key())}"
+                                       th:value="${option.key()}"
+                                       type="checkbox">
+                                <span th:text="${hasTravelDates} ? |${option.label()} (#{inquiry.detail.delta(${option.deltaAmd()})})| : ${option.label()}"></span>
+                            </label>
+                        </fieldset>
+                        <p class="text-small" th:text="#{questionnaire.results.updateHelp}"></p>
+                        <button class="button-outline" th:text="#{questionnaire.results.update}"
+                                type="submit"></button>
+                    </form>
+                    <div aria-atomic="true" aria-live="polite">
+                        <section class="design-card surface-white space-y-3"
+                                 th:id="${previewId}">
+                            <p class="field-error field-error-design" data-preview-focus role="alert" tabindex="-1"
+                               th:if="${selectionError == true and errorTemplate == tour.id() and !invalidPartySize}"
+                               th:text="#{questionnaire.results.selectionError}"></p>
+                            <h3 class="font-semibold" data-preview-focus tabindex="-1"
+                                th:text="#{questionnaire.results.preview}"></h3>
+                            <div class="rich-text" th:utext="${preview.itinerary()}"></div>
+                            <th:block th:if="${preview.total() != null}">
+                                <p class="font-semibold"
+                                   th:text="#{questionnaire.results.partyTotal(${preview.total()})}"></p>
+                                <p th:text="#{questionnaire.results.perPerson(${preview.perPerson()},${preview.selection().partySize()})}"></p>
+                                <p class="text-small" th:text="#{questionnaire.results.estimateBasis}"></p>
+                            </th:block>
+                            <a class="button-ember"
+                               th:href="@{/callback(questionnaire=true,revision=${revision},tourTemplateId=${tour.id()},selectionRevision=${preview.selection().revision()})}"
+                               th:text="${preview.total() == null} ? #{catalog.price.quote} : #{inquiry.itinerary.customize}"></a>
+                        </section>
+                    </div>
+                </div>
+            </li>
+        </ol>
+    </div>
 </main>
 <footer th:replace="~{layout :: publicFooter}"></footer>
 </body>

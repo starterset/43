@@ -8,10 +8,8 @@
     <th:block th:replace="~{home/sections :: expeditions(${homeTours}, ${questionnaireUnavailable})}"></th:block>
     <th:block th:replace="~{home/sections :: process}"></th:block>
     <th:block th:replace="~{home/sections :: stories(${stories})}"></th:block>
-    <div class="landing-container flex flex-wrap gap-4 pb-8">
-        <a th:href="@{/services}" th:text="#{services.title}"></a>
-        <a th:href="@{/blog}" th:text="#{blog.title}"></a>
-    </div>
+    <th:block th:replace="~{home/sections :: services(${homeServices})}"></th:block>
+    <th:block th:replace="~{home/sections :: blog(${homeArticles})}"></th:block>
 </main>
 <footer th:replace="~{layout :: publicFooter}"></footer>
 </body>

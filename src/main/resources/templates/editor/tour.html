@@ -46,6 +46,16 @@
             </div>
             <th:block th:replace="~{editor/layout :: fieldError('suitableMonths')}"></th:block>
         </fieldset>
+        <div>
+            <label>
+                <input id="featured" th:attr="aria-invalid=${#fields.hasErrors('featured') ? true : null},
+                       aria-describedby=${#fields.hasErrors('featured') ? 'editor-featured-help editor-error-featured' : 'editor-featured-help'}"
+                       th:field="*{featured}" type="checkbox">
+                <span th:text="#{editor.tour.featured}"></span>
+            </label>
+            <p id="editor-featured-help" th:text="#{editor.tour.featured.help}"></p>
+            <th:block th:replace="~{editor/layout :: fieldError('featured')}"></th:block>
+        </div>
         <fieldset class="space-y-4">
             <legend class="font-semibold" th:text="#{editor.tags}"></legend>
             <p th:if="${#lists.isEmpty(tagGroups)}" th:text="#{editor.tags.empty}"></p>

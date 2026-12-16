@@ -96,7 +96,7 @@ class CatalogEditorController {
 
     private static String templateRevision(TemplateValues values) {
         return revision(values.details().pace(), values.details().suitableMonths().stream().sorted().toList(),
-                values.tagIds().stream().sorted().toList());
+                values.details().featured(), values.tagIds().stream().sorted().toList());
     }
 
     private static String translationRevision(Optional<TranslationValues> values) {
@@ -282,7 +282,7 @@ class CatalogEditorController {
 
     @GetMapping("/tours/new")
     String newTour(Locale locale, Model model) {
-        model.addAttribute("form", new TemplateForm(null, null, null, null));
+        model.addAttribute("form", new TemplateForm(null, null, null, false, null));
         return tourPage(null, locale, model);
     }
 
@@ -305,7 +305,7 @@ class CatalogEditorController {
     String editTour(@PathVariable long id, Locale locale, Model model) {
         TemplateValues values = queries.template(id);
         model.addAttribute("form", new TemplateForm(values.details().pace(), values.details().suitableMonths(),
-                values.tagIds(), templateRevision(values)));
+                values.tagIds(), values.details().featured(), templateRevision(values)));
         return tourPage(id, locale, model);
     }
 

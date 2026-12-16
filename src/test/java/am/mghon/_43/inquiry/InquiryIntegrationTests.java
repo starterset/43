@@ -132,6 +132,8 @@ class InquiryIntegrationTests {
     @Autowired
     EntityManager entityManager;
     @Autowired
+    TourEditorService tourEditor;
+    @Autowired
     JsonMapper json;
     @Autowired
     TourOptionEditorService options;
@@ -671,6 +673,9 @@ class InquiryIntegrationTests {
     void shouldRejectInvalidTravelerCountsAndRedisplayRawInput(String raw) throws Exception {
         mvc.perform(callbackWithPartySize(keys.issue(), raw).param("cf-turnstile-response", "challenge"))
                 .andExpect(status().isBadRequest())
+                .andExpect(hasElement("#inquiry-form label[for=partySize]"))
+                .andExpect(hasElement("#inquiry-form input#partySize.field-design[aria-invalid=true]"))
+                .andExpect(hasElement("#inquiry-form #partySize-error[role=alert]"))
                 .andExpect(content().string(containsString("aria-describedby=\"partySize-error\"")))
                 .andExpect(content().string(containsString("name=\"partySize\" value=\"" + raw + "\"")))
                 .andExpect(content().string(containsString("type=\"text\"")));
@@ -919,7 +924,7 @@ class InquiryIntegrationTests {
             "preferredMonth,2027-06,MONTH,REQUEST_QUOTE"})
     void shouldPrefillPackageAndFreezeSubmissionTimeEstimate(String field, String value,
                                                              String basis, String kind) throws Exception {
-        var rate = publishedPackage();
+        var rate = publishedPackage(true);
         long tour = rate.template().id();
         String priceParameter = field.equals("startDate") ? "date" : "month";
         boolean priced = kind.equals("PRICE");
@@ -1134,7 +1139,8 @@ class InquiryIntegrationTests {
         String detail = mvc.perform(get(detailLink).cookie(new Cookie("language", "ru")))
                 .andExpect(status().isOk()).andExpect(content().string(containsString(title)))
                 .andReturn().getResponse().getContentAsString();
-        String form = mvc.perform(get(renderedLink(detail, "/callback")).cookie(new Cookie("language", "ru")))
+        URI callbackLink = renderedLink(Jsoup.parse(detail).select("main").html(), "/callback");
+        String form = mvc.perform(get(callbackLink).cookie(new Cookie("language", "ru")))
                 .andExpect(status().isOk()).andExpect(content().string(containsString(title)))
                 .andReturn().getResponse().getContentAsString();
         String confirmation = mvc.perform(serviceRequest(formValue(form, "submissionKey"),
@@ -2219,11 +2225,15 @@ class InquiryIntegrationTests {
     }
 
     private SeasonalRate publishedPackage() {
+        return publishedPackage(false);
+    }
+
+    private SeasonalRate publishedPackage(boolean featured) {
         var country = packageCountry();
         return new TransactionTemplate(transactions).execute(tx -> {
-            var tour = new TourTemplate(TourPace.RELAXED, Set.of(), Set.of());
+            var details = new TourEditorService.TemplateDetails(TourPace.RELAXED, Set.of(), featured);
+            var tour = entityManager.find(TourTemplate.class, tourEditor.createTemplate(details));
             tour.assignCountries(Set.of(country));
-            entityManager.persist(tour);
             entityManager.persist(new TourTranslation(tour, TourLanguage.EN, TranslationStatus.PUBLISHED,
                     "Spring hike", "Summary", "Hikers", "Picnic", "Day 1: [[forest-trail|Forest trail]]"));
             var rate = new SeasonalRate(tour, LocalDate.of(2027, 5, 1), LocalDate.of(2027, 5, 31), 150000);
@@ -2601,6 +2611,7 @@ class InquiryIntegrationTests {
                 .andExpect(status().isForbidden());
         var language = mvc.perform(get(queue).with(user(other)).param("lang", "en"))
                 .andExpect(status().isOk())
+                .andExpect(content().string(containsString("data-status=\"QUEUED\"")))
                 .andExpect(content().string(containsString("Queued")))
                 .andExpect(content().string(containsString("Destination to discuss")))
                 .andExpect(content().string(containsString("Number of travelers")))
@@ -2613,6 +2624,19 @@ class InquiryIntegrationTests {
                 .andExpect(content().string(containsString("hx-post=\"" + path + "/claim\"")))
                 .andReturn().getResponse().getContentAsString();
         assertConflictResponsesAreSwapped(detailPage);
+        mvc.perform(post(transition).with(user(agent)).with(csrf())
+                        .cookie(language).header("HX-Request", "true").param("to", "invalid"))
+                .andExpect(status().isBadRequest())
+                .andExpect(view().name("inquiry-detail :: detail"))
+                .andExpect(header().string("Vary", "HX-Request"))
+                .andExpect(content().string(containsString("id=\"inquiry-workflow-error\"")))
+                .andExpect(content().string(containsString("id=\"inquiry-detail\"")));
+        mvc.perform(post(transition).with(user(agent)).with(csrf())
+                        .cookie(language).param("to", "invalid"))
+                .andExpect(status().isBadRequest())
+                .andExpect(view().name("inquiry-detail"))
+                .andExpect(content().string(containsString("id=\"inquiry-workflow-error\"")))
+                .andExpect(content().string(containsString("<footer")));
         mvc.perform(post(path + "/claim").with(user(agent))).andExpect(status().isForbidden());
         mvc.perform(post(queue + "/0/claim").with(user(agent)).with(csrf())).andExpect(status().isNotFound());
         mvc.perform(post(queue + "/0/transition").with(user(agent)).with(csrf())
@@ -2631,6 +2655,11 @@ class InquiryIntegrationTests {
                 .andExpect(content().string(containsString(agent)))
                 .andExpect(content().string(not(containsString("Claim inquiry"))))
                 .andExpect(content().string(not(containsString("<!doctype html>"))));
+        mvc.perform(post(path + "/claim").with(user(other)).with(csrf()).cookie(language))
+                .andExpect(status().isConflict())
+                .andExpect(view().name("inquiry-detail"))
+                .andExpect(content().string(containsString("Review the current details.")))
+                .andExpect(content().string(containsString("<footer")));
         mvc.perform(post(transition).with(user(other)).with(csrf())
                         .cookie(language).header("HX-Request", "true")
                         .param("from", "CLAIMED").param("to", "CONTACTED"))

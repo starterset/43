@@ -137,9 +137,12 @@ class StaffIntegrationTests {
             assertThat(landing.contains("href=\"/staff/editor" + link + "\"")).as(link).isEqualTo(editor);
         }
         assertThat(landing.contains("href=\"/staff/agent/inquiries\"")).isEqualTo(agent);
+        assertThat(landing).contains("design-card surface-white", "action=\"/staff/logout\"", "name=\"_csrf\"");
         mvc.perform(post("/staff/logout").session(session)).andExpect(status().isForbidden());
         mvc.perform(get("/staff/editor/test").session(session)).andExpect(status().is(editor ? 200 : 403));
         mvc.perform(get("/staff/agent/test").session(session)).andExpect(status().is(agent ? 200 : 403));
+        mvc.perform(post("/staff/logout").session(session).with(csrf()))
+                .andExpect(redirectedUrl("/")).andExpect(unauthenticated());
     }
 
     @Test
@@ -173,7 +176,9 @@ class StaffIntegrationTests {
         signIn("unknown", "wrong").andExpect(redirectedUrl("/staff/login?error"));
         String failedPage = mvc.perform(get("/staff/login").param("error", "").param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(failedPage).contains("role=\"alert\"", "Sign-in failed. Check your username and password.");
+        assertThat(failedPage).contains("role=\"alert\"", "Sign-in failed. Check your username and password.",
+                "id=\"staff-login-error\"", "aria-describedby=\"staff-login-error\"",
+                "autocomplete=\"username\"", "autocomplete=\"current-password\"");
     }
 
     @Test

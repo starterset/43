@@ -3,6 +3,7 @@ package am.mghon._43.showcase;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.catalog.TranslationStatus;
 import am.mghon._43.showcase.ServiceShowcaseService.ServiceCard;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -18,7 +19,8 @@ interface ServiceTranslationRepository extends JpaRepository<ServiceTranslation,
             where translation.language = :language and translation.status = :status
             order by template.displayOrder, template.id
             """)
-    List<ServiceCard> findCards(@Param("language") TourLanguage language, @Param("status") TranslationStatus status);
+    List<ServiceCard> findCards(@Param("language") TourLanguage language,
+                                @Param("status") TranslationStatus status, Pageable pageable);
 
     List<ServiceTranslation> findByTemplateIdOrderByLanguageAsc(long templateId);
 

@@ -4,360 +4,373 @@
 <body hx-history="false"
       th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
 <th:block th:replace="~{layout :: header(${languagePath}, 'main-content')}"></th:block>
-<main class="shell-main space-y-8" id="main-content" tabindex="-1">
-    <h1 class="text-title font-semibold" th:text="#{inquiry.title}"></h1>
-    <form class="max-w-reading space-y-8" id="inquiry-form" method="post" th:action="@{/callback}"
-          th:object="${inquiryForm}"
-          th:with="dateError=${inquiryError == 'inquiry.error.dates' or inquiryError == 'inquiry.error.profileDates'},
-                   invalidDates=${dateError or #fields.hasErrors('startDate') or #fields.hasErrors('endDate')
-                                  or #fields.hasErrors('preferredMonth')}">
-        <input th:field="*{submissionKey}" type="hidden">
-        <input th:field="*{tourTemplateId}" type="hidden">
-        <input th:field="*{serviceId}" th:if="${serviceId != null or #fields.hasErrors('serviceId')}" type="hidden">
-        <input name="lang" th:value="${#locale.language}" type="hidden">
-        <input name="questionnaire" th:if="${questionnaireInquiry}" type="hidden" value="true">
-        <fieldset class="min-w-0 space-y-4" id="trip" tabindex="-1"
-                  th:aria-describedby="${inquiryError == 'inquiry.error.service' or inquiryError == 'inquiry.error.tour'
-                          or (inquiryError == 'inquiry.error.options' and baseItinerary == null)
-                          or #fields.hasErrors('tourTemplateId') or #fields.hasErrors('serviceId')
-                          or #fields.hasErrors('serviceSelectionValid') ? 'trip-errors' : null}">
-            <legend class="text-subheading font-semibold" th:text="#{inquiry.trip}"></legend>
-            <div id="trip-errors" role="alert" th:if="${#fields.hasErrors('tourTemplateId') or #fields.hasErrors('serviceId')
-                    or #fields.hasErrors('serviceSelectionValid') or inquiryError == 'inquiry.error.service'
-                    or inquiryError == 'inquiry.error.tour'
-                    or (inquiryError == 'inquiry.error.options' and baseItinerary == null)}">
-                <ul class="field-error">
-                    <li th:each="field : ${ {'tourTemplateId', 'serviceId', 'serviceSelectionValid'} }"
-                        th:if="${#fields.hasErrors(field)}">
-                        <a class="underline" href="#trip" th:each="error : ${#fields.errors(field)}"
-                           th:text="${error}"></a>
-                    </li>
-                    <li th:if="${inquiryError != null}">
-                        <a class="underline" href="#trip" th:text="#{${inquiryError}}"></a>
-                    </li>
-                </ul>
-                <a class="button-secondary" th:href="@{/services(lang=${#locale.language})}"
-                   th:if="${inquiryError == 'inquiry.error.service'}" th:text="#{services.title}"></a>
-            </div>
-            <p class="font-semibold" th:if="${selectedTour}" th:text="${selectedTour.title}"></p>
-            <div>
-                <p class="font-semibold" th:if="${selectedService}" th:text="${selectedService.title}"></p>
-                <label for="destination" th:text="#{inquiry.destination}"></label>
-                <select class="field" required
-                        th:aria-describedby="${#fields.hasErrors('destination') ? 'destination-error' : null}"
-                        th:aria-invalid="${#fields.hasErrors('destination') ? 'true' : null}"
-                        th:field="*{destination}">
-                    <option th:if="${!destinationOptions.singleCountryOnly() or #fields.hasErrors('destination')}"
-                            th:text="#{inquiry.destination.choose}" value=""></option>
-                    <option th:if="${destinationOptions.allowDiscuss}"
-                            th:text="#{inquiry.destination.discuss}" value="discuss"></option>
-                    <optgroup th:each="region : ${destinationOptions.regions}" th:label="${region.label}">
-                        <option th:each="country : ${region.countries}"
-                                th:text="${country.label}"
-                                th:value="${country.key}"></option>
-                    </optgroup>
-                </select>
-                <p th:replace="~{:: fieldError('destination')}"></p>
-            </div>
-            <div>
-                <label for="partySize" th:text="#{inquiry.partySize}"></label>
-                <div class="flex items-center gap-2" data-party-size>
-                    <button class="button-secondary min-h-11 min-w-11" data-party-step="-1" hidden th:aria-label="#{inquiry.partySize.decrease}"
-                            type="button">−
-                    </button>
-                    <input class="field min-w-0" inputmode="numeric" max="999" min="1" required step="1"
-                           th:aria-describedby="${#fields.hasErrors('partySize') ? 'partySize-error' : 'partySize-help'}"
-                           th:aria-invalid="${#fields.hasErrors('partySize') ? 'true' : null}"
-                           th:field="*{partySize}" th:type="${#fields.hasErrors('partySize') ? 'text' : 'number'}">
-                    <button class="button-secondary min-h-11 min-w-11" data-party-step="1" hidden th:aria-label="#{inquiry.partySize.increase}"
-                            type="button">+
-                    </button>
-                </div>
-                <p class="text-small" id="partySize-help" th:text="#{inquiry.partySize.help}"></p>
-                <p th:replace="~{:: fieldError('partySize')}"></p>
-            </div>
-            <fieldset class="min-w-0 space-y-4" id="travel-dates" tabindex="-1"
-                      th:aria-describedby="${dateError ? 'dates-help dates-error' : 'dates-help'}">
-                <legend class="font-semibold" th:text="#{inquiry.dates}"></legend>
-                <p id="dates-help" th:text="#{inquiry.dates.help}"></p>
-                <p class="field-error" id="dates-error" role="alert" th:if="${dateError}">
-                    <a class="underline" href="#travel-dates" th:text="#{${inquiryError}}"></a>
-                </p>
-                <div hidden id="travel-date-options">
-                    <label>
-                        <input checked name="travelDateMode" type="radio" value="exact">
-                        <span th:text="#{inquiry.dates.exact}"></span>
-                    </label>
-                    <label>
-                        <input name="travelDateMode" type="radio" value="month">
-                        <span th:text="#{inquiry.preferredMonth}"></span>
-                    </label>
-                </div>
-                <fieldset class="min-w-0 space-y-4" id="exact-travel-dates">
-                    <div>
-                        <label for="startDate" th:text="#{inquiry.startDate}"></label>
-                        <input class="field" th:aria-describedby="${#fields.hasErrors('startDate') ? 'startDate-error' : null}"
-                               th:aria-invalid="${#fields.hasErrors('startDate') ? 'true' : null}"
-                               th:field="*{startDate}" th:type="${#fields.hasErrors('startDate') ? 'text' : 'date'}">
-                        <p th:replace="~{:: fieldError('startDate')}"></p>
-                    </div>
-                    <div>
-                        <label for="endDate" th:text="#{inquiry.endDate}"></label>
-                        <input class="field" th:aria-describedby="${#fields.hasErrors('endDate') ? 'endDate-error' : null}"
-                               th:aria-invalid="${#fields.hasErrors('endDate') ? 'true' : null}"
-                               th:field="*{endDate}" th:type="${#fields.hasErrors('endDate') ? 'text' : 'date'}">
-                        <p th:replace="~{:: fieldError('endDate')}"></p>
-                    </div>
-                </fieldset>
-                <fieldset class="min-w-0" id="preferred-travel-month">
-                    <label for="preferredMonth" th:text="#{inquiry.preferredMonth}"></label>
-                    <p id="preferredMonth-help" th:text="#{inquiry.preferredMonth.help}"></p>
-                    <input class="field" pattern="[0-9]{4}-[0-9]{2}"
-                           th:aria-describedby="${#fields.hasErrors('preferredMonth')
-                               ? 'preferredMonth-help preferredMonth-error' : 'preferredMonth-help'}"
-                           th:aria-invalid="${#fields.hasErrors('preferredMonth') ? 'true' : null}"
-                           th:field="*{preferredMonth}"
-                           th:type="${#fields.hasErrors('preferredMonth') ? 'text' : 'month'}">
-                    <p th:replace="~{:: fieldError('preferredMonth')}"></p>
-                </fieldset>
-            </fieldset>
-        </fieldset>
-        <section class="panel space-y-4" th:if="${selectedTour != null and questionnaireInquiry != true}">
-            <h2 class="text-subheading font-semibold" th:text="#{inquiry.itinerary.review}"></h2>
-            <div class="rich-text" th:utext="${selectedTour.itinerary}"></div>
-            <div th:replace="~{:: estimate(${directTotal}, ${directPerPerson})}"></div>
-        </section>
-        <section class="panel space-y-4" th:if="${questionnaireInquiry == true and baseItinerary == null}">
-            <h2 class="text-subheading font-semibold" th:text="#{inquiry.itinerary.review}"></h2>
-            <p th:text="#{inquiry.itinerary.preferences}"></p>
-        </section>
-        <th:block th:if="${baseItinerary != null}">
-            <input name="itineraryReview"
-                   th:value="${itineraryReview ?: (param.itineraryReview != null ? param.itineraryReview[0] : null)}"
-                   type="hidden">
-            <fieldset class="min-w-0 space-y-4" id="itinerary-options" tabindex="-1"
-                      th:aria-describedby="${inquiryError == 'inquiry.error.options' ? 'options-error' : null}"
-                      th:with="submittedOptions=${param.optionKeys}">
-                <legend class="text-subheading font-semibold" th:text="#{inquiry.itinerary.review}"></legend>
-                <p role="status" th:if="${itineraryReview != null}" th:text="#{inquiry.itinerary.reviewHelp}"></p>
-                <p class="field-error" id="options-error" role="alert"
-                   th:if="${inquiryError == 'inquiry.error.options'}">
-                    <a class="underline" href="#itinerary-options" th:text="#{${inquiryError}}"></a>
-                </p>
-                <div class="panel space-y-4">
-                    <div class="rich-text" th:utext="${reviewedItinerary ?: baseItinerary}"></div>
-                    <ul th:if="${reviewedChoices != null and !reviewedChoices.isEmpty()}">
-                        <li th:each="choice : ${reviewedChoices}"
-                            th:text="|${choice.label} (#{inquiry.detail.delta(${choice.deltaAmd})})|"></li>
+<main class="design-container design-body py-12 wrap-anywhere" id="main-content" tabindex="-1">
+    <div class="mx-auto max-w-reading space-y-8">
+        <h1 class="display-heading text-headline" th:text="#{inquiry.title}"></h1>
+        <form class="max-w-reading space-y-8" id="inquiry-form" method="post" th:action="@{/callback}"
+              th:object="${inquiryForm}"
+              th:with="dateError=${inquiryError == 'inquiry.error.dates' or inquiryError == 'inquiry.error.profileDates'},
+                       invalidDates=${dateError or #fields.hasErrors('startDate') or #fields.hasErrors('endDate')
+                                      or #fields.hasErrors('preferredMonth')}">
+            <input th:field="*{submissionKey}" type="hidden">
+            <input th:field="*{tourTemplateId}" type="hidden">
+            <input th:field="*{serviceId}" th:if="${serviceId != null or #fields.hasErrors('serviceId')}" type="hidden">
+            <input name="lang" th:value="${#locale.language}" type="hidden">
+            <input name="questionnaire" th:if="${questionnaireInquiry}" type="hidden" value="true">
+            <fieldset class="design-card surface-alabaster space-y-4" id="trip" tabindex="-1"
+                      th:aria-describedby="${inquiryError == 'inquiry.error.service' or inquiryError == 'inquiry.error.tour'
+                              or (inquiryError == 'inquiry.error.options' and baseItinerary == null)
+                              or #fields.hasErrors('tourTemplateId') or #fields.hasErrors('serviceId')
+                              or #fields.hasErrors('serviceSelectionValid') ? 'trip-errors' : null}">
+                <legend class="display-heading text-section-title" th:text="#{inquiry.trip}"></legend>
+                <div id="trip-errors" role="alert" th:if="${#fields.hasErrors('tourTemplateId') or #fields.hasErrors('serviceId')
+                        or #fields.hasErrors('serviceSelectionValid') or inquiryError == 'inquiry.error.service'
+                        or inquiryError == 'inquiry.error.tour'
+                        or (inquiryError == 'inquiry.error.options' and baseItinerary == null)}">
+                    <ul class="field-error field-error-design">
+                        <li th:each="field : ${ {'tourTemplateId', 'serviceId', 'serviceSelectionValid'} }"
+                            th:if="${#fields.hasErrors(field)}">
+                            <a class="design-focus underline" href="#trip" th:each="error : ${#fields.errors(field)}"
+                               th:text="${error}"></a>
+                        </li>
+                        <li th:if="${inquiryError != null}">
+                            <a class="design-focus underline" href="#trip" th:text="#{${inquiryError}}"></a>
+                        </li>
                     </ul>
-                    <div th:if="${adjustedEstimate != null}">
-                        <div th:replace="~{:: estimate(${adjustedEstimate.partyTotalAmd}, ${adjustedEstimate.perPersonAmd})}"></div>
-                    </div>
+                    <a class="button-outline" th:href="@{/services(lang=${#locale.language})}"
+                       th:if="${inquiryError == 'inquiry.error.service'}" th:text="#{services.title}"></a>
                 </div>
-                <label class="block" th:each="group : ${swapGroups}">
-                    <span th:text="#{inquiry.itinerary.activity(${group.activityLabel})}"></span>
-                    <select class="field" name="optionKeys">
-                        <option th:text="#{inquiry.itinerary.keep}" value=""></option>
-                        <option th:each="option : ${group.options}" th:selected="${inquiryForm != null ? inquiryForm.optionKeys.contains(option.key)
-                                    : (submittedOptions != null and #arrays.contains(submittedOptions, option.key))}"
-                                th:text="|${option.label} (#{inquiry.detail.delta(${option.deltaAmd})})|"
-                                th:value="${option.key}"></option>
+                <p class="font-semibold" th:if="${selectedTour}" th:text="${selectedTour.title}"></p>
+                <div>
+                    <p class="font-semibold" th:if="${selectedService}" th:text="${selectedService.title}"></p>
+                    <label for="destination" th:text="#{inquiry.destination}"></label>
+                    <select class="field field-design" required
+                            th:aria-describedby="${#fields.hasErrors('destination') ? 'destination-error' : null}"
+                            th:aria-invalid="${#fields.hasErrors('destination') ? 'true' : null}"
+                            th:field="*{destination}">
+                        <option th:if="${!destinationOptions.singleCountryOnly() or #fields.hasErrors('destination')}"
+                                th:text="#{inquiry.destination.choose}" value=""></option>
+                        <option th:if="${destinationOptions.allowDiscuss}"
+                                th:text="#{inquiry.destination.discuss}" value="discuss"></option>
+                        <optgroup th:each="region : ${destinationOptions.regions}" th:label="${region.label}">
+                            <option th:each="country : ${region.countries}"
+                                    th:text="${country.label}"
+                                    th:value="${country.key}"></option>
+                        </optgroup>
                     </select>
-                </label>
-                <label class="block" th:each="option : ${extras}">
-                    <input name="optionKeys" th:checked="${inquiryForm != null ? inquiryForm.optionKeys.contains(option.key)
-                                    : (submittedOptions != null and #arrays.contains(submittedOptions, option.key))}"
-                           th:value="${option.key}" type="checkbox">
-                    <span th:text="|${option.label} (#{inquiry.detail.delta(${option.deltaAmd})})|"></span>
-                </label>
-            </fieldset>
-        </th:block>
-        <div class="min-w-0 space-y-4" data-contact-selector
-             th:with="selectedMethod=${selectedContactMethod != null ? selectedContactMethod.name() : null},
-                      selectedSubtype=${selectedTelegramSubtype},
-                      invalidContact=${inquiryError == 'inquiry.error.contact'}">
-            <div>
-                <label for="travelerName" th:text="#{inquiry.name}"></label>
-                <input autocomplete="name" class="field" maxlength="200" required
-                       th:aria-describedby="${#fields.hasErrors('travelerName') ? 'travelerName-error' : null}"
-                       th:aria-invalid="${#fields.hasErrors('travelerName') ? 'true' : null}"
-                       th:field="*{travelerName}">
-                <p th:replace="~{:: fieldError('travelerName')}"></p>
-            </div>
-            <fieldset class="min-w-0 space-y-4" id="contactMethod" tabindex="-1"
-                      th:aria-describedby="${#fields.hasErrors('contactMethod') ? 'contact-help contactMethod-error' : 'contact-help'}">
-                <legend class="text-subheading font-semibold" th:text="#{inquiry.contact}"></legend>
-                <p th:replace="~{:: fieldError('contactMethod')}"></p>
-                <p id="contact-help" th:text="#{inquiry.contact.help}"></p>
-                <div class="grid gap-2 sm:grid-cols-2">
-                    <label class="flex min-h-11 items-center gap-3 rounded-control border border-basalt bg-white px-3 py-2"
-                           th:each="method : ${contactMethods}"
-                           th:for="|contactMethod-${method.name()}|"
-                           th:with="methodLabel=${method.name() == 'TELEGRAM' ? 'inquiry.contact.telegram' : 'inquiry.contact.' + method.name()}">
-                        <input name="contactMethod" required
-                               th:aria-invalid="${#fields.hasErrors('contactMethod') ? 'true' : null}"
-                               th:checked="${selectedMethod == method.name()}"
-                               th:id="|contactMethod-${method.name()}|"
-                               th:value="${method.name()}" type="radio">
-                        <span th:text="#{${methodLabel}}"></span>
-                    </label>
+                    <p th:replace="~{:: fieldError('destination')}"></p>
                 </div>
-            </fieldset>
-            <fieldset class="min-w-0 space-y-3 rounded-control border border-basalt p-4"
-                      data-telegram-subtype id="telegramSubtype" tabindex="-1"
-                      th:aria-describedby="${#fields.hasErrors('telegramSubtype') ? 'telegramSubtype-error' : null}"
-                      th:hidden="${selectedMethod != 'TELEGRAM'}">
-                <legend class="font-semibold" th:text="#{inquiry.contact.subtype}"></legend>
-                <p th:replace="~{:: fieldError('telegramSubtype')}"></p>
-                <div class="grid gap-2 sm:grid-cols-2">
-                    <label class="flex min-h-11 items-center gap-3 rounded-control border border-basalt bg-white px-3 py-2"
-                           for="telegramSubtype-USERNAME">
-                        <input id="telegramSubtype-USERNAME" name="telegramSubtype"
-                               th:aria-invalid="${#fields.hasErrors('telegramSubtype') ? 'true' : null}"
-                               th:autofocus="${contactFocus == 'telegramSubtype-USERNAME'}"
-                               th:checked="${selectedSubtype == 'USERNAME'}"
-                               th:required="${selectedMethod == 'TELEGRAM'}"
-                               type="radio" value="USERNAME">
-                        <span th:text="#{inquiry.contact.username}"></span>
-                    </label>
-                    <label class="flex min-h-11 items-center gap-3 rounded-control border border-basalt bg-white px-3 py-2"
-                           for="telegramSubtype-PHONE">
-                        <input id="telegramSubtype-PHONE" name="telegramSubtype"
-                               th:aria-invalid="${#fields.hasErrors('telegramSubtype') ? 'true' : null}"
-                               th:checked="${selectedSubtype == 'PHONE'}"
-                               th:required="${selectedMethod == 'TELEGRAM'}"
-                               type="radio" value="PHONE">
-                        <span th:text="#{inquiry.contact.telegramPhone}"></span>
-                    </label>
+                <div>
+                    <label for="partySize" th:text="#{inquiry.partySize}"></label>
+                    <div class="flex items-center gap-2" data-party-size>
+                        <button class="button-outline min-h-11 min-w-11" data-party-step="-1" hidden
+                                th:aria-label="#{inquiry.partySize.decrease}"
+                                type="button">−
+                        </button>
+                        <input class="field field-design min-w-0" inputmode="numeric" max="999" min="1" required
+                               step="1"
+                               th:aria-describedby="${#fields.hasErrors('partySize') ? 'partySize-error' : 'partySize-help'}"
+                               th:aria-invalid="${#fields.hasErrors('partySize') ? 'true' : null}"
+                               th:field="*{partySize}" th:type="${#fields.hasErrors('partySize') ? 'text' : 'number'}">
+                        <button class="button-outline min-h-11 min-w-11" data-party-step="1" hidden
+                                th:aria-label="#{inquiry.partySize.increase}"
+                                type="button">+
+                        </button>
+                    </div>
+                    <p class="text-small" id="partySize-help" th:text="#{inquiry.partySize.help}"></p>
+                    <p th:replace="~{:: fieldError('partySize')}"></p>
                 </div>
+                <fieldset class="min-w-0 space-y-4" id="travel-dates" tabindex="-1"
+                          th:aria-describedby="${dateError ? 'dates-help dates-error' : 'dates-help'}">
+                    <legend class="font-semibold" th:text="#{inquiry.dates}"></legend>
+                    <p id="dates-help" th:text="#{inquiry.dates.help}"></p>
+                    <p class="field-error field-error-design" id="dates-error" role="alert" th:if="${dateError}">
+                        <a class="design-focus underline" href="#travel-dates" th:text="#{${inquiryError}}"></a>
+                    </p>
+                    <div hidden id="travel-date-options">
+                        <label>
+                            <input checked name="travelDateMode" type="radio" value="exact">
+                            <span th:text="#{inquiry.dates.exact}"></span>
+                        </label>
+                        <label>
+                            <input name="travelDateMode" type="radio" value="month">
+                            <span th:text="#{inquiry.preferredMonth}"></span>
+                        </label>
+                    </div>
+                    <fieldset class="min-w-0 space-y-4" id="exact-travel-dates">
+                        <div>
+                            <label for="startDate" th:text="#{inquiry.startDate}"></label>
+                            <input class="field field-design"
+                                   th:aria-describedby="${#fields.hasErrors('startDate') ? 'startDate-error' : null}"
+                                   th:aria-invalid="${#fields.hasErrors('startDate') ? 'true' : null}"
+                                   th:field="*{startDate}"
+                                   th:type="${#fields.hasErrors('startDate') ? 'text' : 'date'}">
+                            <p th:replace="~{:: fieldError('startDate')}"></p>
+                        </div>
+                        <div>
+                            <label for="endDate" th:text="#{inquiry.endDate}"></label>
+                            <input class="field field-design"
+                                   th:aria-describedby="${#fields.hasErrors('endDate') ? 'endDate-error' : null}"
+                                   th:aria-invalid="${#fields.hasErrors('endDate') ? 'true' : null}"
+                                   th:field="*{endDate}" th:type="${#fields.hasErrors('endDate') ? 'text' : 'date'}">
+                            <p th:replace="~{:: fieldError('endDate')}"></p>
+                        </div>
+                    </fieldset>
+                    <fieldset class="min-w-0" id="preferred-travel-month">
+                        <label for="preferredMonth" th:text="#{inquiry.preferredMonth}"></label>
+                        <p id="preferredMonth-help" th:text="#{inquiry.preferredMonth.help}"></p>
+                        <input class="field field-design" pattern="[0-9]{4}-[0-9]{2}"
+                               th:aria-describedby="${#fields.hasErrors('preferredMonth')
+                                   ? 'preferredMonth-help preferredMonth-error' : 'preferredMonth-help'}"
+                               th:aria-invalid="${#fields.hasErrors('preferredMonth') ? 'true' : null}"
+                               th:field="*{preferredMonth}"
+                               th:type="${#fields.hasErrors('preferredMonth') ? 'text' : 'month'}">
+                        <p th:replace="~{:: fieldError('preferredMonth')}"></p>
+                    </fieldset>
+                </fieldset>
             </fieldset>
+            <section class="design-card surface-alabaster space-y-4"
+                     th:if="${selectedTour != null and questionnaireInquiry != true}">
+                <h2 class="display-heading text-section-title" th:text="#{inquiry.itinerary.review}"></h2>
+                <div class="rich-text" th:utext="${selectedTour.itinerary}"></div>
+                <div th:replace="~{:: estimate(${directTotal}, ${directPerPerson})}"></div>
+            </section>
+            <section class="design-card surface-alabaster space-y-4"
+                     th:if="${questionnaireInquiry == true and baseItinerary == null}">
+                <h2 class="display-heading text-section-title" th:text="#{inquiry.itinerary.review}"></h2>
+                <p th:text="#{inquiry.itinerary.preferences}"></p>
+            </section>
+            <th:block th:if="${baseItinerary != null}">
+                <input name="itineraryReview"
+                       th:value="${itineraryReview ?: (param.itineraryReview != null ? param.itineraryReview[0] : null)}"
+                       type="hidden">
+                <fieldset class="design-card surface-alabaster space-y-4" id="itinerary-options" tabindex="-1"
+                          th:aria-describedby="${inquiryError == 'inquiry.error.options' ? 'options-error' : null}"
+                          th:with="submittedOptions=${param.optionKeys}">
+                    <legend class="display-heading text-section-title" th:text="#{inquiry.itinerary.review}"></legend>
+                    <p role="status" th:if="${itineraryReview != null}" th:text="#{inquiry.itinerary.reviewHelp}"></p>
+                    <p class="field-error field-error-design" id="options-error" role="alert"
+                       th:if="${inquiryError == 'inquiry.error.options'}">
+                        <a class="design-focus underline" href="#itinerary-options" th:text="#{${inquiryError}}"></a>
+                    </p>
+                    <div class="design-card surface-alabaster space-y-4">
+                        <div class="rich-text" th:utext="${reviewedItinerary ?: baseItinerary}"></div>
+                        <ul th:if="${reviewedChoices != null and !reviewedChoices.isEmpty()}">
+                            <li th:each="choice : ${reviewedChoices}"
+                                th:text="|${choice.label} (#{inquiry.detail.delta(${choice.deltaAmd})})|"></li>
+                        </ul>
+                        <div th:if="${adjustedEstimate != null}">
+                            <div th:replace="~{:: estimate(${adjustedEstimate.partyTotalAmd}, ${adjustedEstimate.perPersonAmd})}"></div>
+                        </div>
+                    </div>
+                    <label class="block" th:each="group : ${swapGroups}">
+                        <span th:text="#{inquiry.itinerary.activity(${group.activityLabel})}"></span>
+                        <select class="field field-design" name="optionKeys">
+                            <option th:text="#{inquiry.itinerary.keep}" value=""></option>
+                            <option th:each="option : ${group.options}" th:selected="${inquiryForm != null ? inquiryForm.optionKeys.contains(option.key)
+                                        : (submittedOptions != null and #arrays.contains(submittedOptions, option.key))}"
+                                    th:text="|${option.label} (#{inquiry.detail.delta(${option.deltaAmd})})|"
+                                    th:value="${option.key}"></option>
+                        </select>
+                    </label>
+                    <label class="flex min-h-11 items-start gap-3" th:each="option : ${extras}">
+                        <input class="design-focus mt-1 shrink-0 accent-obsidian" name="optionKeys" th:checked="${inquiryForm != null ? inquiryForm.optionKeys.contains(option.key)
+                                        : (submittedOptions != null and #arrays.contains(submittedOptions, option.key))}"
+                               th:value="${option.key}" type="checkbox">
+                        <span th:text="|${option.label} (#{inquiry.detail.delta(${option.deltaAmd})})|"></span>
+                    </label>
+                </fieldset>
+            </th:block>
+            <div class="design-card surface-alabaster space-y-4" data-contact-selector
+                 th:with="selectedMethod=${selectedContactMethod != null ? selectedContactMethod.name() : null},
+                          selectedSubtype=${selectedTelegramSubtype},
+                          invalidContact=${inquiryError == 'inquiry.error.contact'}">
+                <div>
+                    <label for="travelerName" th:text="#{inquiry.name}"></label>
+                    <input autocomplete="name" class="field field-design" maxlength="200" required
+                           th:aria-describedby="${#fields.hasErrors('travelerName') ? 'travelerName-error' : null}"
+                           th:aria-invalid="${#fields.hasErrors('travelerName') ? 'true' : null}"
+                           th:field="*{travelerName}">
+                    <p th:replace="~{:: fieldError('travelerName')}"></p>
+                </div>
+                <fieldset class="min-w-0 space-y-4" id="contactMethod" tabindex="-1"
+                          th:aria-describedby="${#fields.hasErrors('contactMethod') ? 'contact-help contactMethod-error' : 'contact-help'}">
+                    <legend class="display-heading text-section-title" th:text="#{inquiry.contact}"></legend>
+                    <p th:replace="~{:: fieldError('contactMethod')}"></p>
+                    <p id="contact-help" th:text="#{inquiry.contact.help}"></p>
+                    <div class="grid gap-2 sm:grid-cols-2">
+                        <label class="flex min-h-11 items-center gap-3 rounded-control border border-gray-500 bg-white px-3 py-2"
+                               th:each="method : ${contactMethods}"
+                               th:for="|contactMethod-${method.name()}|"
+                               th:with="methodLabel=${method.name() == 'TELEGRAM' ? 'inquiry.contact.telegram' : 'inquiry.contact.' + method.name()}">
+                            <input class="design-focus accent-obsidian" name="contactMethod" required
+                                   th:aria-invalid="${#fields.hasErrors('contactMethod') ? 'true' : null}"
+                                   th:checked="${selectedMethod == method.name()}"
+                                   th:id="|contactMethod-${method.name()}|"
+                                   th:value="${method.name()}" type="radio">
+                            <span th:text="#{${methodLabel}}"></span>
+                        </label>
+                    </div>
+                </fieldset>
+                <fieldset class="min-w-0 space-y-3 rounded-control border border-basalt p-4"
+                          data-telegram-subtype id="telegramSubtype" tabindex="-1"
+                          th:aria-describedby="${#fields.hasErrors('telegramSubtype') ? 'telegramSubtype-error' : null}"
+                          th:hidden="${selectedMethod != 'TELEGRAM'}">
+                    <legend class="font-semibold" th:text="#{inquiry.contact.subtype}"></legend>
+                    <p th:replace="~{:: fieldError('telegramSubtype')}"></p>
+                    <div class="grid gap-2 sm:grid-cols-2">
+                        <label class="flex min-h-11 items-center gap-3 rounded-control border border-gray-500 bg-white px-3 py-2"
+                               for="telegramSubtype-USERNAME">
+                            <input class="design-focus accent-obsidian" id="telegramSubtype-USERNAME"
+                                   name="telegramSubtype"
+                                   th:aria-invalid="${#fields.hasErrors('telegramSubtype') ? 'true' : null}"
+                                   th:autofocus="${contactFocus == 'telegramSubtype-USERNAME'}"
+                                   th:checked="${selectedSubtype == 'USERNAME'}"
+                                   th:required="${selectedMethod == 'TELEGRAM'}"
+                                   type="radio" value="USERNAME">
+                            <span th:text="#{inquiry.contact.username}"></span>
+                        </label>
+                        <label class="flex min-h-11 items-center gap-3 rounded-control border border-gray-500 bg-white px-3 py-2"
+                               for="telegramSubtype-PHONE">
+                            <input class="design-focus accent-obsidian" id="telegramSubtype-PHONE"
+                                   name="telegramSubtype"
+                                   th:aria-invalid="${#fields.hasErrors('telegramSubtype') ? 'true' : null}"
+                                   th:checked="${selectedSubtype == 'PHONE'}"
+                                   th:required="${selectedMethod == 'TELEGRAM'}"
+                                   type="radio" value="PHONE">
+                            <span th:text="#{inquiry.contact.telegramPhone}"></span>
+                        </label>
+                    </div>
+                </fieldset>
+                <div>
+                    <button class="button-outline" data-contact-update formnovalidate name="updateContact"
+                            th:text="#{inquiry.contact.update}" type="submit" value="true"></button>
+                </div>
+                <p aria-atomic="true" aria-live="polite" class="sr-only" data-contact-status role="status"
+                   th:attr="data-changed-template=#{inquiry.contact.changed('{label}')},
+                            data-subtype-label=#{inquiry.contact.subtype}"
+                   th:text="${contactAnnouncementKey != null ? #messages.msg('inquiry.contact.changed', #messages.msg(contactAnnouncementKey)) : ''}"></p>
+                <div data-contact-panel="EMAIL"
+                     th:hidden="${selectedMethod != 'EMAIL'}"
+                     th:with="active=${selectedMethod == 'EMAIL'}, hasErr=${invalidContact and active}">
+                    <label for="email" th:text="#{inquiry.contact.EMAIL}"></label>
+                    <input autocomplete="email" class="field field-design" id="email" inputmode="email"
+                           name="email"
+                           th:aria-describedby="${hasErr ? 'contact-error' : null}"
+                           th:aria-invalid="${hasErr ? 'true' : null}"
+                           th:autofocus="${contactFocus == 'email'}"
+                           th:required="${active}"
+                           th:value="${inquiryForm != null ? inquiryForm.email : (param.email != null ? param.email[0] : '')}">
+                    <p class="field-error field-error-design" id="contact-error" role="alert" th:if="${hasErr}">
+                        <a class="design-focus underline" href="#email" th:text="#{${inquiryError}}"></a>
+                    </p>
+                </div>
+                <div data-contact-panel="TELEGRAM"
+                     th:hidden="${selectedMethod != 'TELEGRAM' or selectedSubtype != 'USERNAME'}"
+                     th:with="active=${selectedMethod == 'TELEGRAM' and selectedSubtype == 'USERNAME'}, hasErr=${invalidContact and active}">
+                    <label for="telegram" th:text="#{inquiry.contact.username}"></label>
+                    <input autocomplete="username" class="field field-design" id="telegram" inputmode="text"
+                           name="telegram"
+                           th:aria-describedby="${hasErr ? 'contact-error' : null}"
+                           th:aria-invalid="${hasErr ? 'true' : null}"
+                           th:autofocus="${contactFocus == 'telegram'}"
+                           th:required="${active}"
+                           th:value="${inquiryForm != null ? inquiryForm.telegram : (param.telegram != null ? param.telegram[0] : '')}">
+                    <p class="field-error field-error-design" id="contact-error" role="alert" th:if="${hasErr}">
+                        <a class="design-focus underline" href="#telegram" th:text="#{${inquiryError}}"></a>
+                    </p>
+                </div>
+                <div data-contact-panel="TELEGRAM_PHONE"
+                     th:hidden="${selectedMethod != 'TELEGRAM' or selectedSubtype != 'PHONE'}"
+                     th:with="active=${selectedMethod == 'TELEGRAM' and selectedSubtype == 'PHONE'}, hasErr=${invalidContact and active}">
+                    <label for="telegramPhone" th:text="#{inquiry.contact.telegramPhone}"></label>
+                    <input autocomplete="tel" class="field field-design" id="telegramPhone" inputmode="tel"
+                           name="telegramPhone"
+                           th:aria-describedby="${hasErr ? 'contact-error' : null}"
+                           th:aria-invalid="${hasErr ? 'true' : null}"
+                           th:autofocus="${contactFocus == 'telegramPhone'}"
+                           th:required="${active}"
+                           th:value="${inquiryForm != null ? inquiryForm.telegramPhone : (param.telegramPhone != null ? param.telegramPhone[0] : '')}">
+                    <p class="field-error field-error-design" id="contact-error" role="alert" th:if="${hasErr}">
+                        <a class="design-focus underline" href="#telegramPhone" th:text="#{${inquiryError}}"></a>
+                    </p>
+                </div>
+                <div data-contact-panel="WHATSAPP"
+                     th:hidden="${selectedMethod != 'WHATSAPP'}"
+                     th:with="active=${selectedMethod == 'WHATSAPP'}, hasErr=${invalidContact and active}">
+                    <label for="whatsapp" th:text="#{inquiry.contact.WHATSAPP}"></label>
+                    <input autocomplete="tel" class="field field-design" id="whatsapp" inputmode="tel"
+                           name="whatsapp"
+                           th:aria-describedby="${hasErr ? 'contact-error' : null}"
+                           th:aria-invalid="${hasErr ? 'true' : null}"
+                           th:autofocus="${contactFocus == 'whatsapp'}"
+                           th:required="${active}"
+                           th:value="${inquiryForm != null ? inquiryForm.whatsapp : (param.whatsapp != null ? param.whatsapp[0] : '')}">
+                    <p class="field-error field-error-design" id="contact-error" role="alert" th:if="${hasErr}">
+                        <a class="design-focus underline" href="#whatsapp" th:text="#{${inquiryError}}"></a>
+                    </p>
+                </div>
+                <div data-contact-panel="PHONE"
+                     th:hidden="${selectedMethod != 'PHONE'}"
+                     th:with="active=${selectedMethod == 'PHONE'}, hasErr=${invalidContact and active}">
+                    <label for="phone" th:text="#{inquiry.contact.PHONE}"></label>
+                    <input autocomplete="tel" class="field field-design" id="phone" inputmode="tel"
+                           name="phone"
+                           th:aria-describedby="${hasErr ? 'contact-error' : null}"
+                           th:aria-invalid="${hasErr ? 'true' : null}"
+                           th:autofocus="${contactFocus == 'phone'}"
+                           th:required="${active}"
+                           th:value="${inquiryForm != null ? inquiryForm.phone : (param.phone != null ? param.phone[0] : '')}">
+                    <p class="field-error field-error-design" id="contact-error" role="alert" th:if="${hasErr}">
+                        <a class="design-focus underline" href="#phone" th:text="#{${inquiryError}}"></a>
+                    </p>
+                </div>
+            </div>
+            <label class="flex min-h-11 items-start gap-3">
+                <input class="design-focus mt-1 shrink-0 accent-obsidian" required
+                       th:aria-describedby="${#fields.hasErrors('consent') ? 'consent-error' : null}"
+                       th:aria-invalid="${#fields.hasErrors('consent') ? 'true' : null}"
+                       th:field="*{consent}" type="checkbox">
+                <span th:text="#{${noticeMessage}}"></span>
+            </label>
+            <p th:replace="~{:: fieldError('consent')}"></p>
+            <th:block th:if="${baseItinerary == null or itineraryReview != null}">
+                <div id="challenge" tabindex="-1"
+                     th:aria-describedby="${inquiryError == 'inquiry.error.turnstile' ? 'challenge-error' : null}">
+                    <p class="field-error field-error-design" id="challenge-error" role="alert"
+                       th:if="${inquiryError == 'inquiry.error.turnstile'}">
+                        <a class="design-focus underline" href="#challenge" th:text="#{${inquiryError}}"></a>
+                    </p>
+                    <div class="cf-turnstile" th:attr="data-sitekey=${siteKey},data-action=${turnstileAction}"
+                         th:if="${!#strings.isEmpty(siteKey)}"></div>
+                </div>
+                <script async defer src="https://challenges.cloudflare.com/turnstile/v0/api.js"
+                        th:if="${!#strings.isEmpty(siteKey)}"></script>
+            </th:block>
             <div>
-                <button class="button-secondary" data-contact-update formnovalidate name="updateContact"
-                        th:text="#{inquiry.contact.update}" type="submit" value="true"></button>
+                <button class="button-ember"
+                        th:text="${baseItinerary != null and itineraryReview == null} ? #{inquiry.itinerary.review} : #{inquiry.submit}"></button>
             </div>
-            <p aria-atomic="true" aria-live="polite" class="sr-only" data-contact-status role="status"
-               th:attr="data-changed-template=#{inquiry.contact.changed('{label}')},
-                        data-subtype-label=#{inquiry.contact.subtype}"
-               th:text="${contactAnnouncementKey != null ? #messages.msg('inquiry.contact.changed', #messages.msg(contactAnnouncementKey)) : ''}"></p>
-            <div data-contact-panel="EMAIL"
-                 th:hidden="${selectedMethod != 'EMAIL'}"
-                 th:with="active=${selectedMethod == 'EMAIL'}, hasErr=${invalidContact and active}">
-                <label for="email" th:text="#{inquiry.contact.EMAIL}"></label>
-                <input autocomplete="email" class="field" id="email" inputmode="email"
-                       name="email"
-                       th:aria-describedby="${hasErr ? 'contact-error' : null}"
-                       th:aria-invalid="${hasErr ? 'true' : null}"
-                       th:autofocus="${contactFocus == 'email'}"
-                       th:required="${active}"
-                       th:value="${inquiryForm != null ? inquiryForm.email : (param.email != null ? param.email[0] : '')}">
-                <p class="field-error" id="contact-error" role="alert" th:if="${hasErr}">
-                    <a class="underline" href="#email" th:text="#{${inquiryError}}"></a>
-                </p>
+            <script defer th:src="@{/assets/party-size.js}"></script>
+            <script defer th:src="@{/assets/inquiry-contact.js}"></script>
+            <script defer th:if="${!invalidDates}" th:src="@{/assets/inquiry-dates.js}"></script>
+        </form>
+        <th:block th:remove="all">
+            <p class="field-error field-error-design" role="alert" th:fragment="fieldError(field)"
+               th:id="${field + '-error'}" th:if="${#fields.hasErrors(field)}">
+                <a class="block underline" th:each="error : ${#fields.errors(field)}" th:href="|#${field}|"
+                   th:text="${error}"></a>
+            </p>
+            <div th:fragment="estimate(total, perPerson)">
+                <p th:if="${total != null}" th:text="#{questionnaire.results.partyTotal(${total})}"></p>
+                <dl th:if="${perPerson != null}">
+                    <dt th:text="#{inquiry.detail.perPerson}"></dt>
+                    <dd th:text="#{catalog.price.amount(${perPerson})}"></dd>
+                </dl>
+                <p th:if="${total == null}" th:text="#{catalog.price.quote}"></p>
             </div>
-            <div data-contact-panel="TELEGRAM"
-                 th:hidden="${selectedMethod != 'TELEGRAM' or selectedSubtype != 'USERNAME'}"
-                 th:with="active=${selectedMethod == 'TELEGRAM' and selectedSubtype == 'USERNAME'}, hasErr=${invalidContact and active}">
-                <label for="telegram" th:text="#{inquiry.contact.username}"></label>
-                <input autocomplete="username" class="field" id="telegram" inputmode="text"
-                       name="telegram"
-                       th:aria-describedby="${hasErr ? 'contact-error' : null}"
-                       th:aria-invalid="${hasErr ? 'true' : null}"
-                       th:autofocus="${contactFocus == 'telegram'}"
-                       th:required="${active}"
-                       th:value="${inquiryForm != null ? inquiryForm.telegram : (param.telegram != null ? param.telegram[0] : '')}">
-                <p class="field-error" id="contact-error" role="alert" th:if="${hasErr}">
-                    <a class="underline" href="#telegram" th:text="#{${inquiryError}}"></a>
-                </p>
-            </div>
-            <div data-contact-panel="TELEGRAM_PHONE"
-                 th:hidden="${selectedMethod != 'TELEGRAM' or selectedSubtype != 'PHONE'}"
-                 th:with="active=${selectedMethod == 'TELEGRAM' and selectedSubtype == 'PHONE'}, hasErr=${invalidContact and active}">
-                <label for="telegramPhone" th:text="#{inquiry.contact.telegramPhone}"></label>
-                <input autocomplete="tel" class="field" id="telegramPhone" inputmode="tel"
-                       name="telegramPhone"
-                       th:aria-describedby="${hasErr ? 'contact-error' : null}"
-                       th:aria-invalid="${hasErr ? 'true' : null}"
-                       th:autofocus="${contactFocus == 'telegramPhone'}"
-                       th:required="${active}"
-                       th:value="${inquiryForm != null ? inquiryForm.telegramPhone : (param.telegramPhone != null ? param.telegramPhone[0] : '')}">
-                <p class="field-error" id="contact-error" role="alert" th:if="${hasErr}">
-                    <a class="underline" href="#telegramPhone" th:text="#{${inquiryError}}"></a>
-                </p>
-            </div>
-            <div data-contact-panel="WHATSAPP"
-                 th:hidden="${selectedMethod != 'WHATSAPP'}"
-                 th:with="active=${selectedMethod == 'WHATSAPP'}, hasErr=${invalidContact and active}">
-                <label for="whatsapp" th:text="#{inquiry.contact.WHATSAPP}"></label>
-                <input autocomplete="tel" class="field" id="whatsapp" inputmode="tel"
-                       name="whatsapp"
-                       th:aria-describedby="${hasErr ? 'contact-error' : null}"
-                       th:aria-invalid="${hasErr ? 'true' : null}"
-                       th:autofocus="${contactFocus == 'whatsapp'}"
-                       th:required="${active}"
-                       th:value="${inquiryForm != null ? inquiryForm.whatsapp : (param.whatsapp != null ? param.whatsapp[0] : '')}">
-                <p class="field-error" id="contact-error" role="alert" th:if="${hasErr}">
-                    <a class="underline" href="#whatsapp" th:text="#{${inquiryError}}"></a>
-                </p>
-            </div>
-            <div data-contact-panel="PHONE"
-                 th:hidden="${selectedMethod != 'PHONE'}"
-                 th:with="active=${selectedMethod == 'PHONE'}, hasErr=${invalidContact and active}">
-                <label for="phone" th:text="#{inquiry.contact.PHONE}"></label>
-                <input autocomplete="tel" class="field" id="phone" inputmode="tel"
-                       name="phone"
-                       th:aria-describedby="${hasErr ? 'contact-error' : null}"
-                       th:aria-invalid="${hasErr ? 'true' : null}"
-                       th:autofocus="${contactFocus == 'phone'}"
-                       th:required="${active}"
-                       th:value="${inquiryForm != null ? inquiryForm.phone : (param.phone != null ? param.phone[0] : '')}">
-                <p class="field-error" id="contact-error" role="alert" th:if="${hasErr}">
-                    <a class="underline" href="#phone" th:text="#{${inquiryError}}"></a>
-                </p>
-            </div>
-        </div>
-        <label>
-            <input required th:aria-describedby="${#fields.hasErrors('consent') ? 'consent-error' : null}"
-                   th:aria-invalid="${#fields.hasErrors('consent') ? 'true' : null}"
-                   th:field="*{consent}" type="checkbox">
-            <span th:text="#{${noticeMessage}}"></span>
-        </label>
-        <p th:replace="~{:: fieldError('consent')}"></p>
-        <th:block th:if="${baseItinerary == null or itineraryReview != null}">
-            <div id="challenge" tabindex="-1"
-                 th:aria-describedby="${inquiryError == 'inquiry.error.turnstile' ? 'challenge-error' : null}">
-                <p class="field-error" id="challenge-error" role="alert"
-                   th:if="${inquiryError == 'inquiry.error.turnstile'}">
-                    <a class="underline" href="#challenge" th:text="#{${inquiryError}}"></a>
-                </p>
-                <div class="cf-turnstile" th:attr="data-sitekey=${siteKey},data-action=${turnstileAction}"
-                     th:if="${!#strings.isEmpty(siteKey)}"></div>
-            </div>
-            <script async defer src="https://challenges.cloudflare.com/turnstile/v0/api.js"
-                    th:if="${!#strings.isEmpty(siteKey)}"></script>
         </th:block>
-        <div>
-            <button class="button-primary"
-                    th:text="${baseItinerary != null and itineraryReview == null} ? #{inquiry.itinerary.review} : #{inquiry.submit}"></button>
-        </div>
-        <script defer th:src="@{/assets/party-size.js}"></script>
-        <script defer th:src="@{/assets/inquiry-contact.js}"></script>
-        <script defer th:if="${!invalidDates}" th:src="@{/assets/inquiry-dates.js}"></script>
-    </form>
-    <th:block th:remove="all">
-        <p class="field-error" role="alert" th:fragment="fieldError(field)"
-           th:id="${field + '-error'}" th:if="${#fields.hasErrors(field)}">
-            <a class="block underline" th:each="error : ${#fields.errors(field)}" th:href="|#${field}|"
-               th:text="${error}"></a>
-        </p>
-        <div th:fragment="estimate(total, perPerson)">
-            <p th:if="${total != null}" th:text="#{questionnaire.results.partyTotal(${total})}"></p>
-            <dl th:if="${perPerson != null}">
-                <dt th:text="#{inquiry.detail.perPerson}"></dt>
-                <dd th:text="#{catalog.price.amount(${perPerson})}"></dd>
-            </dl>
-            <p th:if="${total == null}" th:text="#{catalog.price.quote}"></p>
-        </div>
-    </th:block>
+    </div>
 </main>
 <footer th:replace="~{layout :: publicFooter}"></footer>
 </body>

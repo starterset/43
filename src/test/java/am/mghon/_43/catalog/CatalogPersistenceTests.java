@@ -2,6 +2,7 @@ package am.mghon._43.catalog;
 
 import am.mghon._43.PostgresIntegrationTest;
 import jakarta.persistence.EntityManager;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -62,6 +63,7 @@ class CatalogPersistenceTests {
 
         var template = templates.findById(fixtures.gap().id()).orElseThrow();
         assertThat(template.pace()).isEqualTo(TourPace.MODERATE);
+        assertThat(template.featured()).isFalse();
         assertThat(template.tags()).extracting(Tag::code).containsExactly("hiking");
         assertThat(template.suitableMonths()).containsExactlyInAnyOrder(5, 6);
         assertThat(rates.findAll()).hasSize(6).allSatisfy(rate ->
@@ -69,6 +71,17 @@ class CatalogPersistenceTests {
         assertThat(translations.findAll()).hasSize(7)
                 .extracting(TourTranslation::status)
                 .contains(TranslationStatus.DRAFT, TranslationStatus.PUBLISHED, TranslationStatus.WITHDRAWN);
+    }
+
+    @Test
+    void shouldDefaultExistingAndNewToursToUnfeaturedWhenUpgradingFromBaseline() {
+        var upgrade = Flyway.configure()
+                .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
+                .defaultSchema("featured_upgrade")
+                .locations("classpath:db/migration", "classpath:db/featured-upgrade")
+                .load();
+
+        assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(4);
     }
 
     @Test

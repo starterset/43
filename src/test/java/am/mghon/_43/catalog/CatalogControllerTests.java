@@ -99,14 +99,33 @@ class CatalogControllerTests {
 
         var section = homeTours("en", null);
         assertThat(section.select("article")).isEmpty();
-        assertThat(section.text()).contains("No tours are available in this language.");
+        assertThat(section.text()).contains("No featured tours match this selection.");
         assertThat(section.select("a[href=/callback]")).isNotEmpty();
         assertThat(section.select("a[href=/questionnaire]")).isEmpty();
         assertThat(homeTours("en", "stale").select("a").eachText()).contains("Reset filters");
     }
 
     @Test
+    void shouldShowEmptyStateOnHomeWhenOnlyUnfeaturedToursExistInCatalog() throws Exception {
+        var section = homeTours("en", null);
+        assertThat(section.select("article")).isEmpty();
+        assertThat(section.text()).contains("No featured tours match this selection.");
+        assertThat(homeTours("hy", null).text()).contains("Առաջարկվող տուրեր այս պահին չկան։");
+        assertThat(homeTours("ru", null).text()).contains("Нет рекомендованных туров по этому выбору.");
+        assertThat(section.select("[aria-current=true]").eachText()).containsExactly("All (0)");
+        assertThat(section.select("a[href=/tours]").eachText()).containsExactly("Browse destinations");
+
+        mvc.perform(get("/tours/all").param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Spring hike")));
+    }
+
+    @Test
     void shouldShowOnlyEligibleToursAndUsePlainTextWithAnUncoveredTile() throws Exception {
+        fixtures.fullMonth().changeDetails(fixtures.fullMonth().pace(), fixtures.fullMonth().suitableMonths(), true);
+        fixtures.partialMonth().changeDetails(fixtures.partialMonth().pace(), fixtures.partialMonth().suitableMonths(), true);
+        fixtures.noRates().changeDetails(fixtures.noRates().pace(), fixtures.noRates().suitableMonths(), true);
+        fixtures.splitMonth().changeDetails(fixtures.splitMonth().pace(), fixtures.splitMonth().suitableMonths(), true);
         fixtures.partialMonth().assignCountries(Set.of());
         fixtures.noRates().assignCountries(Set.of());
         var translation = translations.findByTemplateIdAndLanguage(fixtures.fullMonth().id(), TourLanguage.EN)
@@ -124,12 +143,15 @@ class CatalogControllerTests {
                 .doesNotContain("hidden()", "AMD");
         assertThat(section.select("article strong, article img")).isEmpty();
         assertThat(section.select("article a").eachAttr("href")).containsExactly(tourPath(fixtures.fullMonth().id()));
-        assertThat(section.select("a[href=/tours/all]").eachText()).containsExactly("All tours");
+        assertThat(section.select("a[href=/tours]").eachText()).containsExactly("Browse destinations");
         assertThat(homeTours("ru", null).select("article h3").eachText()).containsExactly("Озёрный маршрут");
     }
 
     @Test
     void shouldFilterBeforeLimitingAndBreakTitleTiesByTourId() throws Exception {
+        for (var tour : List.of(fixtures.partialMonth(), fixtures.noRates(), fixtures.fullMonth())) {
+            tour.changeDetails(tour.pace(), tour.suitableMonths(), true);
+        }
         var interest = tags.save(new Tag("home-interest", TagCategory.INTEREST, "Պատմություն", "History", "История"));
         var first = homeTemplate(Set.of(interest), Set.of(destination));
         var second = homeTemplate(Set.of(interest), Set.of(destination));
@@ -149,13 +171,15 @@ class CatalogControllerTests {
         assertThat(filtered.select("[aria-current=true]").eachText()).containsExactly("History");
         assertThat(filtered.select("article a").eachAttr("href")).containsExactly(
                 tourPath(first.id()), tourPath(second.id()));
-        var stale = homeTours("en", "stale");
-        assertThat(stale.select("[aria-current=true]").eachText()).containsExactly("All (8)");
-        assertThat(stale.select("article h3").eachText()).isEqualTo(all.select("article h3").eachText());
-        assertThat(stale.select("a").eachText()).contains("Reset filters");
-
         first.assignCountries(Set.of());
         second.assignCountries(Set.of());
+        var stale = homeTours("en", "home-interest");
+        assertThat(stale.select("nav a").eachText()).contains("All (6)").doesNotContain("History");
+        assertThat(stale.select("article")).isEmpty();
+        assertThat(stale.text()).contains("No featured tours match this selection.");
+        assertThat(stale.select("a[href='/#tours']").eachText()).contains("Reset filters");
+        assertThat(stale.select("a[href=/tours]").eachText()).containsExactly("Browse destinations");
+
         var six = homeTours("en", null);
         assertThat(six.select("article")).hasSize(6);
         assertThat(six.select("[aria-current=true]").eachText()).containsExactly("All (6)");
@@ -163,6 +187,9 @@ class CatalogControllerTests {
 
     @Test
     void shouldCountMultiCountryTourOnceAndChooseLowestCoveredCountryWithLocalizedInterestLabels() throws Exception {
+        for (var tour : List.of(fixtures.partialMonth(), fixtures.noRates(), fixtures.fullMonth())) {
+            tour.changeDetails(tour.pace(), tour.suitableMonths(), true);
+        }
         var names = new DestinationNames("Երկիր", "Country", "Страна");
         var cover = new DestinationCover(new byte[]{1}, "image/jpeg", 480, 320);
         var firstCovered = countries.save(new Country(destination.region(), "first-covered", names, 8, cover));
@@ -289,6 +316,7 @@ class CatalogControllerTests {
 
     private TourTemplate homeTemplate(Set<Tag> assignedTags, Set<Country> assignedCountries) {
         var tour = templates.save(new TourTemplate(TourPace.MODERATE, assignedTags, Set.of(5)));
+        tour.changeDetails(TourPace.MODERATE, Set.of(5), true);
         tour.assignCountries(assignedCountries);
         return tour;
     }
@@ -321,6 +349,23 @@ class CatalogControllerTests {
                 .andExpect(content().string(containsString(inquiryLink(id, ""))))
                 .andExpect(content().string(not(containsString("150,000 AMD"))))
                 .andExpect(content().string(not(containsString("Request a quote"))));
+    }
+
+    @Test
+    void shouldKeepPriceControlsOutsideTheLiveEstimateAndRenderASelectedMonthWithoutJavaScript() throws Exception {
+        long id = fixtures.fullMonth().id();
+        var response = mvc.perform(get("/tours/{id}", id).param("lang", "en").param("month", "2027-05"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse();
+        var page = Jsoup.parse(response.getContentAsString());
+
+        assertThat(page.select("main nav[aria-label] ol li[aria-current=page]")).hasSize(1);
+        assertThat(page.select("#tour-price-form[method=get][hx-trigger='submit, change']"
+                + " label input.field-design[name=month][value='2027-05']")).hasSize(1);
+        assertThat(page.select("#tour-price-form button[type=submit]")).hasSize(1);
+        assertThat(page.select("#tour-price[aria-live=polite] input")).isEmpty();
+        assertThat(page.select("#tour-price a.button-ember").eachAttr("href"))
+                .containsExactly("/callback?tourTemplateId=" + id + "&preferredMonth=2027-05");
     }
 
     @Test
@@ -413,6 +458,7 @@ class CatalogControllerTests {
         var country = countries.saveAndFlush(new Country(region, "armenia",
                 new DestinationNames("Հայաստան", "Armenia", "Армения"), 10, null));
         var tour = templates.save(new TourTemplate(TourPace.MODERATE, Set.of(interest), Set.of(5)));
+        tour.changeDetails(TourPace.MODERATE, Set.of(5), true);
         tour.assignCountries(Set.of(country));
         templates.saveAndFlush(tour);
         String armenianTitle = "Անտառի արահետը";

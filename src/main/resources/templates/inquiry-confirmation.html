@@ -3,12 +3,14 @@
 <head th:replace="~{layout :: head(#{inquiry.confirmation.title})}"></head>
 <body th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
 <th:block th:replace="~{layout :: header(${null}, 'main-content')}"></th:block>
-<main class="shell-main space-y-8" id="main-content" tabindex="-1">
-    <h1 class="text-title font-semibold" th:text="#{inquiry.confirmation.title}"></h1>
-    <div class="panel max-w-reading space-y-4">
-        <p th:if="${confirmation.quoteRequested}" th:text="#{inquiry.confirmation.quoteRequested}"></p>
-        <p th:text="#{${'inquiry.confirmation.' + confirmation.contactMethod.name()}}"></p>
-        <a class="button-secondary" th:href="@{/(lang=${#locale.language})}" th:text="#{inquiry.home}"></a>
+<main class="design-container design-body py-12 wrap-anywhere" id="main-content" tabindex="-1">
+    <div class="mx-auto max-w-reading space-y-8">
+        <h1 class="display-heading text-headline" th:text="#{inquiry.confirmation.title}"></h1>
+        <div class="design-card surface-alabaster space-y-4">
+            <p th:if="${confirmation.quoteRequested}" th:text="#{inquiry.confirmation.quoteRequested}"></p>
+            <p th:text="#{${'inquiry.confirmation.' + confirmation.contactMethod.name()}}"></p>
+            <a class="button-outline" th:href="@{/(lang=${#locale.language})}" th:text="#{inquiry.home}"></a>
+        </div>
     </div>
 </main>
 <footer th:replace="~{layout :: publicFooter}"></footer>

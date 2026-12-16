@@ -5,41 +5,29 @@
       th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
 <th:block th:replace="~{layout :: header(${path}, 'questionnaire-content')}"></th:block>
 <main class="shell-main max-w-reading space-y-6" hx-history="false"
-      hx-on::after-settle="if (event.target === this) (this.querySelector('#questionnaire-errors') || this.querySelector('[data-questionnaire-focus]') || this.querySelector('h1')).focus()"
+      hx-on--after-settle="if (event.target === this) (this.querySelector('#questionnaire-errors') || this.querySelector('[data-questionnaire-focus]') || this.querySelector('h1')).focus()"
       hx-select-oob="#language-switch"
       tabindex="-1"
       hx-select="#questionnaire-content" hx-swap="outerHTML show:top" hx-target="#questionnaire-content"
       id="questionnaire-content">
-    <h1 class="font-serif text-title font-semibold" tabindex="-1" th:text="#{questionnaire.title}"></h1>
-    <div class="panel space-y-4" th:unless="${question != null}">
-        <p th:text="#{questionnaire.definition.unavailable}"></p>
-        <div class="flex flex-wrap gap-3">
-            <a class="button-primary" th:href="@{/tours}" th:text="#{home.browseDestinations}"></a>
-            <a class="button-secondary" th:href="@{/callback}" th:text="#{questionnaire.send}"></a>
-        </div>
-    </div>
-    <th:block th:if="${question != null}">
-        <div>
-            <label class="text-small font-semibold" for="questionnaire-progress"
-                   th:text="#{questionnaire.progress(${number},${total})}"></label>
-            <progress class="block h-2 w-full accent-sevan" id="questionnaire-progress"
-                      th:max="${total}" th:value="${number}"></progress>
-        </div>
-        <form class="panel space-y-6" hx-boost="true" hx-push-url="true" method="post" th:action="@{${path}}">
-            <th:block th:replace="~{questionnaire/fields :: questionFields}"></th:block>
-            <div class="flex flex-wrap gap-4">
-                <button class="button-primary"
-                        th:text="${last ? #messages.msg('questionnaire.seeResults') : #messages.msg('questionnaire.continue')}"
-                        type="submit"></button>
-                <button class="button-secondary" formnovalidate name="skip" th:text="#{questionnaire.skip}"
-                        th:unless="${question.required()}"
-                        type="submit" value="true"></button>
-                <a class="button-secondary" hx-boost="true" hx-push-url="true"
-                   th:href="@{/questionnaire/steps/{n}(n=${previous})}" th:if="${previous != null}"
-                   th:text="#{questionnaire.back}"></a>
+    <section aria-labelledby="questionnaire-title" class="questionnaire-panel surface-matcher design-body space-y-4">
+        <p class="questionnaire-eyebrow" th:text="#{questionnaire.matcher.eyebrow}"></p>
+        <h1 class="questionnaire-heading" id="questionnaire-title" tabindex="-1"
+            th:text="#{questionnaire.matcher.heading}"></h1>
+        <div class="space-y-4" th:unless="${question != null}">
+            <p th:text="#{questionnaire.definition.unavailable}"></p>
+            <div class="questionnaire-links">
+                <a th:href="@{/tours}" th:text="#{home.browseDestinations}"></a>
+                <a th:href="@{/callback}" th:text="#{questionnaire.send}"></a>
             </div>
+        </div>
+        <form class="space-y-4" hx-boost="true" hx-push-url="true" method="post" th:action="@{${path}}"
+              th:if="${question != null}">
+            <th:block th:replace="~{questionnaire/fields :: progress}"></th:block>
+            <th:block th:replace="~{questionnaire/fields :: questionFields}"></th:block>
+            <th:block th:replace="~{questionnaire/fields :: stepActions}"></th:block>
         </form>
-    </th:block>
+    </section>
 </main>
 <footer th:replace="~{layout :: publicFooter}"></footer>
 </body>

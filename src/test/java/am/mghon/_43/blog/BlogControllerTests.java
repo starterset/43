@@ -6,6 +6,8 @@ import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.Cookie;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Element;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -77,11 +79,15 @@ class BlogControllerTests {
 
     @Test
     void shouldRenderEmptyIndexesAndLinkToBlogFromHome() throws Exception {
-        assertEmptyIndex("hy");
-        assertEmptyIndex("en");
-        assertEmptyIndex("ru");
-        mvc.perform(get("/")).andExpect(status().isOk())
-                .andExpect(content().string(containsString("href=\"/blog\"")));
+        for (String lang : List.of("hy", "en", "ru")) {
+            assertEmptyIndex(lang);
+            var preview = blogPreview(lang);
+            assertThat(preview.select("article")).isEmpty();
+            assertThat(preview.select("a").eachAttr("href")).containsExactly("/blog?lang=" + lang);
+            assertThat(preview.text()).contains(ResourceBundle
+                    .getBundle("messages", lang.equals("hy") ? Locale.ROOT : Locale.forLanguageTag(lang))
+                    .getString("blog.empty"));
+        }
     }
 
     @Test
@@ -108,6 +114,47 @@ class BlogControllerTests {
                 .andExpect(content().string(containsString("<time class=\"text-small\" datetime=\"2030-01-02\">2030-01-02</time>")));
         mvc.perform(get("/blog").param("lang", "ru")).andExpect(status().isOk())
                 .andExpect(model().attribute("articles", List.of(card(laterId, "Статья"))));
+    }
+
+    @Test
+    void shouldLimitBlogPreviewAfterFilteringAndReplaceWithdrawnCopyInIndexOrder() throws Exception {
+        var newest = articles.save(new BlogArticle(DATE.plusDays(1)));
+        var earlierId = articles.save(new BlogArticle(DATE));
+        var laterId = articles.save(new BlogArticle(DATE));
+        var oldest = articles.save(new BlogArticle(DATE.minusDays(1)));
+        var draft = articles.save(new BlogArticle(DATE.plusDays(2)));
+        translations.save(new BlogTranslation(draft, EN, "Draft article", null, null));
+        publish(draft, RU, "Другая статья");
+        var englishNewest = publish(newest, EN, "Newest article");
+        publish(newest, RU, "Новая статья");
+        publish(earlierId, EN, "Earlier ID");
+        publish(laterId, EN, "Later ID");
+        publish(oldest, EN, "Oldest article");
+
+        var preview = blogPreview("en");
+        assertThat(preview.select("article h3").eachText())
+                .containsExactly("Newest article", "Later ID", "Earlier ID");
+        assertThat(preview.select("article a").eachAttr("href")).containsExactly(
+                "/blog/" + newest.id() + "?lang=en", "/blog/" + laterId.id() + "?lang=en",
+                "/blog/" + earlierId.id() + "?lang=en");
+        assertThat(preview.select("article time").eachAttr("datetime"))
+                .containsExactly(DATE.plusDays(1).toString(), DATE.toString(), DATE.toString());
+        assertThat(preview.select("article p").eachText())
+                .containsExactly("Newest article summary", "Later ID summary", "Earlier ID summary");
+        assertThat(preview.select("a[href='/blog?lang=en']")).hasSize(1);
+
+        englishNewest.changeStatus(WITHDRAWN);
+        assertThat(blogPreview("en").select("article h3").eachText())
+                .containsExactly("Later ID", "Earlier ID", "Oldest article");
+        assertThat(blogPreview("ru").select("article h3").eachText()).containsExactly("Другая статья", "Новая статья");
+    }
+
+    private Element blogPreview(String language) throws Exception {
+        var response = mvc.perform(get("/").param("lang", language)).andExpect(status().isOk())
+                .andReturn().getResponse();
+        var sections = Jsoup.parse(response.getContentAsString(StandardCharsets.UTF_8)).select("#blog");
+        assertThat(sections).hasSize(1);
+        return sections.getFirst();
     }
 
     @Test

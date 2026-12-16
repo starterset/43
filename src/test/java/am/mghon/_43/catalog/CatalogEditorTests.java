@@ -707,6 +707,35 @@ class CatalogEditorTests {
         }
     }
 
+    @Test
+    void shouldSetAndClearFeaturedAcrossTranslationsAndDetectStaleFeaturedToggle() {
+        long templateId = readyTemplate();
+        publish(templateId, EN);
+        publish(templateId, HY);
+
+        var initial = queries.template(templateId);
+        assertThat(initial.details().featured()).isFalse();
+        assertThat(catalog.homeTours(Locale.ENGLISH, null).cards()).isEmpty();
+        assertThat(catalog.homeTours(Locale.forLanguageTag("hy"), null).cards()).isEmpty();
+
+        var featuredDetails = new TemplateDetails(initial.details().pace(), initial.details().suitableMonths(), true);
+        editor.updateTemplate(templateId, initial, new TemplateValues(featuredDetails, initial.tagIds()));
+        var reloaded = queries.template(templateId);
+        assertThat(reloaded.details().featured()).isTrue();
+        assertThat(catalog.homeTours(Locale.ENGLISH, null).cards()).extracting(CatalogService.HomeTourCard::id)
+                .containsExactly(templateId);
+        assertThat(catalog.homeTours(Locale.forLanguageTag("hy"), null).cards())
+                .extracting(CatalogService.HomeTourCard::id).containsExactly(templateId);
+
+        assertEditError(STALE_EDIT, () -> editor.updateTemplate(templateId, initial,
+                new TemplateValues(DETAILS, initial.tagIds())));
+
+        editor.updateTemplate(templateId, reloaded, new TemplateValues(DETAILS, reloaded.tagIds()));
+        assertThat(queries.template(templateId).details().featured()).isFalse();
+        assertThat(catalog.homeTours(Locale.ENGLISH, null).cards()).isEmpty();
+        assertThat(catalog.homeTours(Locale.forLanguageTag("hy"), null).cards()).isEmpty();
+    }
+
     private Optional<CatalogEditException.Code> raceRate(long templateId, RateValues values,
                                                          CountDownLatch ready, CountDownLatch start)
             throws InterruptedException {

@@ -76,30 +76,25 @@ class SitePageControllerTests {
         assertThat(html).as("Public landmarks for %s", language)
                 .containsSubsequence("href=\"#main-content\"", "<header", "</header>",
                         "<main", "id=\"main-content\"", "</main>", "<footer", "</footer>");
-        for (String element : List.of("header", "footer")) {
-            var region = Pattern.compile("<" + element + "\\b[^>]*>(.*?)</" + element + ">", Pattern.DOTALL)
-                    .matcher(html);
-            assertThat(region.find()).as("%s landmark for %s", element, language).isTrue();
-            String content = region.group(1);
-            assertThat(content).contains("<nav ");
-            assertNavLink(content, element, "staff/login", language, true);
-            for (String key : List.of("tours", "services", "blog")) {
-                assertNavLink(content, element, key, language, true);
-            }
-            assertNavLink(content, element, "", language, true);
-            if (element.equals("footer")) {
-                assertNavLink(content, element, "questionnaire", language, true);
-                assertNavLink(content, element, "callback", language, true);
-                assertThat(content).doesNotContain("href=\"/privacy", "href=\"/cookies", "href=\"/faq", "href=\"/team");
-            }
-            assertNavLink(content, element, ABOUT, language, about);
-            assertNavLink(content, element, CONTACTS, language, contacts);
+        var document = Jsoup.parse(html);
+        assertThat(document.select("header a[href^='/staff'], header a[href^='/about']:not([hreflang]), "
+                + "header a[href^='/contacts']:not([hreflang])"))
+                .isEmpty();
+        String footer = document.select("footer").html();
+        for (String key : List.of("", "staff/login", "tours", "services", "blog", "questionnaire", "callback")) {
+            assertFooterLink(footer, key, language, true);
         }
+        assertFooterLink(footer, ABOUT, language, about);
+        assertFooterLink(footer, CONTACTS, language, contacts);
+        assertThat(document.select("footer a[href='tel:+37410123456'], footer a[href='mailto:agency@example.org']"))
+                .hasSize(contacts ? 2 : 0);
+        assertThat(document.select("footer a[href^='/privacy'], footer a[href^='/cookies'], "
+                + "footer a[href^='/faq'], footer a[href^='/team']")).isEmpty();
     }
 
-    private static void assertNavLink(String region, String element, String key, TourLanguage language, boolean visible) {
-        var link = Pattern.compile("href=\"/" + key + "(?:\\?[^\"]*)?\"").matcher(region);
-        assertThat(link.find()).as("%s %s link for %s", element, key, language).isEqualTo(visible);
+    private static void assertFooterLink(String footer, String key, TourLanguage language, boolean visible) {
+        var link = Pattern.compile("href=\"/" + key + "(?:\\?[^\"]*)?\"").matcher(footer);
+        assertThat(link.find()).as("footer %s link for %s", key, language).isEqualTo(visible);
         if (visible) {
             assertThat(link.group()).isEqualTo("href=\"/" + key + "?lang=" + tag(language) + "\"");
         }
@@ -127,27 +122,16 @@ class SitePageControllerTests {
         String html = page("/", EN);
         assertNavigation(html, EN, false, false);
         var document = Jsoup.parse(html);
-        assertThat(document.select("header a[href='/?lang=en'] img[src='/assets/logo.jpg']"
-                + "[alt='Personalized tours in Armenia and abroad']")).isNotEmpty();
-        assertThat(html).containsSubsequence(
-                "href=\"#main-content\">Skip to main content</a>",
-                "<header",
-                "aria-label=\"Language\"",
-                "</header>",
-                "<main", "id=\"main-content\"",
-                "</main>",
-                "<footer",
-                "href=\"/staff/login?lang=en\"", "Staff login",
-                "<p class=\"font-semibold\">Coming soon</p>",
-                "<li>Privacy</li>", "<li>Cookie Policy</li>", "<li>FAQ</li>", "<li>The Team</li>",
-                "</footer>");
-        assertThat(document.select(
-                "summary.site-language-trigger > img[src='/assets/flag-en.png'][alt=English]")).isNotEmpty();
-        assertThat(Pattern.compile("<body[^>]*>\\s*<a\\b[^>]*href=\"#main-content\"")
-                .matcher(html).find()).isTrue();
-        assertThat(Pattern.compile("<a(?=[^>]*aria-current=\"true\")(?=[^>]*href=\"/\\?lang=en\")[^>]*>"
-                        + "\\s*<img[^>]*alt=\"English\"[^>]*>\\s*</a>")
-                .matcher(html).find()).isTrue();
+        assertThat(document.select("header a[href='/?lang=en'] img[src='/assets/logo.jpg'][alt='']"))
+                .hasSize(1);
+        assertThat(document.select("header .site-logo").text()).isEqualTo("43mghon.am");
+        assertThat(document.select("summary.site-language-trigger > img[src='/assets/flag-en.png'][alt=English]"))
+                .hasSize(1);
+        assertThat(document.select("#language-switch a[hreflang=en][aria-current=true][href='/?lang=en']"
+                + " > img[src='/assets/flag-en.png'][alt=English]")).hasSize(1);
+        assertThat(document.select(".site-footer-coming-soon li").eachText())
+                .containsExactly("Privacy", "Cookie Policy", "FAQ", "The Team");
+        assertThat(document.select("body > a#site-skip-link[href='#main-content']")).hasSize(1);
     }
 
     @ParameterizedTest

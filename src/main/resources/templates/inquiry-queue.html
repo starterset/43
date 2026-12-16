@@ -1,16 +1,17 @@
 <!doctype html>
 <html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(#{inquiry.queue.title})}"></head>
-<body>
+<body class="design-body surface-alabaster">
 <th:block th:replace="~{layout :: header('/staff/agent/inquiries', 'main-content')}"></th:block>
-<main class="shell-main max-w-3xl space-y-6" hx-history="false" id="main-content" tabindex="-1">
-    <h1 class="text-heading font-semibold" th:text="#{inquiry.queue.title}"></h1>
-    <p class="panel" th:if="${inquiries.isEmpty()}" th:text="#{inquiry.queue.empty}"></p>
+<main class="design-container staff-main space-y-6" hx-history="false" id="main-content" tabindex="-1">
+    <a class="button-outline" th:href="@{/staff}" th:text="#{staff.title}"></a>
+    <h1 class="display-heading text-section-title" th:text="#{inquiry.queue.title}"></h1>
+    <p class="design-card surface-white" th:if="${inquiries.isEmpty()}" th:text="#{inquiry.queue.empty}"></p>
     <ul class="space-y-3" th:unless="${inquiries.isEmpty()}">
-        <li class="panel space-y-3 wrap-anywhere" th:each="inquiry : ${inquiries}">
-            <a class="inline-flex min-h-11 items-center text-subheading font-semibold underline"
+        <li class="staff-queue-row design-card surface-white" th:each="inquiry : ${inquiries}">
+            <a class="staff-link design-focus font-semibold"
                th:href="@{/staff/agent/inquiries/{id}(id=${inquiry.id})}" th:text="${inquiry.trip}"></a>
-            <dl class="grid gap-3 sm:grid-cols-2">
+            <dl class="staff-queue-facts grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
                 <div>
                     <dt class="font-semibold" th:text="#{inquiry.partySize}"></dt>
                     <dd th:text="${inquiry.partySize}"></dd>
@@ -25,7 +26,8 @@
                 </div>
                 <div>
                     <dt class="font-semibold" th:text="#{inquiry.workflow.status}"></dt>
-                    <dd th:text="#{${'inquiry.status.' + inquiry.status.name()}}"></dd>
+                    <dd class="editor-status" th:attr="data-status=${inquiry.status.name()}"
+                        th:text="#{${'inquiry.status.' + inquiry.status.name()}}"></dd>
                 </div>
                 <div>
                     <dt class="font-semibold" th:text="#{inquiry.workflow.assignee}"></dt>
@@ -40,7 +42,6 @@
             </dl>
         </li>
     </ul>
-    <a class="underline" th:href="@{/staff}" th:text="#{staff.title}"></a>
 </main>
 <footer th:replace="~{layout :: publicFooter}"></footer>
 </body>
