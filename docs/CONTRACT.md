@@ -8,7 +8,7 @@ and [submission, replay, attribution and notifications](adr/0004-inquiry-submiss
 
 Install the merged baseline with Flyway validation enabled on a fresh PostgreSQL database. Its only migration is
 `V1__baseline.sql`. Retire the original V1–V24 sequence without migrating data or altering databases with old Flyway
-history. Later schema changes use new versioned migrations, including the frontend's featured-tour V2.
+history. Later schema changes use new versioned migrations.
 
 Production starts without tours, editorial tags, or questionnaire content. V1 inserts six structural rows: three fixed
 pace tags, the `about` and `contacts` identities, and the unavailable questionnaire singleton at revision 1. The default

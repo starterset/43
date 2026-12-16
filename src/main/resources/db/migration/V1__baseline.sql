@@ -140,6 +140,7 @@ CREATE TABLE tag (
 CREATE TABLE tour_template (
     id bigint GENERATED ALWAYS AS IDENTITY,
     pace varchar(20),
+    featured boolean DEFAULT false NOT NULL,
     created_by bigint,
     CONSTRAINT tour_template_pace_check CHECK (pace IN ('RELAXED', 'MODERATE', 'ACTIVE')),
     CONSTRAINT tour_template_pkey PRIMARY KEY (id),

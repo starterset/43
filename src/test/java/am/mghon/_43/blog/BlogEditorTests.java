@@ -92,9 +92,9 @@ class BlogEditorTests {
     }
 
     @Test
-    void shouldDeclareTheSliceThatIntroducedEditorRevisionAsABlogDependency() throws IOException {
+    void shouldRecordTheBlogSliceAsMergedInTheDeliveryPlan() throws IOException {
         assertThat(Files.readAllLines(Path.of("docs", "PLAN.md")))
-                .anyMatch(line -> line.matches("## 8\\. Blog · depends on .*\\b7\\b.*"));
+                .anyMatch(line -> line.matches("\\|\\s*8\\. Blog\\s*\\|\\s*Merged\\s*\\|"));
     }
 
     @ParameterizedTest

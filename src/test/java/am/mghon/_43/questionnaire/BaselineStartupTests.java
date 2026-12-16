@@ -80,7 +80,7 @@ class BaselineStartupTests {
         flyway.validate();
         assertThat(flyway.info().applied())
                 .extracting(migration -> migration.getVersion().getVersion())
-                .containsExactly("1", "2");
+                .containsExactly("1");
         assertThat(questions.count()).isZero();
         assertThat(weights.count()).isZero();
         assertThat(templates.count()).isZero();

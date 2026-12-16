@@ -2,10 +2,10 @@ package am.mghon._43.catalog;
 
 import am.mghon._43.PostgresIntegrationTest;
 import jakarta.persistence.EntityManager;
-import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Transactional;
@@ -74,14 +74,13 @@ class CatalogPersistenceTests {
     }
 
     @Test
-    void shouldDefaultExistingAndNewToursToUnfeaturedWhenUpgradingFromBaseline() {
-        var upgrade = Flyway.configure()
-                .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
-                .defaultSchema("featured_upgrade")
-                .locations("classpath:db/migration", "classpath:db/featured-upgrade")
-                .load();
+    void shouldDefaultNewToursToUnfeaturedInBaseline(@Autowired JdbcClient jdbc) {
+        long templateId = jdbc.sql("INSERT INTO tour_template (pace) VALUES ('ACTIVE') RETURNING id")
+                .query(Long.class).single();
 
-        assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(4);
+        assertThat(jdbc.sql("SELECT featured FROM tour_template WHERE id = :id")
+                .param("id", templateId).query(Boolean.class).single()).isFalse();
+        assertSqlState("23502", () -> jdbc.sql("INSERT INTO tour_template (featured) VALUES (NULL)").update());
     }
 
     @Test
