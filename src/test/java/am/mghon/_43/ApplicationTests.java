@@ -177,10 +177,16 @@ class ApplicationTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"hy", "en", "ru"})
-    void shouldKeepTheSameLocalizedSectionLinksOnHomeAndCatalog(String language) throws Exception {
+    void shouldKeepLocalizedSectionLinksAndMarkTheCurrentSection(String language) throws Exception {
         var sections = List.of("tailor", "tours", "process", "services", "blog");
         var destinations = sections.stream().map(id -> "/?lang=" + language + "#" + id).toList();
-        for (String path : List.of("/", "/tours")) {
+        for (String path : List.of("/", "/tours", "/services", "/blog")) {
+            var activeDestination = switch (path) {
+                case "/tours" -> destinations.get(1);
+                case "/services" -> destinations.get(3);
+                case "/blog" -> destinations.get(4);
+                default -> null;
+            };
             mvc.perform(get(path).param("lang", language))
                     .andExpect(status().isOk())
                     .andExpect(hasElement("header details.site-menu > summary"))
@@ -195,6 +201,15 @@ class ApplicationTests {
                                 .containsExactlyElementsOf(destinations);
                         assertThat(document.select(".site-menu-links a").eachAttr("href"))
                                 .containsExactlyElementsOf(destinations);
+                        for (String navigation : List.of(".site-primary-links", ".site-menu-links")) {
+                            var currentLinks = document.select(navigation + " a[aria-current=location]")
+                                    .eachAttr("href");
+                            if (activeDestination == null) {
+                                assertThat(currentLinks).isEmpty();
+                            } else {
+                                assertThat(currentLinks).containsExactly(activeDestination);
+                            }
+                        }
                         if (path.equals("/")) {
                             for (String id : sections) {
                                 assertThat(document.select("body > main #" + id)).hasSize(1);

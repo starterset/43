@@ -18,12 +18,12 @@
         <div class="site-header-inner">
             <a th:replace="~{layout :: brand(${path})}"></a>
             <nav class="site-primary-links" id="site-navigation" th:aria-label="#{pages.nav.header}">
-                <th:block th:replace="~{layout :: sectionLinks}"></th:block>
+                <th:block th:replace="~{layout :: sectionLinks(${path})}"></th:block>
             </nav>
             <details class="site-menu">
                 <summary th:text="#{nav.menu}"></summary>
                 <nav class="site-menu-links" th:aria-label="#{pages.nav.header}">
-                    <th:block th:replace="~{layout :: sectionLinks}"></th:block>
+                    <th:block th:replace="~{layout :: sectionLinks(${path})}"></th:block>
                 </nav>
             </details>
             <div class="site-utility-links">
@@ -50,12 +50,16 @@
     <span><span th:text="#{brand.wordmark}"></span><span class="site-wordmark-domain">.am</span></span>
 </a>
 
-<th:block th:fragment="sectionLinks">
-    <a th:href="@{/(lang=${#locale.language})} + '#tailor'" th:text="#{questionnaire.title}"></a>
-    <a th:href="@{/(lang=${#locale.language})} + '#tours'" th:text="#{nav.browseTours}"></a>
+<th:block th:fragment="sectionLinks(path)">
+    <a th:aria-current="${path != null and (path == '/questionnaire' or #strings.startsWith(path, '/questionnaire/')) ? 'location' : null}"
+       th:href="@{/(lang=${#locale.language})} + '#tailor'" th:text="#{questionnaire.title}"></a>
+    <a th:aria-current="${path != null and (path == '/tours' or #strings.startsWith(path, '/tours/')) ? 'location' : null}"
+       th:href="@{/(lang=${#locale.language})} + '#tours'" th:text="#{nav.browseTours}"></a>
     <a th:href="@{/(lang=${#locale.language})} + '#process'" th:text="#{nav.process}"></a>
-    <a th:href="@{/(lang=${#locale.language})} + '#services'" th:text="#{services.title}"></a>
-    <a th:href="@{/(lang=${#locale.language})} + '#blog'" th:text="#{blog.title}"></a>
+    <a th:aria-current="${path != null and (path == '/services' or #strings.startsWith(path, '/services/')) ? 'location' : null}"
+       th:href="@{/(lang=${#locale.language})} + '#services'" th:text="#{services.title}"></a>
+    <a th:aria-current="${path != null and (path == '/blog' or #strings.startsWith(path, '/blog/')) ? 'location' : null}"
+       th:href="@{/(lang=${#locale.language})} + '#blog'" th:text="#{blog.title}"></a>
 </th:block>
 
 <footer class="site-footer" th:fragment="publicFooter"
