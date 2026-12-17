@@ -242,16 +242,25 @@ class ApplicationTests {
     }
 
     @Test
-    void shouldRenderFourFooterGroupsWithLiveLinksAndPlainTextComingSoonItems() throws Exception {
+    void shouldRenderFiveFooterColumnsWithStaffAccessSeparateFromDirectDesk() throws Exception {
         mvc.perform(get("/").param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(hasElement("body > footer .site-footer-brand a[href='/?lang=en']"))
                 .andExpect(result -> {
-                    var footer = Jsoup.parse(result.getResponse().getContentAsString()).select("body > footer");
-                    assertThat(footer.select(".site-footer-inner > .site-footer-column")).hasSize(4);
+                    var document = Jsoup.parse(result.getResponse().getContentAsString());
+                    var footer = document.select("body > footer");
+                    assertThat(document.select("head link[rel=stylesheet][href='/assets/site-footer.css']"))
+                            .hasSize(1);
+                    assertThat(footer.select(".site-footer-inner > .site-footer-column")).hasSize(5);
                     assertThat(footer.select("a").eachAttr("href")).contains(
                             "/?lang=en", "/tours?lang=en", "/services?lang=en", "/blog?lang=en",
                             "/questionnaire?lang=en", "/callback?lang=en", "/staff/login?lang=en");
+                    assertThat(footer.select(".site-footer-staff a[href='/staff/login?lang=en'] svg[aria-hidden=true]"))
+                            .hasSize(1);
+                    assertThat(footer.select(".site-footer-direct-desk a[href='/staff/login?lang=en']"))
+                            .isEmpty();
+                    assertThat(footer.select(".site-footer-direct-desk a[href='/callback?lang=en']"))
+                            .hasSize(1);
                     assertThat(footer.select(".site-footer-coming-soon > p").eachText()).containsExactly("Coming soon");
                     assertThat(footer.select(".site-footer-coming-soon li").eachText())
                             .containsExactly("Privacy", "Cookie Policy", "FAQ", "The Team");
@@ -285,6 +294,10 @@ class ApplicationTests {
                         "(?s).*body\\{[^}]*min-height:100vh[;}].*"
                                 + "@supports\\s*\\(min-height:100dvh\\)\\s*\\{\\s*body\\{min-height:100dvh[;}].*")))
                 .andExpect(content().string(containsString("body>main{flex-grow:1}")));
+        mvc.perform(get("/assets/site-footer.css")).andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith("text/css"))
+                .andExpect(content().string(containsString(".site-footer-staff-link")))
+                .andExpect(content().string(containsString("repeat(5, minmax(0, 1fr))")));
         mvc.perform(get("/assets/htmx.min.js")).andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.valueOf("text/javascript")))
                 .andExpect(content().string(containsString("2.0.11")));

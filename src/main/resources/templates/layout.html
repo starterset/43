@@ -7,6 +7,7 @@
           name="htmx-config">
     <title th:text="${title}"></title>
     <link rel="stylesheet" th:href="@{/assets/tailwind.css}">
+    <link rel="stylesheet" th:href="@{/assets/site-footer.css}">
     <script defer th:src="@{/assets/htmx.min.js}"></script>
     <script defer th:src="@{/assets/site-header.js}"></script>
 </head>
@@ -94,11 +95,8 @@
                 </ul>
             </div>
         </div>
-        <div class="site-footer-column">
+        <div class="site-footer-column site-footer-direct-desk">
             <h2 th:text="#{pages.nav.directDesk}"></h2>
-            <a th:href="@{${staffAccountName != null ? '/staff' : '/staff/login'}(lang=${#locale.language})}"
-               th:text="${staffAccountName != null} ? #{staff.title} : #{pages.nav.staffLogin}"></a>
-            <p th:if="${staffAccountName != null}" th:text="${staffAccountName}"></p>
             <a th:href="@{/callback(lang=${#locale.language})}" th:text="#{inquiry.title}"></a>
             <th:block th:if="${footerPageKeys.contains('contacts')}">
                 <a th:aria-label="#{${channel.label}} + ' ' + ${channel.value}"
@@ -106,6 +104,20 @@
                    th:text="${channel.value}"></a>
             </th:block>
         </div>
+        <nav class="site-footer-column site-footer-staff"
+             th:aria-label="${staffAccountName != null} ? #{staff.title} : #{pages.nav.staffLogin}">
+            <a class="site-footer-staff-link"
+               th:href="@{${staffAccountName != null ? '/staff' : '/staff/login'}(lang=${#locale.language})}">
+                <svg aria-hidden="true" fill="none" focusable="false" height="20"
+                     stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"
+                     stroke-width="1.75" viewBox="0 0 24 24" width="20">
+                    <circle cx="12" cy="8" r="4"></circle>
+                    <path d="M5 21a7 7 0 0 1 14 0"></path>
+                </svg>
+                <span th:text="${staffAccountName != null} ? #{staff.title} : #{pages.nav.staffLogin}"></span>
+            </a>
+            <p th:if="${staffAccountName != null}" th:text="${staffAccountName}"></p>
+        </nav>
     </div>
 </footer>
 <details class="site-languages" th:fragment="languages(path)">

@@ -56,14 +56,16 @@ the [pinned asset build](../FOUNDATION.md#local-frontend-assets).
   `aria-current="true"`. Below 1024px, use a native navigation disclosure and a callback phone icon with a localized
   accessible name. Keep the primary action visible. Allow the header to grow as needed and retain the measured sticky
   offset for anchor jumps.
-- Use a dark four-column footer. The brand column has the icon, wordmark, **Curated expeditions and bespoke overland
+- Use a dark five-column footer. The brand column has the icon, wordmark, **Curated expeditions and bespoke overland
   travel**, and **14 Pushkin St, Yerevan, Armenia** marked as a temporary address until verified. The Explore column
   links to Home (**Անհատական ուղևորություններ Հայաստանում և արտերկրում**), Tours, Services, and Blog. The Information
   column lists Privacy, Cookie Policy, FAQ, and The Team as coming-soon text and links to About and Contacts when
-  published in the active language. The final column has **Աշխատակիցների մուտք** and **Direct Desk** with callback and
-  published contact details. Use `/staff/login` when signed out and show the workspace link and account identity when
-  signed in. Add a direct questionnaire link in Explore. Stack or wrap columns on small screens, with the brand full
-  width. Use a flex-column body with `min-height: 100vh` then `100dvh` and a growing direct-child `main`.
+  published in the active language. Keep **Direct Desk** in its own column with callback and published contact details.
+  Give **Աշխատակիցների մուտք** a separate column with a staff icon; use `/staff/login` when signed out and show the
+  workspace link and account identity when signed in. Add a direct questionnaire link in Explore. Stack or wrap columns
+  on small screens, with the brand full width. Use a flex-column body with `min-height: 100vh` then `100dvh` and a
+  growing
+  direct-child `main`.
   Share the footer with staff shells and keep it outside HTMX swap targets.
 - Localize interface copy and controls in the Armenian, English, and Russian message bundles. Retain language-switch
   context, publication eligibility, and skip navigation. Keep both landmarks visible when neither editorial page is

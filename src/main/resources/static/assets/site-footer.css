@@ -1,0 +1,15 @@
+.site-footer-staff-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.site-footer-staff-link svg {
+    flex: none;
+}
+
+@media (width >= 1024px) {
+    .site-footer-inner {
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+}
