@@ -1,0 +1,334 @@
+{
+  "services": [
+    {
+      "serviceKey": "dev-service-trip-planning",
+      "order": 10,
+      "status": "PUBLISHED",
+      "copy": {
+        "HY": {
+          "title": "Ճամփորդության պլանավորում",
+          "summary": "<p>Ստեղծում ենք հարմարեցված երթուղու նախնական տարբերակ։</p>",
+          "description": "<p>Ֆիկտիվ փորձնական ծառայություն՝ ուղևորության օրերն ու հետաքրքրությունները համադրելու համար։</p>",
+          "callToAction": "<p>Ուղարկեք ձեր նախընտրությունները, և մենք կպատրաստենք օրինակելի ծրագիր։</p>"
+        },
+        "EN": {
+          "title": "Trip planning",
+          "summary": "<p>We create a tailored first draft of your itinerary.</p>",
+          "description": "<p>A fictional sample service for combining travel dates and interests.</p>",
+          "callToAction": "<p>Share your preferences and we will prepare a sample plan.</p>"
+        },
+        "RU": {
+          "title": "Планирование поездки",
+          "summary": "<p>Составим индивидуальный черновик маршрута.</p>",
+          "description": "<p>Вымышленная демонстрационная услуга для согласования дат и интересов.</p>",
+          "callToAction": "<p>Расскажите о предпочтениях, и мы подготовим примерный план.</p>"
+        }
+      }
+    },
+    {
+      "serviceKey": "dev-service-local-host",
+      "order": 20,
+      "status": "PUBLISHED",
+      "copy": {
+        "HY": {
+          "title": "Տեղական ուղեկցորդ",
+          "summary": "<p>Բացահայտեք քաղաքը տեղական ուղեկցորդի հետ։</p>",
+          "description": "<p>Փորձնական առաջարկ՝ հանգիստ քայլքի և մշակութային կանգառների համար։</p>",
+          "callToAction": "<p>Նշեք նախընտրելի օրը՝ ծանոթացման այց պլանավորելու համար։</p>"
+        },
+        "EN": {
+          "title": "Local host",
+          "summary": "<p>Discover the city with a local host.</p>",
+          "description": "<p>A sample offer for an easy walk and a few cultural stops.</p>",
+          "callToAction": "<p>Choose a preferred day to plan an introductory visit.</p>"
+        },
+        "RU": {
+          "title": "Местный гид",
+          "summary": "<p>Познакомьтесь с городом вместе с местным гидом.</p>",
+          "description": "<p>Демонстрационное предложение для прогулки и культурных остановок.</p>",
+          "callToAction": "<p>Укажите удобный день для ознакомительной прогулки.</p>"
+        }
+      }
+    },
+    {
+      "serviceKey": "dev-service-family-route",
+      "order": 30,
+      "status": "PUBLISHED",
+      "copy": {
+        "HY": {
+          "title": "Ընտանեկան երթուղի",
+          "summary": "<p>Պատրաստում ենք ընտանիքի համար հարմար օրակարգ։</p>",
+          "description": "<p>Ֆիկտիվ ծառայություն՝ տարբեր տարիքի ճանապարհորդների տեմպը հաշվի առնելու համար։</p>",
+          "callToAction": "<p>Կիսվեք խմբի կազմով, որպեսզի օրինակը հարմարեցնենք։</p>"
+        },
+        "EN": {
+          "title": "Family-friendly route",
+          "summary": "<p>We prepare a relaxed day plan for families.</p>",
+          "description": "<p>A fictional service that considers the pace of travelers of different ages.</p>",
+          "callToAction": "<p>Tell us about your group so we can tailor the sample.</p>"
+        },
+        "RU": {
+          "title": "Семейный маршрут",
+          "summary": "<p>Подготовим спокойный план дня для семьи.</p>",
+          "description": "<p>Вымышленная услуга с учетом темпа путешественников разного возраста.</p>",
+          "callToAction": "<p>Расскажите о составе группы, чтобы адаптировать пример.</p>"
+        }
+      }
+    },
+    {
+      "serviceKey": "dev-service-heritage-walk",
+      "order": 40,
+      "status": "PUBLISHED",
+      "copy": {
+        "HY": {
+          "title": "Ժառանգության զբոսանք",
+          "summary": "<p>Կազմակերպում ենք պատմական վայրերի թեմատիկ զբոսանք։</p>",
+          "description": "<p>Փորձնական երթուղին միավորում է ճարտարապետությունն ու տեղական պատմությունները։</p>",
+          "callToAction": "<p>Ընտրեք հետաքրքրող թեման՝ այցի նախնական տարբերակ ստանալու համար։</p>"
+        },
+        "EN": {
+          "title": "Heritage walk",
+          "summary": "<p>We arrange a themed walk through historic places.</p>",
+          "description": "<p>The sample route brings architecture and local stories together.</p>",
+          "callToAction": "<p>Choose a topic to receive a draft visit plan.</p>"
+        },
+        "RU": {
+          "title": "Прогулка по наследию",
+          "summary": "<p>Организуем тематическую прогулку по историческим местам.</p>",
+          "description": "<p>Демонстрационный маршрут объединяет архитектуру и местные истории.</p>",
+          "callToAction": "<p>Выберите тему, чтобы получить предварительный план прогулки.</p>"
+        }
+      }
+    },
+    {
+      "serviceKey": "dev-service-seasonal-draft",
+      "order": 50,
+      "status": "DRAFT",
+      "copy": {
+        "HY": {
+          "title": "Սեզոնային գաղափարների սևագիր",
+          "summary": "<p>Սեզոնային առաջարկի փորձնական կարճ նկարագրություն։</p>",
+          "description": "<p>Չհրապարակված ֆիկտիվ ծառայություն՝ խմբագրական աշխատանքների ստուգման համար։</p>",
+          "callToAction": "<p>Այս սևագիրը նախատեսված է միայն խմբագրի աշխատանքային հոսքի համար։</p>"
+        },
+        "EN": {
+          "title": "Seasonal ideas draft",
+          "summary": "<p>A short sample description for a seasonal offer.</p>",
+          "description": "<p>An unpublished fictional service for checking editorial workflows.</p>",
+          "callToAction": "<p>This draft is only for the editor workflow.</p>"
+        },
+        "RU": {
+          "title": "Черновик сезонных идей",
+          "summary": "<p>Краткое описание сезонного предложения для примера.</p>",
+          "description": "<p>Неопубликованная вымышленная услуга для проверки редакционного процесса.</p>",
+          "callToAction": "<p>Этот черновик предназначен только для работы редактора.</p>"
+        }
+      }
+    }
+  ],
+  "articles": [
+    {
+      "fixtureId": "sample-city-notes",
+      "articleDate": "2026-03-15",
+      "status": "PUBLISHED",
+      "copy": {
+        "HY": {
+          "title": "Քաղաքային նշումներ գարնան համար",
+          "summary": "Փորձնական գրառում՝ քաղաքի գարնանային քայլքի մասին։",
+          "body": "<p>Այս ֆիկտիվ պատմությունը ներկայացնում է հանգիստ առավոտյան զբոսանք։</p><p>Երթուղին ավարտվում է փոքրիկ այգու մոտ։</p>"
+        },
+        "EN": {
+          "title": "Spring notes from the city",
+          "summary": "A sample article about a spring walk through town.",
+          "body": "<p>This fictional story follows a quiet morning stroll.</p><p>The route ends beside a small garden.</p>"
+        },
+        "RU": {
+          "title": "Весенние заметки о городе",
+          "summary": "Демонстрационная статья о весенней прогулке по городу.",
+          "body": "<p>Эта вымышленная история рассказывает о спокойной утренней прогулке.</p><p>Маршрут заканчивается у небольшого сада.</p>"
+        }
+      }
+    },
+    {
+      "fixtureId": "sample-market-morning",
+      "articleDate": "2026-03-15",
+      "status": "PUBLISHED",
+      "copy": {
+        "HY": {
+          "title": "Առավոտ շուկայում",
+          "summary": "Ֆիկտիվ պատմություն՝ տեղական շուկայի գունավոր առավոտի մասին։",
+          "body": "<p>Շուկայի առաջին ժամերին տաղավարները լցվում են մրգերով ու ծաղիկներով։</p><p>Այս փորձնական տեքստը պատկերում է հանդիպում և համտես։</p>"
+        },
+        "EN": {
+          "title": "A morning at the market",
+          "summary": "A fictional story about a colorful morning at a local market.",
+          "body": "<p>Early in the day, the stalls fill with fruit and flowers.</p><p>This sample text imagines a friendly meeting and a tasting.</p>"
+        },
+        "RU": {
+          "title": "Утро на рынке",
+          "summary": "Вымышленная история о ярком утре на местном рынке.",
+          "body": "<p>С первыми часами дня прилавки наполняются фруктами и цветами.</p><p>Этот пример рассказывает о встрече и дегустации.</p>"
+        }
+      }
+    },
+    {
+      "fixtureId": "sample-stone-architecture",
+      "articleDate": "2026-04-02",
+      "status": "PUBLISHED",
+      "copy": {
+        "HY": {
+          "title": "Քարե ճարտարապետության պատմությունը",
+          "summary": "Փորձնական նյութ՝ հին քարաշեն շենքերի դիտարկման մասին։",
+          "body": "<p>Քաղաքի տարբեր անկյուններում քարե պատերը պահպանում են անցյալի հետքերը։</p><p>Հոդվածը ֆիկտիվ է և ծառայում է միայն խմբագրի փորձարկմանը։</p>"
+        },
+        "EN": {
+          "title": "Stories in stone architecture",
+          "summary": "A sample feature about observing historic stone buildings.",
+          "body": "<p>Stone walls across the town preserve traces of earlier days.</p><p>This fictional article is for editor testing only.</p>"
+        },
+        "RU": {
+          "title": "Истории каменной архитектуры",
+          "summary": "Демонстрационный текст о старинных каменных зданиях.",
+          "body": "<p>Каменные стены в разных уголках города хранят следы прошлого.</p><p>Вымышленная статья предназначена только для проверки редактора.</p>"
+        }
+      }
+    },
+    {
+      "fixtureId": "sample-garden-route",
+      "articleDate": "2026-04-18",
+      "status": "PUBLISHED",
+      "copy": {
+        "HY": {
+          "title": "Այգիների միջև քայլք",
+          "summary": "Ֆիկտիվ կարճ ուղեցույց՝ քաղաքի կանաչ անկյուններով։",
+          "body": "<p>Մի քանի փոքր այգիներ միանում են ստվերոտ քայլուղիներով։</p><p>Ընտրեք ձեր տեմպը և կանգ առեք հանգստանալու համար։</p>"
+        },
+        "EN": {
+          "title": "A walk between gardens",
+          "summary": "A fictional short guide to the city's green corners.",
+          "body": "<p>A few small gardens are linked by shaded paths.</p><p>Choose your pace and pause whenever you like.</p>"
+        },
+        "RU": {
+          "title": "Прогулка между садами",
+          "summary": "Вымышленный краткий путеводитель по зеленым уголкам города.",
+          "body": "<p>Несколько небольших садов соединены тенистыми дорожками.</p><p>Выберите свой темп и делайте остановки для отдыха.</p>"
+        }
+      }
+    },
+    {
+      "fixtureId": "sample-craft-workshop",
+      "articleDate": "2026-05-06",
+      "status": "PUBLISHED",
+      "copy": {
+        "HY": {
+          "title": "Արհեստավորի աշխատանոցում",
+          "summary": "Փորձնական պատմություն՝ ձեռագործ իրերի ստեղծման մասին։",
+          "body": "<p>Փոքր աշխատանոցում վարպետը պատրաստում է կավե բաժակներ։</p><p>Այցելուները հետևում են նյութի ձևափոխությանը և հարցեր տալիս։</p>"
+        },
+        "EN": {
+          "title": "Inside a craft workshop",
+          "summary": "A sample story about making handmade objects.",
+          "body": "<p>In a small workshop, an artisan shapes clay cups.</p><p>Visitors watch the material change and ask questions.</p>"
+        },
+        "RU": {
+          "title": "В мастерской ремесленника",
+          "summary": "Демонстрационная история о создании изделий вручную.",
+          "body": "<p>В небольшой мастерской мастер делает глиняные чашки.</p><p>Гости наблюдают за работой и задают вопросы.</p>"
+        }
+      }
+    },
+    {
+      "fixtureId": "sample-lake-draft",
+      "articleDate": "2026-05-21",
+      "status": "DRAFT",
+      "copy": {
+        "HY": {
+          "title": "Լճի ափի սևագիր պատմություն",
+          "summary": "Չհրապարակված ֆիկտիվ հոդվածի կարճ ամփոփում։",
+          "body": "<p>Այս սևագիրը նկարագրում է հանգիստ օր լճի ափին։</p><p>Այն նախատեսված է միայն խմբագրական ստուգման համար։</p>"
+        },
+        "EN": {
+          "title": "Draft story by the lake",
+          "summary": "A short summary for an unpublished fictional article.",
+          "body": "<p>This draft describes a quiet day beside a lake.</p><p>It is only for editorial workflow checks.</p>"
+        },
+        "RU": {
+          "title": "Черновик истории у озера",
+          "summary": "Краткое описание неопубликованной вымышленной статьи.",
+          "body": "<p>Этот черновик описывает спокойный день у озера.</p><p>Текст нужен только для проверки редакционного процесса.</p>"
+        }
+      }
+    },
+    {
+      "fixtureId": "sample-evening-walk-withdrawn",
+      "articleDate": "2026-06-03",
+      "status": "WITHDRAWN",
+      "copy": {
+        "HY": {
+          "title": "Երեկոյան զբոսանքի սևագիր",
+          "summary": "Փորձնական գրառում՝ մայրամուտի մոտ քայլքի մասին։",
+          "body": "<p>Երեկոյան լույսը փոխում է քաղաքի գույները։</p><p>Այս ֆիկտիվ հոդվածը նախատեսված է հրապարակումից հետո հեռացման հոսքը ստուգելու համար։</p>"
+        },
+        "EN": {
+          "title": "Draft of an evening walk",
+          "summary": "A sample post about a walk near sunset.",
+          "body": "<p>Evening light changes the colors of the town.</p><p>This fictional article checks withdrawal after publication.</p>"
+        },
+        "RU": {
+          "title": "Черновик вечерней прогулки",
+          "summary": "Демонстрационная заметка о прогулке на закате.",
+          "body": "<p>Вечерний свет меняет краски города.</p><p>Эта вымышленная статья нужна для проверки снятия с публикации.</p>"
+        }
+      }
+    }
+  ],
+  "pages": {
+    "about": {
+      "copy": {
+        "HY": {
+          "title": "Մեր մասին",
+          "curators": "Մենք հորինված խմբագրական թիմ ենք, որը ներկայացնում է Հայաստանի մշակութային երթուղիները։",
+          "selection": "Այս էջի բովանդակությունը փորձնական է և պահանջում է տեղական խմբագրի ստուգում։"
+        },
+        "EN": {
+          "title": "About our sample team",
+          "curators": "We are a fictional editorial team presenting cultural routes across Armenia.",
+          "selection": "This page copy is sample content and should be reviewed by a local editor."
+        },
+        "RU": {
+          "title": "О нашей демонстрационной команде",
+          "curators": "Мы вымышленная редакционная команда, представляющая культурные маршруты Армении.",
+          "selection": "Этот текст является примером и требует проверки местным редактором."
+        }
+      }
+    },
+    "contacts": {
+      "copy": {
+        "HY": {
+          "title": "Կապ մեզ հետ",
+          "intro": "Մեր հորինված թիմին կարող եք գրել կամ զանգահարել ստորև նշված փորձնական կապուղիներով։",
+          "address": "Երևան, օրինակային փողոց 10",
+          "hours": "Երկուշաբթիից ուրբաթ՝ 10:00–17:00"
+        },
+        "EN": {
+          "title": "Contact our sample team",
+          "intro": "You can write or call our fictional team using the sample channels below.",
+          "address": "10 Example Street, Yerevan",
+          "hours": "Monday to Friday, 10:00–17:00"
+        },
+        "RU": {
+          "title": "Свяжитесь с демонстрационной командой",
+          "intro": "Наша вымышленная команда доступна по указанным ниже тестовым каналам связи.",
+          "address": "Ереван, примерная улица, 10",
+          "hours": "С понедельника по пятницу, 10:00–17:00"
+        }
+      }
+    }
+  },
+  "contacts": {
+    "email": "studio@ararat.example",
+    "phone": "+37410555011",
+    "whatsapp": "+37491555011",
+    "telegram": "@ararat_dev_contact"
+  }
+}

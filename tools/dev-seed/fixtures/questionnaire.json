@@ -1,0 +1,443 @@
+{
+  "notice": "Fictional HY/EN/RU questionnaire fixture. Typical English profile: hiking, moderate pace, comfort budget, family group, and Armenia. With unit mapping and scoring weights, the expected ranked tours are dev-tour-highland-crossing (1), dev-tour-ararat-level-b (3/4), and dev-tour-lake-morning (1/4). The no-match profile selects only zero-weight answers, so its normalized profile is empty and the shortlist is empty.",
+  "scoringWeights": {
+    "dev-interest-hiking": "1.0",
+    "dev-interest-culture": "1.0",
+    "dev-interest-nature": "1.0",
+    "relaxed": "1.0",
+    "moderate": "1.0",
+    "active": "1.0",
+    "dev-budget-value": "1.0",
+    "dev-budget-comfort": "1.0",
+    "dev-group-family": "1.0",
+    "dev-group-small-party": "1.0"
+  },
+  "questions": [
+    {
+      "key": "dev-interests",
+      "category": "INTEREST",
+      "answerType": "MULTIPLE_CHOICE",
+      "order": 10,
+      "active": true,
+      "required": true,
+      "prompts": {
+        "HY": "Ի՞նչն է ձեզ ամենից շատ հետաքրքրում։",
+        "EN": "What interests you most?",
+        "RU": "Что вас интересует больше всего?"
+      },
+      "options": [
+        {
+          "key": "dev-interest-hiking",
+          "order": 10,
+          "active": true,
+          "labels": {
+            "HY": "Քայլարշավներ",
+            "EN": "Hiking",
+            "RU": "Пешие походы"
+          },
+          "mappings": [
+            {
+              "tagCode": "dev-interest-hiking",
+              "weight": "1.0"
+            }
+          ]
+        },
+        {
+          "key": "dev-interest-culture",
+          "order": 20,
+          "active": true,
+          "labels": {
+            "HY": "Մշակույթ և պատմություն",
+            "EN": "Culture and history",
+            "RU": "Культура и история"
+          },
+          "mappings": [
+            {
+              "tagCode": "dev-interest-culture",
+              "weight": "1.0"
+            }
+          ]
+        },
+        {
+          "key": "dev-interest-nature",
+          "order": 30,
+          "active": true,
+          "labels": {
+            "HY": "Բնություն և վայրի կյանք",
+            "EN": "Nature and wildlife",
+            "RU": "Природа и дикая природа"
+          },
+          "mappings": [
+            {
+              "tagCode": "dev-interest-nature",
+              "weight": "1.0"
+            }
+          ]
+        },
+        {
+          "key": "dev-interest-any",
+          "order": 40,
+          "active": true,
+          "labels": {
+            "HY": "Նախապատվություն չկա",
+            "EN": "Any interest",
+            "RU": "Без предпочтений"
+          },
+          "mappings": [
+            {
+              "tagCode": "dev-interest-hiking",
+              "weight": "0.0"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "dev-pace",
+      "category": "PACE",
+      "answerType": "SINGLE_CHOICE",
+      "order": 20,
+      "active": true,
+      "required": true,
+      "prompts": {
+        "HY": "Ի՞նչ տեմպ եք նախընտրում։",
+        "EN": "What pace do you prefer?",
+        "RU": "Какой темп вы предпочитаете?"
+      },
+      "options": [
+        {
+          "key": "dev-pace-relaxed",
+          "order": 10,
+          "active": true,
+          "labels": {
+            "HY": "Հանգիստ",
+            "EN": "Relaxed",
+            "RU": "Спокойный"
+          },
+          "mappings": [
+            {
+              "tagCode": "relaxed",
+              "weight": "1.0"
+            }
+          ]
+        },
+        {
+          "key": "dev-pace-moderate",
+          "order": 20,
+          "active": true,
+          "labels": {
+            "HY": "Չափավոր",
+            "EN": "Moderate",
+            "RU": "Умеренный"
+          },
+          "mappings": [
+            {
+              "tagCode": "moderate",
+              "weight": "1.0"
+            }
+          ]
+        },
+        {
+          "key": "dev-pace-active",
+          "order": 30,
+          "active": true,
+          "labels": {
+            "HY": "Ակտիվ",
+            "EN": "Active",
+            "RU": "Активный"
+          },
+          "mappings": [
+            {
+              "tagCode": "active",
+              "weight": "1.0"
+            }
+          ]
+        },
+        {
+          "key": "dev-pace-any",
+          "order": 40,
+          "active": true,
+          "labels": {
+            "HY": "Տեմպի նախապատվություն չկա",
+            "EN": "Any pace",
+            "RU": "Без предпочтения по темпу"
+          },
+          "mappings": [
+            {
+              "tagCode": "relaxed",
+              "weight": "0.0"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "dev-budget",
+      "category": "BUDGET_BAND",
+      "answerType": "SINGLE_CHOICE",
+      "order": 30,
+      "active": true,
+      "required": true,
+      "prompts": {
+        "HY": "Ո՞ր բյուջեի միջակայքն եք նախընտրում։",
+        "EN": "Which budget range do you prefer?",
+        "RU": "Какой бюджетный диапазон вы предпочитаете?"
+      },
+      "options": [
+        {
+          "key": "dev-budget-value",
+          "order": 10,
+          "active": true,
+          "labels": {
+            "HY": "Հասանելի բյուջե",
+            "EN": "Value budget",
+            "RU": "Экономный бюджет"
+          },
+          "mappings": [
+            {
+              "tagCode": "dev-budget-value",
+              "weight": "1.0"
+            }
+          ]
+        },
+        {
+          "key": "dev-budget-comfort",
+          "order": 20,
+          "active": true,
+          "labels": {
+            "HY": "Հարմարավետ բյուջե",
+            "EN": "Comfort budget",
+            "RU": "Комфортный бюджет"
+          },
+          "mappings": [
+            {
+              "tagCode": "dev-budget-comfort",
+              "weight": "1.0"
+            }
+          ]
+        },
+        {
+          "key": "dev-budget-any",
+          "order": 30,
+          "active": true,
+          "labels": {
+            "HY": "Բյուջեի նախապատվություն չկա",
+            "EN": "Any budget",
+            "RU": "Без предпочтения по бюджету"
+          },
+          "mappings": [
+            {
+              "tagCode": "dev-budget-comfort",
+              "weight": "0.0"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "dev-group-type",
+      "category": "GROUP_TYPE",
+      "answerType": "SINGLE_CHOICE",
+      "order": 40,
+      "active": true,
+      "required": true,
+      "prompts": {
+        "HY": "Ո՞ր խմբով եք ճանապարհորդելու։",
+        "EN": "What kind of group are you traveling with?",
+        "RU": "С какой группой вы путешествуете?"
+      },
+      "options": [
+        {
+          "key": "dev-group-family",
+          "order": 10,
+          "active": true,
+          "labels": {
+            "HY": "Ընտանիք",
+            "EN": "Family",
+            "RU": "Семья"
+          },
+          "mappings": [
+            {
+              "tagCode": "dev-group-family",
+              "weight": "1.0"
+            }
+          ]
+        },
+        {
+          "key": "dev-group-small-party",
+          "order": 20,
+          "active": true,
+          "labels": {
+            "HY": "Փոքր խումբ",
+            "EN": "Small group",
+            "RU": "Небольшая группа"
+          },
+          "mappings": [
+            {
+              "tagCode": "dev-group-small-party",
+              "weight": "1.0"
+            }
+          ]
+        },
+        {
+          "key": "dev-group-any",
+          "order": 30,
+          "active": true,
+          "labels": {
+            "HY": "Խմբի նախապատվություն չկա",
+            "EN": "Any group type",
+            "RU": "Без предпочтения по типу группы"
+          },
+          "mappings": [
+            {
+              "tagCode": "dev-group-family",
+              "weight": "0.0"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "traveler-region",
+      "category": "REGION",
+      "answerType": "SINGLE_CHOICE",
+      "order": 50,
+      "active": true,
+      "required": false,
+      "prompts": {
+        "HY": "Ո՞ր ուղղությունն եք նախընտրում։",
+        "EN": "Which destination do you prefer?",
+        "RU": "Какое направление вы предпочитаете?"
+      },
+      "options": [
+        {
+          "key": "no-preference",
+          "order": 10,
+          "active": true,
+          "labels": {
+            "HY": "Նախապատվություն չկա",
+            "EN": "No preference",
+            "RU": "Без предпочтений"
+          },
+          "target": null,
+          "mappings": []
+        },
+        {
+          "key": "dev-region-arpi",
+          "order": 20,
+          "active": true,
+          "labels": {
+            "HY": "Արփիի բարձրավանդակ",
+            "EN": "Arpi Highlands",
+            "RU": "Нагорье Арпи"
+          },
+          "target": {
+            "kind": "region",
+            "key": "dev-region-arpi-highlands"
+          },
+          "mappings": []
+        },
+        {
+          "key": "dev-country-armenia",
+          "order": 30,
+          "active": true,
+          "labels": {
+            "HY": "Հայաստան",
+            "EN": "Armenia",
+            "RU": "Армения"
+          },
+          "target": {
+            "kind": "country",
+            "key": "dev-country-armenia"
+          },
+          "mappings": []
+        },
+        {
+          "key": "dev-subregion-shirak",
+          "order": 40,
+          "active": true,
+          "labels": {
+            "HY": "Շիրակի սարահարթ",
+            "EN": "Shirak Plateau",
+            "RU": "Ширакское плато"
+          },
+          "target": {
+            "kind": "subregion",
+            "key": "dev-subregion-shirak"
+          },
+          "mappings": []
+        }
+      ]
+    },
+    {
+      "key": "dev-travel-dates",
+      "category": "TRAVEL_DATES",
+      "answerType": "DATE_OR_MONTH",
+      "order": 60,
+      "active": true,
+      "required": false,
+      "prompts": {
+        "HY": "Ե՞րբ եք ցանկանում ճանապարհորդել։",
+        "EN": "When would you like to travel?",
+        "RU": "Когда вы хотели бы отправиться в поездку?"
+      },
+      "options": []
+    }
+  ],
+  "profiles": {
+    "typical": {
+      "language": "EN",
+      "selections": {
+        "dev-interests": [
+          "dev-interest-hiking"
+        ],
+        "dev-pace": [
+          "dev-pace-moderate"
+        ],
+        "dev-budget": [
+          "dev-budget-comfort"
+        ],
+        "dev-group-type": [
+          "dev-group-family"
+        ],
+        "traveler-region": [
+          "dev-country-armenia"
+        ],
+        "dev-travel-dates": []
+      },
+      "expectedTourKeys": [
+        "dev-tour-highland-crossing",
+        "dev-tour-ararat-level-b",
+        "dev-tour-lake-morning"
+      ],
+      "expectedScores": [
+        "1",
+        "3/4",
+        "1/4"
+      ]
+    },
+    "noMatch": {
+      "language": "EN",
+      "selections": {
+        "dev-interests": [
+          "dev-interest-any"
+        ],
+        "dev-pace": [
+          "dev-pace-any"
+        ],
+        "dev-budget": [
+          "dev-budget-any"
+        ],
+        "dev-group-type": [
+          "dev-group-any"
+        ],
+        "traveler-region": [
+          "no-preference"
+        ],
+        "dev-travel-dates": []
+      },
+      "expectedTourKeys": [],
+      "reason": "Every selected scoring mapping has explicit weight 0.0; the normalized profile has no positive weights."
+    }
+  }
+}

@@ -1,0 +1,741 @@
+{
+  "notice": "These fictional fixtures are not the 12 launch tours requiring external sign-off. HY/EN/RU copy is placeholder text and needs native-speaker review.",
+  "tags": [
+    {
+      "code": "dev-interest-hiking",
+      "category": "INTEREST",
+      "labels": {
+        "HY": "Լեռնային քայլարշավներ",
+        "EN": "Hiking",
+        "RU": "Пешие походы"
+      }
+    },
+    {
+      "code": "dev-interest-culture",
+      "category": "INTEREST",
+      "labels": {
+        "HY": "Մշակույթ և պատմություն",
+        "EN": "Culture and history",
+        "RU": "Культура и история"
+      }
+    },
+    {
+      "code": "dev-interest-nature",
+      "category": "INTEREST",
+      "labels": {
+        "HY": "Բնություն և վայրի կյանք",
+        "EN": "Nature and wildlife",
+        "RU": "Природа и дикая жизнь"
+      }
+    },
+    {
+      "code": "dev-budget-value",
+      "category": "BUDGET_BAND",
+      "labels": {
+        "HY": "Հասանելի բյուջե",
+        "EN": "Value budget",
+        "RU": "Экономный бюджет"
+      }
+    },
+    {
+      "code": "dev-budget-comfort",
+      "category": "BUDGET_BAND",
+      "labels": {
+        "HY": "Հարմարավետ բյուջե",
+        "EN": "Comfort budget",
+        "RU": "Комфортный бюджет"
+      }
+    },
+    {
+      "code": "dev-group-family",
+      "category": "GROUP_TYPE",
+      "labels": {
+        "HY": "Ընտանիք",
+        "EN": "Family",
+        "RU": "Семья"
+      }
+    },
+    {
+      "code": "dev-group-small-party",
+      "category": "GROUP_TYPE",
+      "labels": {
+        "HY": "Փոքր խումբ",
+        "EN": "Small group",
+        "RU": "Небольшая группа"
+      }
+    }
+  ],
+  "destinations": [
+    {
+      "key": "dev-region-arpi-highlands",
+      "names": {
+        "HY": "Արփիի բարձրավանդակ",
+        "EN": "Arpi Highlands",
+        "RU": "Нагорье Арпи"
+      },
+      "displayOrder": 10,
+      "countries": [
+        {
+          "key": "dev-country-armenia",
+          "names": {
+            "HY": "Հայաստան",
+            "EN": "Armenia",
+            "RU": "Армения"
+          },
+          "displayOrder": 10,
+          "subregions": [
+            {
+              "key": "dev-subregion-shirak",
+              "names": {
+                "HY": "Շիրակի սարահարթ",
+                "EN": "Shirak Plateau",
+                "RU": "Ширакское плато"
+              },
+              "displayOrder": 10
+            }
+          ]
+        },
+        {
+          "key": "dev-country-georgia",
+          "names": {
+            "HY": "Վրաստան",
+            "EN": "Georgia",
+            "RU": "Грузия"
+          },
+          "displayOrder": 20,
+          "subregions": []
+        }
+      ]
+    },
+    {
+      "key": "dev-region-black-sea-trails",
+      "names": {
+        "HY": "Սևծովյան արահետներ",
+        "EN": "Black Sea Trails",
+        "RU": "Черноморские тропы"
+      },
+      "displayOrder": 20,
+      "countries": [
+        {
+          "key": "dev-country-turkey",
+          "names": {
+            "HY": "Թուրքիա",
+            "EN": "Türkiye",
+            "RU": "Турция"
+          },
+          "displayOrder": 10,
+          "subregions": []
+        },
+        {
+          "key": "dev-country-bulgaria",
+          "names": {
+            "HY": "Բուլղարիա",
+            "EN": "Bulgaria",
+            "RU": "Болгария"
+          },
+          "displayOrder": 20,
+          "subregions": []
+        }
+      ]
+    },
+    {
+      "key": "dev-region-mediterranean-routes",
+      "names": {
+        "HY": "Միջերկրածովյան ուղիներ",
+        "EN": "Mediterranean Routes",
+        "RU": "Средиземноморские маршруты"
+      },
+      "displayOrder": 30,
+      "countries": [
+        {
+          "key": "dev-country-greece",
+          "names": {
+            "HY": "Հունաստան",
+            "EN": "Greece",
+            "RU": "Греция"
+          },
+          "displayOrder": 10,
+          "subregions": [
+            {
+              "key": "dev-subregion-naxos",
+              "names": {
+                "HY": "Նաքսոսի ներքին շրջան",
+                "EN": "Inland Naxos",
+                "RU": "Внутренний Наксос"
+              },
+              "displayOrder": 10
+            }
+          ]
+        },
+        {
+          "key": "dev-country-italy",
+          "names": {
+            "HY": "Իտալիա",
+            "EN": "Italy",
+            "RU": "Италия"
+          },
+          "displayOrder": 20,
+          "subregions": []
+        }
+      ]
+    }
+  ],
+  "copy": {
+    "HY": {
+      "summary": "<p>Փորձնական ամփոփում՝ հայերեն տեղայնացման և խմբագրման ձևերը ստուգելու համար։</p>",
+      "whomItSuits": "<p>Հարմար է փորձնական երթուղիներ ուսումնասիրող ճանապարհորդների համար։</p>",
+      "signatureExperience": "<p>Տեղական բնապատկերների և մշակույթի մասին փորձնական պատմություն։</p>",
+      "itinerary": "<p>Օրը սկսվում է հանգիստ քայլքով և ավարտվում տեղական համտեսով։</p>"
+    },
+    "EN": {
+      "summary": "<p>Placeholder summary for checking English localization and editor forms.</p>",
+      "whomItSuits": "<p>For travelers exploring sample itineraries and destinations.</p>",
+      "signatureExperience": "<p>A sample story about local landscapes and culture.</p>",
+      "itinerary": "<p>Begin with an easy walk and finish with a local tasting.</p>"
+    },
+    "RU": {
+      "summary": "<p>Пример описания для проверки русской локализации и форм редактора.</p>",
+      "whomItSuits": "<p>Для путешественников, изучающих тестовые маршруты и направления.</p>",
+      "signatureExperience": "<p>Пример рассказа о местных пейзажах и культуре.</p>",
+      "itinerary": "<p>Начните день с лёгкой прогулки и завершите местной дегустацией.</p>"
+    }
+  },
+  "tours": [
+    {
+      "key": "dev-tour-ararat-level-b",
+      "featured": true,
+      "pace": "MODERATE",
+      "months": [
+        5
+      ],
+      "tags": [
+        "dev-interest-hiking",
+        "dev-budget-comfort",
+        "dev-group-small-party"
+      ],
+      "countries": [
+        "dev-country-armenia"
+      ],
+      "subregions": [
+        "dev-subregion-shirak"
+      ],
+      "titles": {
+        "HY": "Արարատի լեռնային ուղին",
+        "EN": "Ararat ridge trail",
+        "RU": "Тропа хребта Арарат"
+      },
+      "statuses": {
+        "HY": "PUBLISHED",
+        "EN": "PUBLISHED",
+        "RU": "PUBLISHED"
+      },
+      "itinerary": {
+        "HY": "<p>Քայլեք արահետով՝ [[dev-guided-walk|ուղեկցվող լեռնային քայլք]]։</p>",
+        "EN": "<p>Follow the trail with a [[dev-guided-walk|guided mountain walk]].</p>",
+        "RU": "<p>Пройдите по тропе с [[dev-guided-walk|горной прогулкой с гидом]].</p>"
+      },
+      "rates": [
+        {
+          "startDate": "2027-05-01",
+          "endDate": "2027-05-31",
+          "amountAmd": 100000
+        }
+      ],
+      "levelBExample": {
+        "travelers": 4,
+        "baseAmd": 100000,
+        "swapDeltaAmd": -15000,
+        "extraDeltaAmd": 7002,
+        "expectedTotalAmd": 92002,
+        "expectedPerPersonAmd": 23001
+      },
+      "options": [
+        {
+          "optionKey": "dev-guided-walk",
+          "kind": "SUBSTITUTION",
+          "activityKey": "dev-guided-walk",
+          "labels": {
+            "HY": "Այլընտրանքային քայլք",
+            "EN": "Guided walk swap",
+            "RU": "Замена на прогулку с гидом"
+          },
+          "deltaAmd": -15000
+        },
+        {
+          "optionKey": "dev-local-tasting",
+          "kind": "EXTRA",
+          "activityKey": "",
+          "labels": {
+            "HY": "Տեղական համտես",
+            "EN": "Local tasting extra",
+            "RU": "Дополнительная дегустация"
+          },
+          "deltaAmd": 7002
+        }
+      ]
+    },
+    {
+      "key": "dev-tour-colchis-spring",
+      "featured": true,
+      "pace": "RELAXED",
+      "months": [
+        5
+      ],
+      "tags": [
+        "dev-interest-culture",
+        "dev-budget-value",
+        "dev-group-family"
+      ],
+      "countries": [
+        "dev-country-georgia"
+      ],
+      "subregions": [],
+      "titles": {
+        "HY": "Կոլխիդայի գարնանային այգիներ",
+        "EN": "Colchis spring gardens",
+        "RU": "Весенние сады Колхиды"
+      },
+      "statuses": {
+        "HY": "PUBLISHED",
+        "EN": "PUBLISHED",
+        "RU": "PUBLISHED"
+      },
+      "rates": [
+        {
+          "startDate": "2027-05-01",
+          "endDate": "2027-05-31",
+          "amountAmd": 78500
+        }
+      ],
+      "options": []
+    },
+    {
+      "key": "dev-tour-black-sea-gap",
+      "featured": true,
+      "pace": "ACTIVE",
+      "months": [
+        6
+      ],
+      "tags": [
+        "dev-interest-hiking",
+        "dev-budget-value",
+        "dev-group-small-party"
+      ],
+      "countries": [
+        "dev-country-turkey"
+      ],
+      "subregions": [],
+      "titles": {
+        "HY": "Սևծովյան ժայռերի արահետ",
+        "EN": "Black Sea cliff path",
+        "RU": "Тропа черноморских скал"
+      },
+      "statuses": {
+        "HY": "PUBLISHED",
+        "EN": "PUBLISHED",
+        "RU": "PUBLISHED"
+      },
+      "rates": [
+        {
+          "startDate": "2027-06-01",
+          "endDate": "2027-06-14",
+          "amountAmd": 91000
+        },
+        {
+          "startDate": "2027-06-16",
+          "endDate": "2027-06-30",
+          "amountAmd": 91000
+        }
+      ],
+      "options": []
+    },
+    {
+      "key": "dev-tour-rose-valley-ranges",
+      "featured": true,
+      "pace": "RELAXED",
+      "months": [
+        1
+      ],
+      "tags": [
+        "dev-interest-culture",
+        "dev-budget-comfort",
+        "dev-group-family"
+      ],
+      "countries": [
+        "dev-country-bulgaria"
+      ],
+      "subregions": [],
+      "titles": {
+        "HY": "Վարդերի հովտի ձմեռային ուղի",
+        "EN": "Winter route in the Rose Valley",
+        "RU": "Зимний маршрут в Долине роз"
+      },
+      "statuses": {
+        "HY": "PUBLISHED",
+        "EN": "PUBLISHED",
+        "RU": "PUBLISHED"
+      },
+      "rates": [
+        {
+          "startDate": "2027-01-01",
+          "endDate": "2027-01-15",
+          "amountAmd": 64000
+        },
+        {
+          "startDate": "2027-01-16",
+          "endDate": "2027-01-31",
+          "amountAmd": 66000
+        }
+      ],
+      "options": []
+    },
+    {
+      "key": "dev-tour-olive-terraces-no-rates",
+      "featured": true,
+      "pace": "MODERATE",
+      "months": [
+        9
+      ],
+      "tags": [
+        "dev-interest-nature",
+        "dev-budget-comfort",
+        "dev-group-small-party"
+      ],
+      "countries": [
+        "dev-country-greece"
+      ],
+      "subregions": [],
+      "titles": {
+        "HY": "Ձիթենիների հին արահետը",
+        "EN": "The old olive trail",
+        "RU": "Старая оливковая тропа"
+      },
+      "statuses": {
+        "HY": "PUBLISHED",
+        "EN": "PUBLISHED",
+        "RU": "PUBLISHED"
+      },
+      "rates": [],
+      "options": []
+    },
+    {
+      "key": "dev-tour-apennine-wildflowers",
+      "featured": true,
+      "pace": "ACTIVE",
+      "months": [
+        7
+      ],
+      "tags": [
+        "dev-interest-nature",
+        "dev-budget-value",
+        "dev-group-small-party"
+      ],
+      "countries": [
+        "dev-country-italy"
+      ],
+      "subregions": [],
+      "titles": {
+        "HY": "Ապենինների վայրի ծաղիկները",
+        "EN": "Apennine wildflowers",
+        "RU": "Дикие цветы Апеннин"
+      },
+      "statuses": {
+        "HY": "PUBLISHED",
+        "EN": "PUBLISHED",
+        "RU": "DRAFT"
+      },
+      "rates": [
+        {
+          "startDate": "2027-07-01",
+          "endDate": "2027-07-31",
+          "amountAmd": 112000
+        }
+      ],
+      "options": []
+    },
+    {
+      "key": "dev-tour-highland-crossing",
+      "featured": true,
+      "pace": "MODERATE",
+      "months": [
+        8
+      ],
+      "tags": [
+        "dev-interest-hiking",
+        "dev-interest-culture",
+        "dev-budget-comfort",
+        "dev-group-family"
+      ],
+      "countries": [
+        "dev-country-armenia",
+        "dev-country-georgia"
+      ],
+      "subregions": [],
+      "titles": {
+        "HY": "Երկու հովիտների անցումը",
+        "EN": "Crossing the two valleys",
+        "RU": "Переход через две долины"
+      },
+      "statuses": {
+        "HY": "PUBLISHED",
+        "EN": "PUBLISHED",
+        "RU": "PUBLISHED"
+      },
+      "rates": [
+        {
+          "startDate": "2027-08-01",
+          "endDate": "2027-08-31",
+          "amountAmd": 134000
+        }
+      ],
+      "options": []
+    },
+    {
+      "key": "dev-tour-unassigned-draft",
+      "featured": true,
+      "pace": "RELAXED",
+      "months": [
+        4
+      ],
+      "tags": [
+        "dev-interest-culture",
+        "dev-budget-value",
+        "dev-group-family"
+      ],
+      "countries": [],
+      "subregions": [],
+      "titles": {
+        "HY": "Անվերնագիր փորձնական ուղևորություն",
+        "EN": "Unassigned sample journey",
+        "RU": "Неназначенное тестовое путешествие"
+      },
+      "statuses": {
+        "HY": "DRAFT",
+        "EN": "DRAFT",
+        "RU": "DRAFT"
+      },
+      "rates": [],
+      "options": []
+    },
+    {
+      "key": "dev-tour-lake-morning",
+      "featured": true,
+      "pace": "RELAXED",
+      "months": [
+        4,
+        5
+      ],
+      "tags": [
+        "dev-interest-nature",
+        "dev-budget-value",
+        "dev-group-family"
+      ],
+      "countries": [
+        "dev-country-armenia"
+      ],
+      "subregions": [],
+      "titles": {
+        "HY": "Առավոտյան լճի ափին",
+        "EN": "By the lake at dawn",
+        "RU": "У озера на рассвете"
+      },
+      "statuses": {
+        "HY": "PUBLISHED",
+        "EN": "PUBLISHED",
+        "RU": "PUBLISHED"
+      },
+      "rates": [
+        {
+          "startDate": "2027-04-01",
+          "endDate": "2027-05-31",
+          "amountAmd": 72000
+        }
+      ],
+      "options": []
+    },
+    {
+      "key": "dev-tour-old-town-lanterns",
+      "featured": false,
+      "pace": "RELAXED",
+      "months": [
+        10
+      ],
+      "tags": [
+        "dev-interest-culture",
+        "dev-budget-comfort",
+        "dev-group-small-party"
+      ],
+      "countries": [
+        "dev-country-turkey"
+      ],
+      "subregions": [],
+      "titles": {
+        "HY": "Հին քաղաքի լապտերները",
+        "EN": "Lanterns of the old town",
+        "RU": "Фонари старого города"
+      },
+      "statuses": {
+        "HY": "PUBLISHED",
+        "EN": "PUBLISHED",
+        "RU": "PUBLISHED"
+      },
+      "rates": [
+        {
+          "startDate": "2027-10-01",
+          "endDate": "2027-10-31",
+          "amountAmd": 88000
+        }
+      ],
+      "options": []
+    },
+    {
+      "key": "dev-tour-pine-forest-loop",
+      "featured": false,
+      "pace": "ACTIVE",
+      "months": [
+        6,
+        7
+      ],
+      "tags": [
+        "dev-interest-hiking",
+        "dev-interest-nature",
+        "dev-budget-value",
+        "dev-group-small-party"
+      ],
+      "countries": [
+        "dev-country-bulgaria"
+      ],
+      "subregions": [],
+      "titles": {
+        "HY": "Սոճու անտառի շրջանաձև ուղին",
+        "EN": "Pine forest loop",
+        "RU": "Кольцевой маршрут по сосновому лесу"
+      },
+      "statuses": {
+        "HY": "PUBLISHED",
+        "EN": "PUBLISHED",
+        "RU": "PUBLISHED"
+      },
+      "rates": [
+        {
+          "startDate": "2027-06-01",
+          "endDate": "2027-07-31",
+          "amountAmd": 99000
+        }
+      ],
+      "options": []
+    },
+    {
+      "key": "dev-tour-island-stone-villages",
+      "featured": false,
+      "pace": "MODERATE",
+      "months": [
+        5,
+        6
+      ],
+      "tags": [
+        "dev-interest-culture",
+        "dev-interest-nature",
+        "dev-budget-comfort",
+        "dev-group-family"
+      ],
+      "countries": [
+        "dev-country-greece"
+      ],
+      "subregions": [
+        "dev-subregion-naxos"
+      ],
+      "titles": {
+        "HY": "Կղզու քարե գյուղերը",
+        "EN": "Island stone villages",
+        "RU": "Каменные деревни острова"
+      },
+      "statuses": {
+        "HY": "PUBLISHED",
+        "EN": "PUBLISHED",
+        "RU": "PUBLISHED"
+      },
+      "rates": [
+        {
+          "startDate": "2027-05-01",
+          "endDate": "2027-06-30",
+          "amountAmd": 105000
+        }
+      ],
+      "options": []
+    },
+    {
+      "key": "dev-tour-river-borderlands",
+      "featured": false,
+      "pace": "MODERATE",
+      "months": [
+        9,
+        10
+      ],
+      "tags": [
+        "dev-interest-hiking",
+        "dev-budget-value",
+        "dev-group-small-party"
+      ],
+      "countries": [
+        "dev-country-georgia",
+        "dev-country-italy"
+      ],
+      "subregions": [],
+      "titles": {
+        "HY": "Գետերի սահմանային ուղիները",
+        "EN": "River borderland routes",
+        "RU": "Речные маршруты пограничья"
+      },
+      "statuses": {
+        "HY": "PUBLISHED",
+        "EN": "PUBLISHED",
+        "RU": "PUBLISHED"
+      },
+      "rates": [
+        {
+          "startDate": "2027-09-01",
+          "endDate": "2027-10-31",
+          "amountAmd": 121000
+        }
+      ],
+      "options": []
+    },
+    {
+      "key": "dev-tour-saffron-market",
+      "featured": false,
+      "pace": "RELAXED",
+      "months": [
+        11
+      ],
+      "tags": [
+        "dev-interest-culture",
+        "dev-budget-value",
+        "dev-group-family"
+      ],
+      "countries": [
+        "dev-country-turkey",
+        "dev-country-greece"
+      ],
+      "subregions": [],
+      "titles": {
+        "HY": "Զաֆրանի շուկայի օր",
+        "EN": "A day at the saffron market",
+        "RU": "День на шафрановом рынке"
+      },
+      "statuses": {
+        "HY": "PUBLISHED",
+        "EN": "PUBLISHED",
+        "RU": "PUBLISHED"
+      },
+      "rates": [
+        {
+          "startDate": "2027-11-01",
+          "endDate": "2027-11-30",
+          "amountAmd": 69000
+        }
+      ],
+      "options": []
+    }
+  ]
+}
