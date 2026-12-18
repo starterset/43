@@ -551,7 +551,13 @@ class BlogControllerTests {
             assertThat(toolbar.attr("aria-label")).isEqualTo(bundle.getString("editor.richText.toolbar"));
             assertThat(toolbar.select("[data-rt-cmd=bold]").attr("aria-label"))
                     .isEqualTo(bundle.getString("editor.richText.bold"));
-            assertThat(page.select("[data-rich-text-link-apply]").text())
+            assertThat(toolbar.select("button[type=button][data-rt-cmd=clean]").attr("aria-label"))
+                    .isEqualTo(bundle.getString("editor.richText.clearFormatting"));
+            var linkDialog = page.selectFirst("dialog[data-rich-text-link-dialog]:not([open])");
+            assertThat(linkDialog).isNotNull();
+            assertThat(linkDialog.attr("aria-label")).isEqualTo(bundle.getString("editor.richText.linkDialog"));
+            assertThat(linkDialog.select("input#editor-link-url-body[autofocus]")).hasSize(1);
+            assertThat(linkDialog.select("button[type=button][data-rich-text-link-apply]").text())
                     .isEqualTo(bundle.getString("editor.richText.linkApply"));
         }
 

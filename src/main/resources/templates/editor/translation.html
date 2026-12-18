@@ -96,13 +96,13 @@
                                 <span aria-hidden="true">&times;</span>
                             </button>
                         </div>
-                        <div class="rich-text-link-dialog space-y-2" data-rich-text-link-dialog hidden
-                             role="region" th:aria-label="#{editor.richText.linkDialog}">
+                        <dialog class="rich-text-link-dialog space-y-2" data-rich-text-link-dialog
+                                th:aria-label="#{editor.richText.linkDialog}">
                             <div>
                                 <label th:for="${'editor-link-url-' + field}"
                                        th:text="#{editor.richText.linkUrl}"></label>
                                 <input class="field" data-rich-text-link-input th:id="${'editor-link-url-' + field}"
-                                       th:placeholder="#{editor.richText.linkPlaceholder}" type="url">
+                                       autofocus th:placeholder="#{editor.richText.linkPlaceholder}" type="url">
                                 <p class="field-error" data-rich-text-link-error hidden role="alert"></p>
                             </div>
                             <div class="editor-actions">
@@ -113,7 +113,7 @@
                                 <button class="button-secondary" data-rich-text-link-cancel th:text="#{editor.richText.linkCancel}"
                                         type="button"></button>
                             </div>
-                        </div>
+                        </dialog>
                         <div class="rich-text-editor" data-rich-text-editor></div>
                     </div>
                     <textarea class="field" data-rich-text-source rows="8" th:attr="aria-invalid=${hasFieldErr or hasDomainErr ? true : null},

@@ -133,7 +133,8 @@
         const linkRemove = container.querySelector("[data-rich-text-link-remove]");
         const linkCancel = container.querySelector("[data-rich-text-link-cancel]");
 
-        if (!textarea || !shell || !toolbar || !editorHost) {
+        if (!textarea || !shell || !toolbar || !editorHost
+            || !linkDialog || !linkInput || !linkError || !linkApply || !linkRemove || !linkCancel) {
             return;
         }
 
@@ -206,100 +207,112 @@
             });
         };
 
-        let savedRange = null;
+        let linkSelection;
 
-        const clearLinkError = () => {
-            if (!linkError || !linkInput) {
+        const readSelection = () => {
+            quill.focus({preventScroll: true});
+            const range = quill.getSelection() ?? {index: Math.max(0, quill.getLength() - 1), length: 0};
+            return {range, backward: window.getSelection().direction === "backward"};
+        };
+
+        const restoreSelectionDirection = (backward) => {
+            const selection = window.getSelection();
+            if (backward && selection.direction === "forward") {
+                selection.setBaseAndExtent(selection.focusNode, selection.focusOffset,
+                    selection.anchorNode, selection.anchorOffset);
+            }
+        };
+
+        const revealCaret = () => {
+            const selection = window.getSelection();
+            if (!quill.root.contains(selection.focusNode)) {
                 return;
             }
+            const caretRange = document.createRange();
+            caretRange.setStart(selection.focusNode, selection.focusOffset);
+            const caret = caretRange.getClientRects()[0];
+            if (!caret) {
+                return;
+            }
+            const viewport = window.visualViewport;
+            const viewportTop = viewport?.offsetTop ?? 0;
+            const viewportBottom = viewportTop + (viewport?.height ?? window.innerHeight);
+            const headerBottom = document.querySelector(".site-header")?.getBoundingClientRect().bottom ?? 0;
+            const visibleTop = Math.max(viewportTop, headerBottom);
+            if (caret.top < visibleTop) {
+                window.scrollBy({top: caret.top - visibleTop, behavior: "instant"});
+            } else if (caret.bottom > viewportBottom) {
+                window.scrollBy({top: caret.bottom - viewportBottom, behavior: "instant"});
+            }
+        };
+
+        const clearLinkError = () => {
             linkError.textContent = "";
             linkError.hidden = true;
             linkInput.removeAttribute("aria-invalid");
         };
 
-        const closeLinkDialog = (focusTarget) => {
-            if (!linkDialog) {
-                return;
-            }
+        const closeLinkDialog = () => {
+            const {range, backward} = linkSelection;
             clearLinkError();
-            linkDialog.hidden = true;
-            if (focusTarget === "editor") {
-                quill.focus();
-                if (savedRange) {
-                    quill.setSelection(savedRange.index, savedRange.length, "silent");
-                }
-            } else if (focusTarget instanceof HTMLElement) {
-                focusTarget.focus();
-            }
+            linkInput.value = "";
+            linkDialog.close();
+            quill.focus({preventScroll: true});
+            quill.setSelection(range.index, range.length, "silent");
+            restoreSelectionDirection(backward);
+            updateToolbarState();
+            revealCaret();
         };
 
         const openLinkDialog = () => {
-            if (!linkDialog || !linkInput) {
-                return;
-            }
-            const range = quill.getSelection(true) ?? {index: Math.max(0, quill.getLength() - 1), length: 0};
-            savedRange = range;
-            const format = quill.getFormat(range);
+            linkSelection = readSelection();
+            const format = quill.getFormat(linkSelection.range);
             const existing = typeof format.link === "string" ? format.link : "";
             linkInput.value = existing;
-            if (linkRemove) {
-                linkRemove.hidden = !existing;
-            }
+            linkRemove.hidden = !existing;
             clearLinkError();
-            linkDialog.hidden = false;
-            linkInput.focus();
+            linkDialog.showModal();
             linkInput.select();
         };
 
         const applyLink = () => {
-            if (!linkInput) {
-                return;
-            }
             const validUrl = validateHttpUrl(linkInput.value);
             if (!validUrl) {
-                if (linkError) {
-                    linkError.textContent = container.dataset.invalidLinkMessage ?? "Invalid URL";
-                    linkError.hidden = false;
-                }
+                linkError.textContent = container.dataset.invalidLinkMessage ?? "Invalid URL";
+                linkError.hidden = false;
                 linkInput.setAttribute("aria-invalid", "true");
                 linkInput.focus();
                 return;
             }
-            const range = savedRange ?? {index: Math.max(0, quill.getLength() - 1), length: 0};
+            const {range} = linkSelection;
             if (range.length === 0) {
                 const existingRange = findLinkRange(quill, range.index);
                 if (existingRange) {
                     quill.formatText(existingRange.index, existingRange.length, "link", validUrl, "user");
-                    savedRange = {index: existingRange.index + existingRange.length, length: 0};
                 } else {
                     quill.insertText(range.index, validUrl, {link: validUrl}, "user");
-                    savedRange = {index: range.index + validUrl.length, length: 0};
+                    linkSelection.range = {index: range.index + validUrl.length, length: 0};
                 }
             } else {
                 quill.formatText(range.index, range.length, "link", validUrl, "user");
-                savedRange = {index: range.index + range.length, length: 0};
             }
-            updateToolbarState();
-            closeLinkDialog("editor");
+            closeLinkDialog();
         };
 
         const removeLink = () => {
-            const range = savedRange ?? quill.getSelection(true);
+            const selection = linkSelection.range;
+            const range = selection.length > 0 ? selection : findLinkRange(quill, selection.index);
             if (range) {
-                if (range.length > 0) {
-                    quill.formatText(range.index, range.length, "link", false, "user");
-                } else {
-                    const existingRange = findLinkRange(quill, range.index);
-                    if (existingRange) {
-                        quill.formatText(existingRange.index, existingRange.length, "link", false, "user");
-                    } else {
-                        quill.format("link", false, "user");
-                    }
-                }
+                quill.formatText(range.index, range.length, "link", false, "user");
             }
-            updateToolbarState();
-            closeLinkDialog("editor");
+            closeLinkDialog();
         };
+
+        toolbar.addEventListener("mousedown", (event) => {
+            if (event.button === 0 && event.target.closest("[data-rt-cmd]")) {
+                event.preventDefault();
+            }
+        });
 
         toolbar.addEventListener("keydown", (event) => {
             const currentIndex = buttons.indexOf(document.activeElement);
@@ -340,7 +353,7 @@
                 return;
             }
 
-            const range = quill.getSelection(true) ?? {index: Math.max(0, quill.getLength() - 1), length: 0};
+            const {range, backward} = readSelection();
             const format = quill.getFormat(range);
 
             if (cmd === "bold" || cmd === "italic" || cmd === "underline" || cmd === "blockquote") {
@@ -370,34 +383,24 @@
                 }
             }
 
+            restoreSelectionDirection(backward);
             updateToolbarState();
-            quill.focus();
+            revealCaret();
         });
 
-        if (linkApply) {
-            linkApply.addEventListener("click", applyLink);
-        }
-        if (linkRemove) {
-            linkRemove.addEventListener("click", removeLink);
-        }
-        if (linkCancel) {
-            linkCancel.addEventListener("click", () => {
-                const linkButton = toolbar.querySelector('[data-rt-cmd="link"]');
-                closeLinkDialog(linkButton ?? "editor");
-            });
-        }
-        if (linkInput) {
-            linkInput.addEventListener("keydown", (event) => {
-                if (event.key === "Enter") {
-                    event.preventDefault();
-                    applyLink();
-                } else if (event.key === "Escape") {
-                    event.preventDefault();
-                    const linkButton = toolbar.querySelector('[data-rt-cmd="link"]');
-                    closeLinkDialog(linkButton ?? "editor");
-                }
-            });
-        }
+        linkApply.addEventListener("click", applyLink);
+        linkRemove.addEventListener("click", removeLink);
+        linkCancel.addEventListener("click", closeLinkDialog);
+        linkDialog.addEventListener("cancel", (event) => {
+            event.preventDefault();
+            closeLinkDialog();
+        });
+        linkInput.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") {
+                event.preventDefault();
+                applyLink();
+            }
+        });
 
         const editable = quill.root;
         editable.setAttribute("role", "textbox");
@@ -451,7 +454,23 @@
                 .then(() => {
                     const Quill = window.Quill;
                     registerQuillFormats(Quill);
-                    return Quill;
+                    return class TranslationEditor extends Quill {
+                        // Quill formatting also focuses the editor while reading its selection.
+                        #formatting = false;
+
+                        format(name, value, source) {
+                            this.#formatting = true;
+                            try {
+                                return super.format(name, value, source);
+                            } finally {
+                                this.#formatting = false;
+                            }
+                        }
+
+                        focus(options) {
+                            super.focus(this.#formatting ? {preventScroll: true} : options);
+                        }
+                    };
                 })
                 .catch(() => null);
         }
