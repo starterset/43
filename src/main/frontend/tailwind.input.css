@@ -1474,9 +1474,10 @@ a[href] {
   }
 
   .editor-nav {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    align-content: start;
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    align-items: flex-start;
     gap: var(--spacing-3);
     padding: var(--spacing-4);
   }
@@ -1484,7 +1485,7 @@ a[href] {
   .editor-nav-workspace {
     display: inline-flex;
     min-block-size: 2.75rem;
-    flex: initial;
+    flex: 1 1 100%;
     align-items: center;
     color: var(--color-obsidian);
     font-weight: 700;
@@ -1495,7 +1496,7 @@ a[href] {
   .editor-nav-group {
     display: grid;
     min-inline-size: 0;
-    flex: initial;
+    flex: 1 1 12rem;
     align-content: start;
     gap: var(--spacing-2);
     padding-block-start: var(--spacing-2);

@@ -152,7 +152,10 @@ class StaffIntegrationTests {
             assertThat(editorDocument.select(".editor-nav a[aria-current=location][href='/staff/editor/tours']"))
                     .hasSize(1);
         } else {
-            mvc.perform(get("/staff/editor/tours").session(session)).andExpect(status().isForbidden());
+            for (String path : List.of("/staff/editor/destinations", "/staff/editor/tours",
+                    "/staff/editor/services", "/staff/editor/blog")) {
+                mvc.perform(get(path).session(session)).andExpect(status().isForbidden());
+            }
         }
         mvc.perform(post("/staff/logout").session(session)).andExpect(status().isForbidden());
         mvc.perform(get("/staff/editor/test").session(session)).andExpect(status().is(editor ? 200 : 403));
@@ -179,7 +182,7 @@ class StaffIntegrationTests {
     }
 
     @Test
-    void shouldPlaceCreateActionsBesideTitlesOnEditorialIndexes() throws Exception {
+    void shouldPlaceCreateActionsBesideTitlesAndKeepIndexNavigationCurrent() throws Exception {
         String login = "index-actions";
         service.provision(login, "initial password".toCharArray(), Set.of(EDITOR));
         MockHttpSession session = signedInSession(login);
@@ -190,14 +193,41 @@ class StaffIntegrationTests {
                 {"/staff/editor/blog", "/staff/editor/blog/new"}
         };
 
-        for (String[] index : indexes) {
-            String html = mvc.perform(get(index[0]).session(session).param("lang", "en"))
-                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-            var heading = Jsoup.parse(html).selectFirst(".editor-page-heading");
-            assertThat(heading).as(index[0]).isNotNull();
-            assertThat(heading.select("h1")).as(index[0]).hasSize(1);
-            assertThat(heading.select("a.button-primary").attr("href")).as(index[0]).isEqualTo(index[1]);
+        for (String language : List.of("hy", "en", "ru")) {
+            for (String[] index : indexes) {
+                for (boolean htmx : List.of(false, true)) {
+                    var request = get(index[0]).session(session).param("lang", language);
+                    if (htmx) {
+                        request.header("HX-Request", "true");
+                    }
+                    String html = mvc.perform(request).andExpect(status().isOk()).andReturn()
+                            .getResponse().getContentAsString();
+                    var document = Jsoup.parse(html);
+                    var heading = document.selectFirst(".editor-page-heading");
+                    assertThat(heading).as(index[0]).isNotNull();
+                    assertThat(heading.select("h1")).as(index[0]).hasSize(1);
+                    assertThat(heading.select("a.button-primary").attr("href")).as(index[0]).isEqualTo(index[1]);
+                    assertThat(document.select(".editor-nav a[aria-current=location]").eachAttr("href"))
+                            .as("active editor link for %s in %s, htmx=%s", index[0], language, htmx)
+                            .containsExactly(index[0]);
+                    assertThat(document.select(".editor-nav-workspace").attr("href")).isEqualTo("/staff");
+                    assertThat(document.select("#language-switch a[hreflang=" + language + "][aria-current=true]")
+                            .attr("href")).isEqualTo(index[0] + "?lang=" + language);
+                }
+            }
         }
+    }
+
+    @Test
+    void shouldWrapEditorNavigationInTheCompiledStylesheet() throws Exception {
+        String stylesheet = mvc.perform(get("/assets/tailwind.css"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+        assertThat(stylesheet).containsPattern("\\.editor-nav\\{[^}]*display:flex(?:;|\\})")
+                .containsPattern("\\.editor-nav\\{[^}]*flex-wrap:wrap;[^}]*\\}");
+        assertThat(stylesheet).containsPattern("@media\\s*\\(min-width:\\s*64rem\\)");
+        assertThat(stylesheet).containsPattern(
+                "\\.editor-workspace\\{grid-template-columns:minmax\\(0,15rem\\) minmax\\(0,1fr\\)");
     }
 
     @Test
