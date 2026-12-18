@@ -64,6 +64,8 @@ class BlogEditorController {
     @GetMapping
     String list(Model model) {
         model.addAttribute("path", ROOT);
+        model.addAttribute("createActionPath", ROOT + "/new");
+        model.addAttribute("createActionLabel", "editor.blog.new");
         model.addAttribute("articles", editor.list());
         return "editor/blog";
     }

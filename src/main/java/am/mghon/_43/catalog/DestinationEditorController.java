@@ -95,6 +95,8 @@ class DestinationEditorController {
         model.addAttribute("regions", editor.regions());
         model.addAttribute("language", language(locale));
         model.addAttribute("path", DESTINATIONS);
+        model.addAttribute("createActionPath", DESTINATIONS + "/new");
+        model.addAttribute("createActionLabel", "editor.destination.newRegion");
         return "editor/destinations";
     }
 

@@ -63,6 +63,8 @@ class ServiceEditorController {
     @GetMapping
     String list(Model model) {
         model.addAttribute("path", ROOT);
+        model.addAttribute("createActionPath", ROOT + "/new");
+        model.addAttribute("createActionLabel", "editor.service.new");
         model.addAttribute("templates", editor.list());
         return "editor/services";
     }

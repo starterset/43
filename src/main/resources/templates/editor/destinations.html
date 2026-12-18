@@ -3,10 +3,6 @@
       xmlns:th="http://www.thymeleaf.org">
 <section class="space-y-4">
     <th:block th:replace="~{editor/layout :: domainError}"></th:block>
-    <div class="editor-actions">
-        <a class="button-primary" th:href="@{/staff/editor/destinations/new}"
-           th:text="#{editor.destination.newRegion}"></a>
-    </div>
     <p th:if="${domainError == null and regions.isEmpty()}" th:text="#{editor.destination.regions.empty}"></p>
     <ul class="space-y-2">
         <li class="editor-row" th:each="region : ${regions}">

@@ -10,25 +10,36 @@
             <button class="button-outline" th:text="#{staff.logout}" type="submit"></button>
         </form>
     </div>
-    <nav class="design-card surface-white grid gap-3 sm:grid-cols-2 lg:grid-cols-3" th:aria-label="#{staff.title}">
-        <a class="button-ember justify-start text-start" th:href="@{/staff/agent/inquiries}"
-           th:if="${inquiryAgent}" th:text="#{inquiry.queue.title}"></a>
-        <th:block th:if="${catalogEditor}">
+    <nav class="staff-workspace-nav design-card surface-white" id="staff-workspace-nav"
+         th:aria-label="#{staff.title}">
+        <section class="staff-workspace-group" id="staff-nav-inquiries" th:if="${inquiryAgent}">
+            <h2 th:text="#{staff.nav.inquiries}"></h2>
+            <a class="button-ember justify-start text-start" th:href="@{/staff/agent/inquiries}"
+               th:text="#{inquiry.queue.title}"></a>
+        </section>
+        <section class="staff-workspace-group" id="staff-nav-travel-catalog" th:if="${catalogEditor}">
+            <h2 th:text="#{staff.nav.travelCatalog}"></h2>
             <a class="button-outline justify-start text-start"
                th:href="@{/staff/editor/destinations}" th:text="#{editor.destinations}"></a>
             <a class="button-outline justify-start text-start"
                th:href="@{/staff/editor/tours}" th:text="#{editor.tours}"></a>
+            <a class="button-outline justify-start text-start"
+               th:href="@{/staff/editor/tags}" th:text="#{editor.tags}"></a>
+        </section>
+        <section class="staff-workspace-group" id="staff-nav-site-content" th:if="${catalogEditor}">
+            <h2 th:text="#{staff.nav.siteContent}"></h2>
             <a class="button-outline justify-start text-start"
                th:href="@{/staff/editor/services}" th:text="#{editor.services}"></a>
             <a class="button-outline justify-start text-start"
                th:href="@{/staff/editor/blog}" th:text="#{editor.blog}"></a>
             <a class="button-outline justify-start text-start"
                th:href="@{/staff/editor/pages}" th:text="#{editor.pages}"></a>
-            <a class="button-outline justify-start text-start"
-               th:href="@{/staff/editor/tags}" th:text="#{editor.tags}"></a>
+        </section>
+        <section class="staff-workspace-group" id="staff-nav-questionnaire" th:if="${catalogEditor}">
+            <h2 th:text="#{staff.nav.questionnaire}"></h2>
             <a class="button-outline justify-start text-start"
                th:href="@{/staff/editor/questionnaire}" th:text="#{editor.questionnaire.title}"></a>
-        </th:block>
+        </section>
     </nav>
 </main>
 <footer th:replace="~{layout :: publicFooter}"></footer>

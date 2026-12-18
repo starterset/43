@@ -2,6 +2,7 @@ package am.mghon._43.staff;
 
 import am.mghon._43.PostgresIntegrationTest;
 import jakarta.servlet.http.Cookie;
+import org.jsoup.Jsoup;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -131,18 +132,90 @@ class StaffIntegrationTests {
         service.provision(login, "initial password".toCharArray(), roles);
         MockHttpSession session = signedInSession(login);
 
-        String landing = mvc.perform(get("/staff").session(session)).andExpect(status().isOk())
+        String landing = mvc.perform(get("/staff").session(session).param("lang", "en")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
+        var landingDocument = Jsoup.parse(landing);
+        assertThat(landingDocument.select("#staff-workspace-nav #staff-nav-inquiries").size()).isEqualTo(agent ? 1 : 0);
+        assertThat(landingDocument.select("#staff-workspace-nav #staff-nav-travel-catalog").size()).isEqualTo(editor ? 1 : 0);
+        assertThat(landingDocument.select("#staff-workspace-nav #staff-nav-site-content").size()).isEqualTo(editor ? 1 : 0);
+        assertThat(landingDocument.select("#staff-workspace-nav #staff-nav-questionnaire").size()).isEqualTo(editor ? 1 : 0);
         for (String link : Set.of("/tours", "/destinations", "/services", "/blog", "/pages", "/tags", "/questionnaire")) {
             assertThat(landing.contains("href=\"/staff/editor" + link + "\"")).as(link).isEqualTo(editor);
         }
         assertThat(landing.contains("href=\"/staff/agent/inquiries\"")).isEqualTo(agent);
         assertThat(landing).contains("design-card surface-white", "action=\"/staff/logout\"", "name=\"_csrf\"");
+        if (editor) {
+            String editorHtml = mvc.perform(get("/staff/editor/tours").session(session).param("lang", "en"))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            var editorDocument = Jsoup.parse(editorHtml);
+            assertThat(editorDocument.select("#editor-nav-inquiries").size()).isEqualTo(agent ? 1 : 0);
+            assertThat(editorDocument.select(".editor-nav a[aria-current=location][href='/staff/editor/tours']"))
+                    .hasSize(1);
+        } else {
+            mvc.perform(get("/staff/editor/tours").session(session)).andExpect(status().isForbidden());
+        }
         mvc.perform(post("/staff/logout").session(session)).andExpect(status().isForbidden());
         mvc.perform(get("/staff/editor/test").session(session)).andExpect(status().is(editor ? 200 : 403));
         mvc.perform(get("/staff/agent/test").session(session)).andExpect(status().is(agent ? 200 : 403));
         mvc.perform(post("/staff/logout").session(session).with(csrf()))
                 .andExpect(redirectedUrl("/")).andExpect(unauthenticated());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "hy, Հայտեր, Ճանապարհորդությունների կատալոգ, Կայքի բովանդակություն, Հարցաշար",
+            "en, Inquiries, Travel catalog, Site content, Questionnaire",
+            "ru, Заявки, Каталог путешествий, Материалы сайта, Анкета"
+    })
+    void shouldLocalizeRoleGroupsOnSharedWorkspace(String language, String inquiries, String catalog,
+                                                   String siteContent, String questionnaire) throws Exception {
+        String login = "localized-workspace-" + language;
+        service.provision(login, "initial password".toCharArray(), Set.of(EDITOR, AGENT));
+        String html = mvc.perform(get("/staff").session(signedInSession(login)).param("lang", language))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+        assertThat(Jsoup.parse(html).select("#staff-workspace-nav h2").eachText())
+                .containsExactly(inquiries, catalog, siteContent, questionnaire);
+    }
+
+    @Test
+    void shouldPlaceCreateActionsBesideTitlesOnEditorialIndexes() throws Exception {
+        String login = "index-actions";
+        service.provision(login, "initial password".toCharArray(), Set.of(EDITOR));
+        MockHttpSession session = signedInSession(login);
+        String[][] indexes = {
+                {"/staff/editor/destinations", "/staff/editor/destinations/new"},
+                {"/staff/editor/tours", "/staff/editor/tours/new"},
+                {"/staff/editor/services", "/staff/editor/services/new"},
+                {"/staff/editor/blog", "/staff/editor/blog/new"}
+        };
+
+        for (String[] index : indexes) {
+            String html = mvc.perform(get(index[0]).session(session).param("lang", "en"))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            var heading = Jsoup.parse(html).selectFirst(".editor-page-heading");
+            assertThat(heading).as(index[0]).isNotNull();
+            assertThat(heading.select("h1")).as(index[0]).hasSize(1);
+            assertThat(heading.select("a.button-primary").attr("href")).as(index[0]).isEqualTo(index[1]);
+        }
+    }
+
+    @Test
+    void shouldKeepSiteContentNavigationCurrentOnTranslationPages() throws Exception {
+        String login = "translation-navigation";
+        service.provision(login, "initial password".toCharArray(), Set.of(EDITOR, AGENT));
+        MockHttpSession session = signedInSession(login);
+        String articlePath = mvc.perform(post("/staff/editor/blog").session(session).with(csrf())
+                        .param("articleDate", "2026-12-18"))
+                .andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl();
+        assertThat(articlePath).startsWith("/staff/editor/blog/");
+
+        String translationHtml = mvc.perform(get(articlePath + "/translations/HY").session(session).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var document = Jsoup.parse(translationHtml);
+        assertThat(document.select(".editor-nav a[aria-current=location]").eachAttr("href"))
+                .containsExactly("/staff/editor/blog");
+        assertThat(document.select("#editor-nav-inquiries")).hasSize(1);
     }
 
     @Test

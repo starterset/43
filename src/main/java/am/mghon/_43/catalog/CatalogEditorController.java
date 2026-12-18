@@ -277,6 +277,8 @@ class CatalogEditorController {
     String tours(Locale locale, Model model) {
         model.addAttribute("templates", queries.templates(editorLanguage(locale)));
         model.addAttribute("path", TOUR_URL);
+        model.addAttribute("createActionPath", TOUR_URL + "/new");
+        model.addAttribute("createActionLabel", "editor.tour.new");
         return "editor/tours";
     }
 
