@@ -88,3 +88,17 @@ The IntelliJ MCP server is connected. Prefer it over shell commands when the IDE
 - **Formatting:** use the Formatting tool rather than hand-formatting.
 - **Git:** use Version Control / Change List for status and diffs. Do not commit or push unless asked.
 - **Shell:** use the terminal only for things the IDE tools don't cover.
+
+## Agent skills
+
+### Issue tracker
+
+Track issues and specs in GitHub Issues for `starterset/43`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Use the five default triage labels. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+This project has a single domain context. See `docs/agents/domain.md`.

@@ -14,6 +14,10 @@
 | Admin and callback increments 1–10                                 | Merged                                                                                |
 | [Frontend redesign](frontend/README.md)                            | Active                                                                                |
 
+## Proposed work
+
+[Cover and inline images for articles, services and tours](media-images-plan.md) awaits approval.
+
 ## Launch verification
 
 Complete the [frontend acceptance checks](frontend/README.md#acceptance) in slice order. Use the [contract](CONTRACT.md)
