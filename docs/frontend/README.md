@@ -107,16 +107,16 @@ the [pinned asset build](../FOUNDATION.md#local-frontend-assets).
 Complete each slice's verification before starting the next. List exact files before editing. Update the HY, EN and RU
 message bundles for UI copy and regenerate compiled assets when their inputs change.
 
-| Slice                 | Deliverable and verification                                                                                                                                                                                                                                                                                              |
-|-----------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 1. Design foundations | Install the shared fonts, tokens, surfaces and controls. Give controls persistent labels, linked errors and visible focus. Verify the deterministic local asset build and bundle parity.                                                                                                                                  |
-| 2. Shared shell       | Apply the header and footer to all shells. Verify anchor offset, localized publication links, error layouts and anonymous versus signed-in staff navigation.                                                                                                                                                              |
-| 3. Hero and matcher   | Implement Home and standalone first-step presentation. Test questionnaire entry, CSRF, validation, reordered questions, back, resume, optional skip, stale definitions and the unavailable state. Confirm homepage browsing adds no questionnaire starts.                                                                 |
-| 4. Featured tours     | Implement the editor control, baseline schema and homepage filter. Use PostgreSQL Testcontainers to verify the baseline column and false default. Verify editor-only writes, translation withdrawal, missing countries, multi-country deduplication, filter counts, ordering, no fallback picks and the six-card cap.     |
-| 5. Homepage sections  | Implement How It Works and verify active-language service and blog previews, limits, index order, empty states and links.                                                                                                                                                                                                 |
-| 6. Public pages       | Style catalog, questionnaire results, callback, Services, Blog, About, Contacts and errors. Exercise the route checks below.                                                                                                                                                                                              |
-| 7. Staff pages        | Style login, workspace, editors, tables, queue and snapshots. On phones, stack rows, fields and actions. Distinguish empty, failed login, forbidden, claim conflict and stale edit with reload. Exercise editor and agent suites, including dual roles, CSRF, rendered HTMX 409s and stored snapshots with manual quotes. |
-| 8. Acceptance         | Complete the checklist below, including end-to-end traveler and staff regression checks.                                                                                                                                                                                                                                  |
+| Slice                 | Deliverable and verification                                                                                                                                                                                                                                                                                          |
+|-----------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 1. Design foundations | Install the shared fonts, tokens, surfaces and controls. Give controls persistent labels, linked errors and visible focus. Verify the deterministic local asset build and bundle parity.                                                                                                                              |
+| 2. Shared shell       | Apply the header and footer to all shells. Verify anchor offset, localized publication links, error layouts and anonymous versus signed-in staff navigation.                                                                                                                                                          |
+| 3. Hero and matcher   | Implement Home and standalone first-step presentation. Test questionnaire entry, CSRF, validation, reordered questions, back, resume, optional skip, stale definitions and the unavailable state. Confirm homepage browsing adds no questionnaire starts.                                                             |
+| 4. Featured tours     | Implement the editor control, baseline schema and homepage filter. Use PostgreSQL Testcontainers to verify the baseline column and false default. Verify editor-only writes, translation withdrawal, missing countries, multi-country deduplication, filter counts, ordering, no fallback picks and the six-card cap. |
+| 5. Homepage sections  | Implement How It Works and verify active-language service and blog previews, limits, index order, empty states and links.                                                                                                                                                                                             |
+| 6. Public pages       | Style catalog, questionnaire results, Services, Blog, About, Contacts and errors. Implement the approved [Ember Banner callback](#callback-ember-banner) and exercise the public route checks.                                                                                                                        |
+| 7. Staff pages        | After the public pages slice, implement the [workspace and editor refresh](#staff-workspace-and-editors) and [rich-text fixes](#rich-text-loading-and-scrolling). Style login, queue and snapshots. Verify role access, CSRF, rendered HTMX 409s, and stored snapshots with manual quotes.                            |
+| 8. Acceptance         | Complete the checklist below, including end-to-end traveler and staff regression checks.                                                                                                                                                                                                                              |
 
 ### Public route checks
 
@@ -129,7 +129,7 @@ message bundles for UI copy and regenerate compiled assets when their inputs cha
 - **Questionnaire results.** Present one question per screen. Stack up to three ranked tours with reasons, swaps, extras
   and estimates. Test zero, one and three matches, revisions, stale or invalid selections, quote state and private
   history. Check focus after swaps, announce refreshed estimates and provide an explicit no-JS update.
-- **Callback.** Stack trip, reviewed itinerary, contact and consent. Use a native destination select with localized
+- **Callback.** Apply the [Ember Banner layout](#callback-ember-banner). Use a native destination select with localized
   region groups. Give party size a labeled number input with `inputmode="numeric"`, `min="1"`, `max="999"`, `step="1"`
   and 44 px minus/plus buttons. Preserve invalid raw input in a text input with linked error. Use labeled contact radios
   with 44 px targets, reveal only the selected field and announce changes. Use a CSRF-protected, non-committing “Update
@@ -145,6 +145,65 @@ message bundles for UI copy and regenerate compiled assets when their inputs cha
   `status` model attribute on both Boot error dispatch and direct agent-controller renders. Reuse `staff.title`,
   `pages.nav.*`, `language.*` and `error.{title,home}`. Localize `nav.skipToContent` and
   `error.{403,404}.{title,guidance}`.
+
+### Callback Ember Banner
+
+- Use a full-width ember (`#E85D3F`) band below the shared header with the localized callback title in obsidian
+  (`#0B0D10`). Use the existing display fonts and a responsive size of `clamp(2.8rem, 6vw, 5.8rem)` with balanced
+  wrapping. Align the title and form on the same content grid. Use the shared page gutters and cap the form at 74rem.
+- Set the form on alabaster (`#F8F9FA`) with white, bordered trip and contact panels, 1rem corner radii, and responsive
+  panel padding of 1–2rem. From 58rem, place the two panels in equal columns with a 1.25rem gap on requests without an
+  itinerary section. Stack them below 58rem. When itinerary review or options appear, use one column in the order
+  trip, itinerary, contact. Put consent, verification when present, and the localized primary action after the panels.
+- Use persistent, semibold labels and 48px minimum heights for text fields and selects. Pair destination and traveler
+  count, and pair start and end dates, above 37.5rem. Stack the pairs on smaller screens. Keep the destination a native
+  select, the traveler count a single bordered stepper with 44px minus and plus targets, and the date mode a pair of
+  native radios styled as pills. Give contact radios full-width label targets within their grid and separate the active
+  contact input with a rule. Use obsidian fill and white text for selected radio options and a visible keyboard focus
+  outline. Keep consent initially unchecked and use the shared ember button for review or submission.
+- Scope the layout to the Callback template and the existing Tailwind input, then regenerate the checked-in CSS with
+  the pinned build. Keep field names, localization, server validation, linked errors, and the existing date, contact,
+  consent and no-JS behavior. Ship the approved layout as the default Callback view.
+- Compare the rendered Callback in HY, EN, and RU at 390px, 820px, and 1440px. Verify the 58rem column transition,
+  long labels and error text, visible focus and keyboard order, and that validation redisplay retains entered values.
+  Run the existing Callback route checks above for direct, service, tour, and assisted requests.
+
+### Staff workspace and editors
+
+- Group the `/staff` links under localized headings. Put the agent queue under **Inquiries**, Destinations, Tours and
+  Tags under **Travel catalog**, Services, Blog and Pages under **Site content**, and the questionnaire editor under
+  **Questionnaire**. Show Inquiries to agents and the three editorial groups to editors. Show all four to dual-role
+  staff. Keep logout at workspace level and use the existing server-side role checks.
+- Use the brand's obsidian for navigation, ember for primary actions and the current section, and Plus Jakarta Sans
+  with the existing script fallbacks for controls. Place grouped navigation in a rail from 64rem and in a wrapping
+  block before content below 64rem. Mark the current section visually and expose it to assistive technology on index
+  and nested routes, including translations. Keep the workspace link easy to find.
+- Give Destinations, Tours, Services and Blog a consistent hierarchy. Place the section title and primary create
+  action together above compact linked rows and show the existing localized empty message when there are no results.
+  Use existing labels, ordering and list data. Stack actions on phones and allow long labels to wrap. Preserve
+  standard navigation and existing HTMX swaps.
+- Run the affected editor and agent suites. Verify editor-only, agent-only and dual-role navigation, keyboard access
+  and current-section indication in HY, EN and RU at phone, tablet and desktop widths. Check empty lists, failed login,
+  forbidden access, claim conflicts and stale edits with reload. Include CSRF and rendered HTMX 409 coverage.
+
+### Rich-text loading and scrolling
+
+- Reproduce the reported issue by opening `/staff/editor/tours/1/translations/HY` from the staff editor on a cold
+  cache. Use a seeded tour with an Armenian translation if local IDs differ. Record any remaining scroll trigger
+  before changing focus behavior.
+- Load the rich-text bootstrap once from the editor shell, outside the HTMX swap target. Request the local Quill
+  stylesheet and script once per document when rich-text fields first appear. Initialize each connected field once
+  after its assets load, on both full navigation and HTMX swaps. Keep the escaped source textarea available while
+  loading, when JavaScript is off, and if the assets or enhancement fail. Preserve sanitized initial and redisplayed
+  content, linked errors, and synchronization on standard and HTMX submission as required by the contract.
+- Use document scrolling for long writing fields. Let fields grow with their content and wrap the toolbar with
+  keyboard-operable 44 px targets, visible focus and clear formatting. Restore the selection and caret after
+  toolbar and link actions without jumping the page when the caret is already visible. Retain ordinary keyboard
+  scrolling so authors can reach an offscreen caret.
+- Cover the shared tour, service and blog translation editor with a regression for the first HTMX visit, navigation
+  away and back, language changes, and direct reload. Verify one Quill stylesheet and script request per enhanced
+  document, one editor per field, and no console errors. Exercise long content, link and formatting actions,
+  no-JS and asset-failure fallbacks, save, and validation and stale-edit redisplay.
 
 ## Acceptance
 
