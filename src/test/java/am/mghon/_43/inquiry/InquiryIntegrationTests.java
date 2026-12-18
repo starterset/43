@@ -646,6 +646,61 @@ class InquiryIntegrationTests {
         verifyNoInteractions(turnstile);
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "hy, 'Զանգի հայտ ուղարկել'",
+            "ru, 'Заказать обратный звонок'"
+    })
+    void shouldPreserveAssistedChoicesAndEnteredValuesWhenSwitchingCallbackLanguage(String language, String title)
+            throws Exception {
+        fixture.loadIfEmpty();
+        long tour = heritageTour();
+        options.create(tour, "lake", new TourOption.Values(TourOption.Kind.EXTRA, null,
+                "Լիճ", "Lake excursion", "Озеро", 7002));
+        var session = displayResults("cultural-heritage", "2027-05");
+        var initial = assistedForm(session, tour);
+
+        String html = mvc.perform(post("/callback").queryParam("lang", language).with(csrf()).session(session)
+                        .cookie(new Cookie("language", "en")).param("switchLanguage", language).param("lang", "en")
+                        .param("submissionKey", initial.submissionKey()).param("questionnaire", "true")
+                        .param("tourTemplateId", Long.toString(tour)).param("destination", initial.destination())
+                        .param("travelerName", "Ani").param("partySize", "4").param("preferredMonth", "2027-05")
+                        .param("contactMethod", "EMAIL").param("email", "ani@example.com").param("consent", "true")
+                        .param("optionKeys", "lake"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("inquiry-form"))
+                .andReturn().getResponse().getContentAsString();
+
+        var page = Jsoup.parse(html);
+        var form = page.selectFirst("#inquiry-form");
+        var trip = form.selectFirst("#trip");
+        var itinerary = form.selectFirst("#itinerary-options");
+        var contact = form.selectFirst("[data-contact-selector]");
+        assertThat(page.selectFirst("html").attr("lang")).isEqualTo(language);
+        assertThat(page.select("main h1").text()).isEqualTo(title);
+        assertThat(form.select("input[name=submissionKey]").attr("value")).isEqualTo(initial.submissionKey());
+        assertThat(keys.read(initial.submissionKey()).assisted()).isTrue();
+        assertThat(keys.read(initial.submissionKey()).templateId()).isEqualTo(tour);
+        assertThat(form.select("input[name=questionnaire]").attr("value")).isEqualTo("true");
+        assertThat(form.select("#destination option[selected]").attr("value")).isEqualTo(initial.destination());
+        assertThat(form.select("#travelerName").attr("value")).isEqualTo("Ani");
+        assertThat(form.select("#partySize").attr("value")).isEqualTo("4");
+        assertThat(form.select("#preferredMonth").attr("value")).isEqualTo("2027-05");
+        assertThat(form.select("#itinerary-options input[name=optionKeys][value=lake][checked]")).hasSize(1);
+        assertThat(form.select("#contactMethod input[name=contactMethod][value=EMAIL][checked]")).hasSize(1);
+        assertThat(form.select("#email").attr("value")).isEqualTo("ani@example.com");
+        assertThat(form.select("input[name=consent][checked]")).hasSize(1);
+        assertThat(form.select(".callback-itinerary").text()).contains("Lake excursion")
+                .containsPattern("107\\D+002").containsPattern("26\\D+751");
+        assertThat(trip.parent()).isEqualTo(form);
+        assertThat(itinerary.parent()).isEqualTo(form);
+        assertThat(contact.parent()).isEqualTo(form);
+        assertThat(trip.elementSiblingIndex()).isLessThan(itinerary.elementSiblingIndex());
+        assertThat(itinerary.elementSiblingIndex()).isLessThan(contact.elementSiblingIndex());
+        assertThat(count("inquiry")).isZero();
+        verifyNoInteractions(turnstile);
+    }
+
     @Test
     void shouldReturnOriginalConfirmationForIdenticalReplayAndRejectChangesOrExpiredKeys() {
         String key = keys.issue();
