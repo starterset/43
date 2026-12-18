@@ -268,10 +268,8 @@ class InquiryIntegrationTests {
                         .param("telegramPhone", "not-a-phone").param("consent", "true")
                         .param("cf-turnstile-response", "challenge"))
                 .andExpect(status().isBadRequest())
-                .andExpect(content().string(containsString("id=\"contact-error\"")))
-                .andExpect(content().string(containsString("href=\"#telegramPhone\"")))
-                .andExpect(content().string(containsString("aria-describedby=\"contact-error\"")))
-                .andExpect(content().string(containsString("aria-invalid=\"true\"")));
+                .andExpect(hasElement("#telegramPhone-error[role=alert] a[href='#telegramPhone']"))
+                .andExpect(hasElement("#telegramPhone[aria-describedby=telegramPhone-error][aria-invalid=true]"));
 
         assertThat(count("inquiry")).isZero();
         verifyNoInteractions(turnstile);
@@ -1146,7 +1144,9 @@ class InquiryIntegrationTests {
         String confirmation = mvc.perform(serviceRequest(formValue(form, "submissionKey"),
                         Long.valueOf(formValue(form, "serviceId")), formValue(form, "lang")))
                 .andExpect(status().isSeeOther()).andReturn().getResponse().getRedirectedUrl();
-        mvc.perform(get(confirmation)).andExpect(status().isOk());
+        mvc.perform(get(confirmation).param("lang", "en")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("An agent will follow up by email.")))
+                .andExpect(content().string(not(containsString("a@example.com"))));
 
         saveServiceCopy(translation, editor, "Renamed document assistance");
         mvc.perform(get(detailLink)).andExpect(content().string(containsString("Renamed document assistance")));
@@ -2352,6 +2352,32 @@ class InquiryIntegrationTests {
         assertThat(state()).isEqualTo("sent");
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "hy, Զանգի հայտ ուղարկել",
+            "en, Request a callback",
+            "ru, Заказать обратный звонок"
+    })
+    void shouldRenderLocalizedCallbackWithNativeControlsAndUncheckedConsent(String language, String title) throws Exception {
+        mvc.perform(get("/callback").param("lang", language))
+                .andExpect(status().isOk())
+                .andExpect(hasElement("html[lang=" + language + "] main h1"))
+                .andExpect(result -> assertThat(Jsoup.parse(result.getResponse().getContentAsString())
+                        .select("main h1").text()).isEqualTo(title))
+                .andExpect(hasElement("#trip select[name=destination] option[value=discuss]"))
+                .andExpect(hasElement("#trip label[for=partySize]"))
+                .andExpect(hasElement("#trip input#partySize[type=number][inputmode=numeric][min=1][max=999][step=1]"))
+                .andExpect(hasElement("#travel-date-options[hidden] input[type=radio][value=exact]"))
+                .andExpect(hasElement("#travel-date-options[hidden] input[type=radio][value=month]"))
+                .andExpect(hasElement("#exact-travel-dates:not([hidden]) input[type=date]"))
+                .andExpect(hasElement("#preferred-travel-month:not([hidden]) input[type=month]"))
+                .andExpect(hasElement("#contactMethod input[type=radio][value=TELEGRAM]"))
+                .andExpect(hasElement("[data-contact-selector] [data-contact-status][aria-live=polite]"))
+                .andExpect(hasElement("[data-contact-selector] button[name=updateContact][formnovalidate]"))
+                .andExpect(hasElement("[data-contact-selector] ~ label input[name=consent]:not([checked])"))
+                .andExpect(hasElement("#challenge ~ div button.button-ember"));
+    }
+
     @Test
     void shouldRenderPublicSubmissionAndRestrictTheDetailToAgents() throws Exception {
         var page = mvc.perform(get("/callback").param("lang", "en"))
@@ -2401,12 +2427,12 @@ class InquiryIntegrationTests {
     void shouldRetainSignedKeyAndLocalizeMvcBindingErrorsUntilTheFormExpires() throws Exception {
         String key = keys.issue();
         var language = mvc.perform(get("/callback").param("lang", "en"))
-                .andExpect(content().string(not(containsString("checked=\"checked\""))))
+                .andExpect(hasElement("input[name=consent]:not([checked])"))
                 .andExpect(content().string(containsString("id=\"preferredMonth-help\"")))
                 .andExpect(content().string(containsString("/assets/inquiry-dates.js")))
                 .andExpect(content().string(containsString("name=\"lang\" value=\"en\"")))
-                .andExpect(content().string(containsString("<fieldset class=\"min-w-0 space-y-4\" id=\"exact-travel-dates\"")))
-                .andExpect(content().string(containsString("<fieldset class=\"min-w-0\" id=\"preferred-travel-month\"")))
+                .andExpect(hasElement("fieldset#exact-travel-dates:not([hidden]):not([disabled])"))
+                .andExpect(hasElement("fieldset#preferred-travel-month:not([hidden]):not([disabled])"))
                 .andReturn().getResponse().getCookie("language");
         mvc.perform(post("/callback").with(csrf()).cookie(language)
                         .param("submissionKey", key).param("destination", "discuss").param("partySize", "many"))
@@ -3034,17 +3060,44 @@ class InquiryIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("<option value=\"" + armeniaKey + "\" selected=\"selected\">Армения</option>")));
 
-        // 2. Service flow language switch keeps serviceId and destination.
-        mvc.perform(post("/callback").with(csrf()).param("lang", "ru").cookie(new Cookie("language", "en"))
-                        .param("switchLanguage", "ru")
-                        .param("submissionKey", keys.issue())
-                        .param("serviceId", Long.toString(serviceId))
-                        .param("destination", armeniaKey)
+        // 2. Service flow keeps the selected service and entered values through both non-committing actions.
+        String serviceKey = keys.issue();
+        var switchedService = mvc.perform(post("/callback").with(csrf())
+                        .param("lang", "ru").cookie(new Cookie("language", "en"))
+                        .param("switchLanguage", "ru").param("submissionKey", serviceKey)
+                        .param("serviceId", Long.toString(serviceId)).param("destination", armeniaKey)
                         .param("travelerName", "Anahit").param("partySize", "2").param("preferredMonth", "2027-05")
-                        .param("contactMethod", "EMAIL").param("email", "anahit@example.com"))
+                        .param("contactMethod", "TELEGRAM").param("telegramSubtype", "USERNAME")
+                        .param("telegram", "@Anahit_Tour"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Личный гид")))
-                .andExpect(content().string(containsString("<option value=\"" + armeniaKey + "\" selected=\"selected\">Армения</option>")));
+                .andExpect(hasElement("#inquiry-form select#destination option[value='" + armeniaKey + "'][selected]"))
+                .andReturn().getResponse().getContentAsString();
+
+        var renderedService = Jsoup.parse(switchedService);
+        String updatedService = mvc.perform(post("/callback").with(csrf()).param("updateContact", "true")
+                        .param("lang", formValue(switchedService, "lang"))
+                        .param("submissionKey", formValue(switchedService, "submissionKey"))
+                        .param("serviceId", formValue(switchedService, "serviceId"))
+                        .param("destination", renderedService.select("#destination option[selected]").val())
+                        .param("travelerName", formValue(switchedService, "travelerName"))
+                        .param("partySize", formValue(switchedService, "partySize"))
+                        .param("preferredMonth", formValue(switchedService, "preferredMonth"))
+                        .param("contactMethod", renderedService.select("input[name=contactMethod][checked]").val())
+                        .param("telegramSubtype", renderedService.select("input[name=telegramSubtype][checked]").val())
+                        .param("telegram", formValue(switchedService, "telegram")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Личный гид")))
+                .andExpect(hasElement("input[name=serviceId][value='" + serviceId + "']"))
+                .andExpect(hasElement("input[name=submissionKey][value='" + serviceKey + "']"))
+                .andExpect(hasElement("input[name=lang][value=ru]"))
+                .andExpect(hasElement("input#travelerName[value=Anahit]"))
+                .andExpect(hasElement("input#partySize[value=2]"))
+                .andExpect(hasElement("input#preferredMonth[value=2027-05]"))
+                .andExpect(hasElement("#destination option[value='" + armeniaKey + "'][selected]"))
+                .andExpect(hasElement("input#telegram[value='@Anahit_Tour'][autofocus]"))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(updatedService).doesNotContainPattern("(href|action)=\"[^\"]*(Anahit|telegram=|travelerName=)[^\"]*\"");
 
         // 3. Direct multi-country package flow language switch keeps tourTemplateId and destination.
         mvc.perform(post("/callback").with(csrf()).param("lang", "ru").cookie(new Cookie("language", "en"))

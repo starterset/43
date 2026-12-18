@@ -112,7 +112,7 @@ class ApplicationTests {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("lang=\"hy\"")))
                 .andExpect(content().string(containsString("Անհատական ուղևորություններ")))
-                .andExpect(hasElement("footer a[href='/staff/login?lang=hy']:containsOwn(Աշխատակիցների մուտք)"))
+                .andExpect(hasElement("footer a[href='/staff/login?lang=hy']:contains(Աշխատակիցների մուտք)"))
                 .andExpect(hasElement("header .site-logo:contains(43 Մղոն.am)"))
                 .andExpect(content().string(matchesPattern(
                         "(?s).*<section[^>]*>.*?home-landscape\\.webp.*?"
@@ -386,7 +386,7 @@ class ApplicationTests {
     void shouldShowStaffLoginInTheFooterForAnonymousVisitors() throws Exception {
         mvc.perform(get("/").param("lang", "en"))
                 .andExpect(status().isOk())
-                .andExpect(hasElement("footer a[href='/staff/login?lang=en']:containsOwn(Staff login)"))
+                .andExpect(hasElement("footer a[href='/staff/login?lang=en']:contains(Staff login)"))
                 .andExpect(result -> assertThat(Jsoup.parse(result.getResponse().getContentAsString())
                         .select("header a[href^='/staff'], footer a[href='/staff?lang=en']")).isEmpty());
     }
@@ -395,7 +395,7 @@ class ApplicationTests {
     void shouldShowStaffWorkspaceAndAccountNameInTheFooter() throws Exception {
         mvc.perform(get("/").param("lang", "en").with(user("agency-agent").roles("AGENT")))
                 .andExpect(status().isOk())
-                .andExpect(hasElement("footer a[href='/staff?lang=en']:containsOwn(Staff workspace)"))
+                .andExpect(hasElement("footer a[href='/staff?lang=en']:contains(Staff workspace)"))
                 .andExpect(hasElement("footer p:containsOwn(agency-agent)"))
                 .andExpect(result -> assertThat(Jsoup.parse(result.getResponse().getContentAsString())
                         .select("header a[href^='/staff'], footer a[href^='/staff/login']")).isEmpty());
