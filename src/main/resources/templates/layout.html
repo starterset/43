@@ -10,6 +10,7 @@
     <link rel="stylesheet" th:href="@{/assets/site-footer.css}">
     <script defer th:src="@{/assets/htmx.min.js}"></script>
     <script defer th:src="@{/assets/site-header.js}"></script>
+    <script defer th:if="${editorShell == true}" th:src="@{/assets/rich-text.js}"></script>
 </head>
 <body>
 <th:block th:fragment="header(path, mainId)">

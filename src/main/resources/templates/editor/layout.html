@@ -1,5 +1,5 @@
 <!doctype html>
-<html th:fragment="page(title, body)" th:lang="${#locale.language}"
+<html th:fragment="page(title, body)" th:lang="${#locale.language}" th:with="editorShell=true"
       xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(${title})}"></head>
 <body class="design-body surface-alabaster">

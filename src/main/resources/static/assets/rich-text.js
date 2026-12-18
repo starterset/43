@@ -10,14 +10,11 @@
         "softbreak"
     ];
 
-    const registeredEditors = new WeakMap();
-    const boundForms = new WeakSet();
-    let formatsRegistered = false;
+    const assetBase = document.currentScript.src;
+    const scheduledFields = new WeakSet();
+    let quillAssets;
 
     function registerQuillFormats(Quill) {
-        if (formatsRegistered) {
-            return;
-        }
         const Parchment = Quill.import("parchment");
         const EmbedBlot = Parchment.EmbedBlot;
 
@@ -56,7 +53,6 @@
 
         Quill.register(SoftBreakBlot, true);
         Quill.register(SafeHttpLink, true);
-        formatsRegistered = true;
     }
 
     function validateHttpUrl(raw) {
@@ -124,39 +120,7 @@
         return null;
     }
 
-    function syncFormFields(form) {
-        if (!form) {
-            return;
-        }
-        form.querySelectorAll("[data-rich-text-field]").forEach((container) => {
-            const state = registeredEditors.get(container);
-            if (state) {
-                state.sync();
-            }
-        });
-    }
-
-    function bindFormSync(form) {
-        if (!form || boundForms.has(form)) {
-            return;
-        }
-        boundForms.add(form);
-        form.addEventListener("submit", () => syncFormFields(form), true);
-        form.addEventListener("formdata", (event) => {
-            syncFormFields(form);
-            form.querySelectorAll("[data-rich-text-source]").forEach((textarea) => {
-                if (textarea.name) {
-                    event.formData.set(textarea.name, textarea.value);
-                }
-            });
-        });
-    }
-
     function enhanceField(container, Quill) {
-        if (registeredEditors.has(container)) {
-            return;
-        }
-
         const textarea = container.querySelector("[data-rich-text-source]");
         const shell = container.querySelector("[data-rich-text-shell]");
         const toolbar = container.querySelector("[data-rich-text-toolbar]");
@@ -192,6 +156,10 @@
                 },
                 keyboard: {
                     bindings: {
+                        tab: false,
+                        indent: false,
+                        outdent: false,
+                        "remove tab": false,
                         softbreak: {
                             key: "Enter",
                             shiftKey: true,
@@ -211,10 +179,6 @@
             quill.setContents(delta, "silent");
         }
 
-        const sync = () => {
-            textarea.value = exportHtml(quill);
-        };
-
         const buttons = Array.from(toolbar.querySelectorAll("[data-rt-cmd]"));
         buttons.forEach((button, index) => {
             button.tabIndex = index === 0 ? 0 : -1;
@@ -222,7 +186,7 @@
 
         const updateToolbarState = () => {
             const range = quill.getSelection();
-            const format = range ? quill.getFormat(range) : quill.getFormat();
+            const format = range ? quill.getFormat(range) : {};
             buttons.forEach((button) => {
                 const cmd = button.dataset.rtCmd;
                 const value = button.dataset.rtValue;
@@ -315,7 +279,6 @@
                 quill.formatText(range.index, range.length, "link", validUrl, "user");
                 savedRange = {index: range.index + range.length, length: 0};
             }
-            sync();
             updateToolbarState();
             closeLinkDialog("editor");
         };
@@ -334,7 +297,6 @@
                     }
                 }
             }
-            sync();
             updateToolbarState();
             closeLinkDialog("editor");
         };
@@ -408,7 +370,6 @@
                 }
             }
 
-            sync();
             updateToolbarState();
             quill.focus();
         });
@@ -444,13 +405,6 @@
         const labelId = container.dataset.labelId;
         if (labelId) {
             editable.setAttribute("aria-labelledby", labelId);
-            const label = document.getElementById(labelId);
-            if (label) {
-                label.addEventListener("click", (event) => {
-                    event.preventDefault();
-                    quill.focus();
-                });
-            }
         }
         if (textarea.getAttribute("aria-invalid") === "true") {
             editable.setAttribute("aria-invalid", "true");
@@ -461,73 +415,84 @@
         }
 
         quill.on("text-change", () => {
-            sync();
+            textarea.value = exportHtml(quill);
             updateToolbarState();
         });
         quill.on("selection-change", updateToolbarState);
 
+        updateToolbarState();
+        document.getElementById(labelId)?.addEventListener("click", (event) => {
+            event.preventDefault();
+            quill.focus();
+        });
         shell.hidden = false;
         textarea.hidden = true;
         if (sourceHelp) {
             sourceHelp.hidden = true;
         }
-
-        const form = container.closest("form");
-        bindFormSync(form);
-
-        registeredEditors.set(container, {quill, textarea, sync});
-        updateToolbarState();
     }
 
-    function initAll() {
-        if (typeof window.Quill !== "function") {
-            return false;
-        }
-        registerQuillFormats(window.Quill);
-        document.querySelectorAll("[data-rich-text-field]").forEach((container) => {
-            enhanceField(container, window.Quill);
+    function loadAsset(element) {
+        return new Promise((resolve, reject) => {
+            element.addEventListener("load", resolve, {once: true});
+            element.addEventListener("error", reject, {once: true});
+            document.head.append(element);
         });
-        return true;
     }
 
-    function boot() {
-        if (initAll()) {
+    function loadQuill() {
+        if (!quillAssets) {
+            const stylesheet = document.createElement("link");
+            stylesheet.rel = "stylesheet";
+            stylesheet.href = new URL("quill.snow.css", assetBase);
+            const script = document.createElement("script");
+            script.src = new URL("quill.js", assetBase);
+            quillAssets = Promise.all([loadAsset(stylesheet), loadAsset(script)])
+                .then(() => {
+                    const Quill = window.Quill;
+                    registerQuillFormats(Quill);
+                    return Quill;
+                })
+                .catch(() => null);
+        }
+        return quillAssets;
+    }
+
+    async function boot() {
+        if (!document.querySelector("[data-rich-text-field]")) {
             return;
         }
-        const quillScript = document.querySelector('script[src*="/assets/quill.js"]');
-        if (quillScript) {
-            quillScript.addEventListener("load", initAll, {once: true});
+        const Quill = await loadQuill();
+        if (!Quill) {
+            return;
         }
-        window.addEventListener("load", initAll, {once: true});
-    }
 
-    if (!document.documentElement.hasAttribute("data-rich-text-ready")) {
-        document.documentElement.setAttribute("data-rich-text-ready", "");
-        document.addEventListener("htmx:afterSwap", boot);
-        document.addEventListener("htmx:beforeRequest", (event) => {
-            const elt = event.detail?.elt;
-            const form = elt?.tagName === "FORM" ? elt : elt?.closest?.("form");
-            if (form) {
-                syncFormFields(form);
-            }
-        });
-        document.addEventListener("htmx:configRequest", (event) => {
-            const elt = event.detail?.elt;
-            const form = elt?.tagName === "FORM" ? elt : elt?.closest?.("form");
-            if (!form) {
+        document.querySelectorAll("[data-rich-text-field]").forEach((container) => {
+            if (scheduledFields.has(container)) {
                 return;
             }
-            syncFormFields(form);
-            if (event.detail?.parameters) {
-                form.querySelectorAll("[data-rich-text-source]").forEach((textarea) => {
-                    if (textarea.name) {
-                        event.detail.parameters[textarea.name] = textarea.value;
+            scheduledFields.add(container);
+
+            const enhance = () => {
+                if (container.isConnected) {
+                    try {
+                        enhanceField(container, Quill);
+                    } catch (error) {
+                        console.warn("Rich-text enhancement failed", error);
                     }
-                });
+                }
+            };
+            const textarea = container.querySelector("[data-rich-text-source]");
+            if (textarea === document.activeElement) {
+                textarea.addEventListener("blur", enhance, {once: true});
+            } else {
+                enhance();
             }
         });
     }
 
+    document.addEventListener("htmx:afterSwap", boot);
+    document.addEventListener("htmx:historyRestore", boot);
     if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", boot, {once: true});
     } else {

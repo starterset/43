@@ -527,25 +527,32 @@ class BlogControllerTests {
     }
 
     @Test
-    void shouldRenderLocalizedRichTextEditorWithLocalAssetsOnlyAndServeVendoredFiles() throws Exception {
+    void shouldRenderLocalizedSourceEditorWithBootstrapOutsideSwapTarget() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
         String path = EDITOR + "/" + id + "/translations/EN";
 
         for (String lang : List.of("hy", "en", "ru")) {
             var bundle = ResourceBundle.getBundle("messages",
                     lang.equals("hy") ? Locale.ROOT : Locale.forLanguageTag(lang));
-            mvc.perform(get(path).with(user("editor")).param("lang", lang))
+            var page = Jsoup.parse(mvc.perform(get(path).with(user("editor")).param("lang", lang)
+                            .header("HX-Request", "true"))
                     .andExpect(status().isOk())
-                    .andExpect(content().string(containsString("data-rich-text-field")))
-                    .andExpect(content().string(containsString("role=\"toolbar\"")))
-                    .andExpect(content().string(containsString("aria-label=\"" + bundle.getString("editor.richText.toolbar") + "\"")))
-                    .andExpect(content().string(containsString(bundle.getString("editor.richText.bold"))))
-                    .andExpect(content().string(containsString(bundle.getString("editor.richText.linkApply"))))
-                    .andExpect(content().string(containsString("/assets/quill.snow.css")))
-                    .andExpect(content().string(containsString("/assets/quill.js")))
-                    .andExpect(content().string(containsString("/assets/rich-text.js")))
-                    .andExpect(content().string(not(containsString("cdn.jsdelivr.net"))))
-                    .andExpect(content().string(not(containsString("unpkg.com"))));
+                    .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+
+            assertThat(page.select("script[src$=/rich-text.js]")).hasSize(1);
+            assertThat(page.select("head script[src$=/rich-text.js]")).hasSize(1);
+            assertThat(page.select("script[src$=/quill.js], link[href$=/quill.snow.css]")).isEmpty();
+            assertThat(page.select("label[for=body][id=editor-label-body]")).hasSize(1);
+            assertThat(page.select("textarea#body[name=body][data-rich-text-source]:not([hidden])"
+                    + "[aria-describedby=editor-source-help-body]")).hasSize(1);
+            assertThat(page.select("[data-rich-text-shell][hidden]")).hasSize(1);
+            Element toolbar = page.selectFirst("[role=toolbar]");
+            assertThat(toolbar).isNotNull();
+            assertThat(toolbar.attr("aria-label")).isEqualTo(bundle.getString("editor.richText.toolbar"));
+            assertThat(toolbar.select("[data-rt-cmd=bold]").attr("aria-label"))
+                    .isEqualTo(bundle.getString("editor.richText.bold"));
+            assertThat(page.select("[data-rich-text-link-apply]").text())
+                    .isEqualTo(bundle.getString("editor.richText.linkApply"));
         }
 
         for (String asset : List.of(
@@ -557,10 +564,10 @@ class BlogControllerTests {
             mvc.perform(get(asset)).andExpect(status().isOk());
         }
 
-        // Plain-text editors (site pages) must not load rich-text editor markup or Quill assets.
         mvc.perform(get("/staff/editor/pages/about/translations/EN").with(user("editor")).param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString("data-rich-text-field"))))
+                .andExpect(content().string(containsString("/assets/rich-text.js")))
                 .andExpect(content().string(not(containsString("/assets/quill.js"))));
     }
 

@@ -150,10 +150,5 @@
         <input name="revision" th:value="${currentRevision}" type="hidden">
         <button class="button-secondary" th:text="#{editor.withdraw}"></button>
     </form>
-    <th:block th:if="${richTextFields != null and !#sets.isEmpty(richTextFields)}">
-        <link rel="stylesheet" th:href="@{/assets/quill.snow.css}">
-        <script defer th:src="@{/assets/quill.js}"></script>
-        <script defer th:src="@{/assets/rich-text.js}"></script>
-    </th:block>
 </section>
 </html>
