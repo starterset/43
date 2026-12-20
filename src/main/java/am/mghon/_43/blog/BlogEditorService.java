@@ -5,12 +5,15 @@ import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.catalog.TranslationStatus;
 import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.RichText;
+import am.mghon._43.media.MediaService;
+import am.mghon._43.media.MediaUpload.PreparedImage;
 import am.mghon._43.staff.StaffAccount;
 import am.mghon._43.staff.StaffAccountRepository;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -28,30 +31,43 @@ public class BlogEditorService {
     private final BlogTranslationRepository translations;
     private final StaffAccountRepository staffAccounts;
     private final TransactionOperations writeTx;
+    private final MediaService media;
 
     BlogEditorService(BlogArticleRepository articles, BlogTranslationRepository translations) {
-        this(articles, translations, null, TransactionOperations.withoutTransaction());
+        this(articles, translations, null, null, TransactionOperations.withoutTransaction());
     }
 
     @Autowired
     BlogEditorService(BlogArticleRepository articles, BlogTranslationRepository translations,
-                      StaffAccountRepository staffAccounts,
+                      StaffAccountRepository staffAccounts, MediaService media,
                       ObjectProvider<PlatformTransactionManager> transactionManager) {
-        this(articles, translations, staffAccounts, transactionManager.getIfAvailable() == null
+        this(articles, translations, staffAccounts, media, transactionManager.getIfAvailable() == null
                 ? TransactionOperations.withoutTransaction()
                 : new TransactionTemplate(transactionManager.getIfAvailable()));
     }
 
     private BlogEditorService(BlogArticleRepository articles, BlogTranslationRepository translations,
-                              StaffAccountRepository staffAccounts, TransactionOperations writeTx) {
+                              StaffAccountRepository staffAccounts, MediaService media, TransactionOperations writeTx) {
         this.articles = articles;
         this.translations = translations;
         this.staffAccounts = staffAccounts;
         this.writeTx = writeTx;
+        this.media = media;
     }
 
-    static String sharedRevision(BlogArticle article) {
-        return revision(article.articleDate());
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    SharedPreview sharedPreview(long id) {
+        BlogArticle article = article(id);
+        var cover = cover(id);
+        return new SharedPreview(article, sharedRevision(article), cover);
+    }
+
+    private String sharedRevision(BlogArticle article) {
+        return wholeObjectRevision(article, translations.findByArticleIdOrderByLanguageAsc(article.id()));
+    }
+
+    Optional<MediaService.VariantMetadata> cover(Long id) {
+        return media == null ? Optional.empty() : media.articleCover(id);
     }
 
     static String translationRevision(Optional<TranslationValues> values) {
@@ -60,6 +76,15 @@ public class BlogEditorService {
             return revision(value.status(), Optional.ofNullable(copy.title()), Optional.ofNullable(copy.summary()),
                     Optional.ofNullable(copy.body()));
         }).orElseGet(() -> revision());
+    }
+
+    private Optional<String> coverRevision(Long articleId) {
+        return media == null ? Optional.empty() : media.articleCoverRevision(articleId);
+    }
+
+    private String translationRevision(long articleId, Optional<TranslationValues> values) {
+        String copyRevision = translationRevision(values);
+        return coverRevision(articleId).map(cover -> revision(copyRevision, cover)).orElse(copyRevision);
     }
 
     private static void requireOriginal(String original, String current) {
@@ -110,7 +135,7 @@ public class BlogEditorService {
                         .orElse(article.articleDate().toString()));
     }
 
-    private static String wholeObjectRevision(BlogArticle article, List<BlogTranslation> allTranslations) {
+    private String wholeObjectRevision(BlogArticle article, List<BlogTranslation> allTranslations) {
         List<Object> translationSnapshots = allTranslations.stream()
                 .sorted(Comparator.comparing(translation -> translation.language().name()))
                 .map(translation -> (Object) Arrays.asList(
@@ -124,7 +149,7 @@ public class BlogEditorService {
                 article.id(),
                 article.articleDate(),
                 article.createdBy() == null ? null : article.createdBy().id(),
-                translationSnapshots);
+                translationSnapshots, coverRevision(article.id()));
     }
 
     @Transactional(readOnly = true)
@@ -143,10 +168,11 @@ public class BlogEditorService {
         return article.createdBy() == null ? null : article.createdBy().login();
     }
 
-    @Transactional(readOnly = true)
-    Optional<TranslationValues> translation(long id, TourLanguage language) {
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    TranslationPreview translationPreview(long id, TourLanguage language) {
         article(id);
-        return currentTranslation(id, language).map(TranslationValues::from);
+        var values = currentTranslation(id, language).map(TranslationValues::from);
+        return new TranslationPreview(values, translationRevision(id, values));
     }
 
     @Transactional
@@ -156,23 +182,48 @@ public class BlogEditorService {
 
     @Transactional
     long create(LocalDate date, String creatorLogin) {
+        return create(date, creatorLogin, null);
+    }
+
+    @Transactional
+    long create(LocalDate date, String creatorLogin, PreparedImage cover) {
         requireDate(date);
-        return articles.save(new BlogArticle(date, resolveCreator(creatorLogin))).id();
+        long id = articles.save(new BlogArticle(date, resolveCreator(creatorLogin))).id();
+        if (cover != null) {
+            media.addArticleCover(id, cover);
+        }
+        return id;
     }
 
     @Transactional
     void updateShared(long id, String original, LocalDate date) {
+        updateShared(id, original, date, null);
+    }
+
+    @Transactional
+    void updateShared(long id, String original, LocalDate date, PreparedImage cover) {
         BlogArticle article = lockArticle(id);
         requireOriginal(original, sharedRevision(article));
         requireDate(date);
+        if (cover != null) {
+            if (cover(id).isPresent()) {
+                throw new CatalogEditException(INVALID_VALUE, "cover");
+            }
+            media.addArticleCover(id, cover);
+        }
         article.changeDate(date);
+    }
+
+    @Transactional
+    void checkSharedRevision(long id, String original) {
+        requireOriginal(original, sharedRevision(lockArticle(id)));
     }
 
     @Transactional
     void saveTranslation(long id, TourLanguage language, String original, Copy copy) {
         BlogArticle article = lockArticle(id);
         var current = currentTranslation(id, language);
-        requireOriginal(original, translationRevision(current.map(TranslationValues::from)));
+        requireOriginal(original, translationRevision(id, current.map(TranslationValues::from)));
         Copy canonical = new Copy(copy.title(), copy.summary(), RichText.sanitize(copy.body()));
         if (current.isEmpty()) {
             translations.save(new BlogTranslation(article, language, canonical.title(), canonical.summary(),
@@ -191,7 +242,7 @@ public class BlogEditorService {
     void transition(long id, TourLanguage language, String original, TranslationStatus target) {
         BlogArticle article = lockArticle(id);
         var current = currentTranslation(id, language);
-        requireOriginal(original, translationRevision(current.map(TranslationValues::from)));
+        requireOriginal(original, translationRevision(id, current.map(TranslationValues::from)));
         BlogTranslation translation = current.orElseThrow(() -> new CatalogEditException(INVALID_TRANSITION));
         TranslationStatus status = translation.status();
         if (target == PUBLISHED && (status == DRAFT || status == WITHDRAWN)) {
@@ -238,6 +289,12 @@ public class BlogEditorService {
 
     private BlogArticle lockArticle(long id) {
         return articles.findForUpdateById(id).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
+    }
+
+    record TranslationPreview(Optional<TranslationValues> values, String revision) {
+    }
+
+    record SharedPreview(BlogArticle article, String revision, Optional<MediaService.VariantMetadata> cover) {
     }
 
     record DeletePreview(long id, String title, String creatorLogin, String revision) {

@@ -7,6 +7,7 @@ import am.mghon._43.inquiry.InquiryDetailsRepository;
 import am.mghon._43.inquiry.InquiryRepository;
 import am.mghon._43.inquiry.InquiryWorkflowRepository;
 import am.mghon._43.inquiry.LeadNotificationRepository;
+import am.mghon._43.media.MockMedia;
 import am.mghon._43.pages.SitePageEditorService;
 import am.mghon._43.pages.SitePageService;
 import am.mghon._43.questionnaire.QuestionnaireDefinitionRepository;
@@ -52,6 +53,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "inquiry.notifications.scheduled=false"
 })
 @AutoConfigureMockMvc
+@MockMedia
 class ApplicationTests {
     @Autowired
     private MockMvc mvc;

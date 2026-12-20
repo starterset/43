@@ -15,6 +15,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -23,6 +24,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
@@ -33,12 +37,12 @@ import java.util.regex.Pattern;
 import static am.mghon._43.catalog.TourLanguage.*;
 import static am.mghon._43.catalog.TranslationStatus.PUBLISHED;
 import static am.mghon._43.catalog.TranslationStatus.WITHDRAWN;
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(properties = {
@@ -75,6 +79,168 @@ class BlogControllerTests {
 
     private static MockHttpServletRequestBuilder submit(String path) {
         return post(path).with(user("editor")).with(csrf()).cookie(new Cookie("language", "en"));
+    }
+
+    private static MockMultipartFile coverFile(boolean transparent) throws Exception {
+        var image = new BufferedImage(1280, 720,
+                transparent ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
+        var bytes = new ByteArrayOutputStream();
+        ImageIO.write(image, transparent ? "png" : "jpeg", bytes);
+        return new MockMultipartFile("cover", transparent ? "cover.png" : "cover.jpg",
+                transparent ? "image/png" : "image/jpeg", bytes.toByteArray());
+    }
+
+    @Test
+    void shouldRejectAnInvalidCoverWithoutCreatingTheArticle() throws Exception {
+        long count = articles.count();
+        var file = new MockMultipartFile(
+                "cover", "bad.jpg", "image/jpeg", new byte[]{1, 2, 3});
+        mvc.perform(multipart(EDITOR)
+                        .file(file).param("articleDate", DATE.toString()).with(user("editor")).with(csrf())
+                        .locale(Locale.ENGLISH).cookie(new Cookie("language", "en")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("JPEG or PNG")));
+        assertThat(articles.count()).isEqualTo(count);
+    }
+
+    @Test
+    void shouldRejectOversizedMultipartRequestsBeforeProcessingTheFile() throws Exception {
+        long count = articles.count();
+        mvc.perform(post(EDITOR).contentType("multipart/form-data;boundary=cover")
+                        .content(new byte[30 * 1024 * 1024 + 1])
+                        .with(user("editor")).with(csrf()).cookie(new Cookie("language", "ru")))
+                .andExpect(status().is(413))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().string("Размер загрузки превышает допустимый размер запроса."));
+        assertThat(articles.count()).isEqualTo(count);
+    }
+
+    @Test
+    void shouldSaveAnExistingArticlesDateAndCoverTogether() throws Exception {
+        long id = articles.save(new BlogArticle(DATE)).id();
+        String shared = EDITOR + "/" + id;
+        String original = revision(shared);
+        var invalid = new MockMultipartFile("cover", "bad.png", "image/png", new byte[]{1});
+        mvc.perform(multipart(shared).file(invalid).param("articleDate", DATE.plusDays(1).toString())
+                        .param("revision", original).with(user("editor")).with(csrf()))
+                .andExpect(status().isOk());
+        assertThat(articles.findById(id).orElseThrow().articleDate()).isEqualTo(DATE);
+        assertThat(sharedDocument(shared).select("img[src^=/staff/editor/media/]")).isEmpty();
+
+        mvc.perform(multipart(shared).file(coverFile(false)).param("articleDate", DATE.plusDays(1).toString())
+                        .param("revision", original).with(user("editor")).with(csrf()))
+                .andExpect(status().is3xxRedirection());
+        assertThat(articles.findById(id).orElseThrow().articleDate()).isEqualTo(DATE.plusDays(1));
+        assertThat(sharedDocument(shared).select("img[src^=/staff/editor/media/]")).hasSize(1);
+
+        mvc.perform(multipart(shared).file(coverFile(false)).param("articleDate", DATE.plusDays(2).toString())
+                        .param("revision", original).with(user("editor")).with(csrf()))
+                .andExpect(status().isConflict());
+        assertThat(articles.findById(id).orElseThrow().articleDate()).isEqualTo(DATE.plusDays(1));
+    }
+
+    @Test
+    void shouldServeTheCoverOnlyWhileAtLeastOneTranslationIsPublished() throws Exception {
+        MockMultipartFile file = coverFile(false);
+        mvc.perform(multipart(EDITOR).file(file).param("articleDate", DATE.toString()).with(user("editor")))
+                .andExpect(status().isForbidden());
+        mvc.perform(multipart(EDITOR).file(file).param("articleDate", DATE.toString())
+                        .with(user("agent")).with(csrf()))
+                .andExpect(status().isForbidden());
+        var created = mvc.perform(multipart(EDITOR).file(file).param("articleDate", DATE.toString())
+                        .with(user("editor")).with(csrf()))
+                .andExpect(status().is3xxRedirection()).andReturn().getResponse();
+        String shared = requireNonNull(created.getRedirectedUrl());
+        String preview = requireNonNull(sharedDocument(shared).selectFirst("img[src^=/staff/editor/media/]"))
+                .attr("src");
+        mvc.perform(get(preview).with(user("agent"))).andExpect(status().isForbidden());
+        var previewResponse = mvc.perform(get(preview).with(user("editor")))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "private, no-store"))
+                .andReturn().getResponse();
+        byte[] bytes = previewResponse.getContentAsByteArray();
+        var image = ImageIO.read(new java.io.ByteArrayInputStream(bytes));
+        assertThat(image.getWidth()).isEqualTo(1280);
+        assertThat(image.getHeight()).isEqualTo(720);
+        String digest = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        String url = preview.substring("/staff/editor".length()) + "/" + digest + ".jpg";
+        String etag = "\"" + digest + "\"";
+        mvc.perform(get(url).header("If-None-Match", etag)).andExpect(status().isNotFound())
+                .andExpect(header().string("Cache-Control", "no-store"));
+
+        String translation = shared + "/translations/EN";
+        mvc.perform(submit(translation).param("revision", revision(translation)).param("title", "Cover story")
+                        .param("summary", "Summary").param("body", "<p>Body</p>"))
+                .andExpect(status().is3xxRedirection());
+        mvc.perform(submit(translation + "/publish").param("revision", revision(translation)))
+                .andExpect(status().is3xxRedirection());
+
+        String detail = shared.substring("/staff/editor".length());
+        mvc.perform(get(detail).cookie(new Cookie("language", "en"))).andExpect(status().isOk())
+                .andExpect(content().string(containsString(url)));
+        mvc.perform(get(detail)).andExpect(status().isNotFound());
+        var delivered = mvc.perform(get(url).param("lang", "ru")).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "public, no-cache, must-revalidate, no-transform"))
+                .andExpect(header().string("ETag", etag))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().doesNotExist("Set-Cookie"))
+                .andExpect(content().bytes(bytes)).andReturn();
+        assertThat(delivered.getRequest().getSession(false)).isNull();
+        String modified = delivered.getResponse().getHeader("Last-Modified");
+        assertThat(modified).isNotBlank();
+        var headResult = mvc.perform(head(url)).andExpect(status().isOk())
+                .andExpect(header().string("Content-Length", Integer.toString(bytes.length)))
+                .andExpect(content().bytes(new byte[0])).andReturn();
+        assertThat(headResult.getRequest().getSession(false)).isNull();
+        mvc.perform(get(url).header("If-None-Match", "W/" + etag)).andExpect(status().isNotModified())
+                .andExpect(header().string("ETag", etag)).andExpect(content().bytes(new byte[0]));
+        mvc.perform(get(url).header("If-Modified-Since", modified)).andExpect(status().isNotModified())
+                .andExpect(content().bytes(new byte[0]));
+        mvc.perform(get(url).header("If-Modified-Since", modified).header("If-None-Match", "\"different\""))
+                .andExpect(status().isOk()).andExpect(content().bytes(bytes));
+        mvc.perform(get(url.replace(digest, "0".repeat(64)))).andExpect(status().isNotFound())
+                .andExpect(header().string("Cache-Control", "no-store"));
+
+        mvc.perform(submit(translation + "/withdraw").param("revision", revision(translation)))
+                .andExpect(status().is3xxRedirection());
+        mvc.perform(get(url).header("If-None-Match", etag)).andExpect(status().isNotFound())
+                .andExpect(header().string("Cache-Control", "no-store")).andExpect(content().bytes(new byte[0]));
+        mvc.perform(get(preview).with(user("editor"))).andExpect(status().isOk());
+        mvc.perform(submit(translation + "/publish").param("revision", revision(translation)))
+                .andExpect(status().is3xxRedirection());
+        mvc.perform(get(url)).andExpect(status().isOk()).andExpect(content().bytes(bytes));
+    }
+
+    @Test
+    void shouldSaveATransparentCoverOnlyAfterConfirmingThePreview() throws Exception {
+        long before = articles.count();
+        var file = coverFile(true);
+        var response = mvc.perform(multipart(EDITOR).file(file).param("articleDate", DATE.toString())
+                        .with(user("editor")).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "private, no-store"))
+                .andReturn().getResponse();
+        var preview = Jsoup.parse(response.getContentAsString());
+        String previewUrl = requireNonNull(preview.selectFirst("img[src^=/staff/editor/media/pending/]")).attr("src");
+        mvc.perform(get(previewUrl).with(user("agent"))).andExpect(status().isForbidden());
+        mvc.perform(get(previewUrl).with(user("editor"))).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "private, no-store"));
+        assertThat(articles.count()).isEqualTo(before);
+        String token = requireNonNull(preview.selectFirst("input[name=coverConfirmation]")).val();
+
+        mvc.perform(multipart(EDITOR).file(coverFile(false)).param("coverConfirmation", token)
+                        .param("articleDate", DATE.toString()).with(user("editor")).with(csrf()))
+                .andExpect(status().isOk()).andExpect(content().string(containsString("/staff/editor/media/pending/")));
+        assertThat(articles.count()).isEqualTo(before);
+
+        mvc.perform(multipart(EDITOR).file(file).param("coverConfirmation", token)
+                        .param("articleDate", DATE.toString()).with(user("editor")).with(csrf()))
+                .andExpect(status().is3xxRedirection());
+        assertThat(articles.count()).isEqualTo(before + 1);
+    }
+
+    private org.jsoup.nodes.Document sharedDocument(String path) throws Exception {
+        return Jsoup.parse(mvc.perform(get(path).with(user("editor"))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
     }
 
     @Test

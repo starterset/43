@@ -48,6 +48,6 @@ class LocaleConfiguration implements WebMvcConfigurer {
             }
         };
         interceptor.setParamName("lang");
-        registry.addInterceptor(interceptor);
+        registry.addInterceptor(interceptor).excludePathPatterns("/media/**");
     }
 }

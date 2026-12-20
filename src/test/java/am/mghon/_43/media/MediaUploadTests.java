@@ -1,0 +1,97 @@
+package am.mghon._43.media;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockMultipartFile;
+
+import javax.imageio.ImageIO;
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.Random;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class MediaUploadTests {
+    private final MediaUpload uploads = new MediaUpload(2, 5, 15, 15);
+
+    private static MockMultipartFile noisyCover(int amplitude) throws Exception {
+        var image = new BufferedImage(1280, 720, BufferedImage.TYPE_INT_RGB);
+        var random = new Random(43);
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                int gray = 128 + random.nextInt(2 * amplitude) - amplitude;
+                image.setRGB(x, y, gray * 0x010101);
+            }
+        }
+        return upload("png", image);
+    }
+
+    static MockMultipartFile upload(String format, int width, int height, int type) throws Exception {
+        return upload(format, new BufferedImage(width, height, type));
+    }
+
+    private static MockMultipartFile upload(String format, BufferedImage image) throws Exception {
+        var bytes = new ByteArrayOutputStream();
+        ImageIO.write(image, format, bytes);
+        return new MockMultipartFile("cover", "cover." + format, "image/" + format, bytes.toByteArray());
+    }
+
+    private static MockMultipartFile withJpegOrientation(byte[] jpeg, int orientation) {
+        var app1 = ByteBuffer.allocate(36).order(ByteOrder.BIG_ENDIAN);
+        app1.putShort((short) 0xffe1).putShort((short) 34);
+        app1.putInt(0x45786966).putShort((short) 0);
+        app1.putShort((short) 0x4d4d).putShort((short) 42).putInt(8);
+        app1.putShort((short) 1).putShort((short) 0x0112).putShort((short) 3).putInt(1);
+        app1.putShort((short) orientation).putShort((short) 0).putInt(0);
+        var image = ByteBuffer.allocate(jpeg.length + app1.capacity());
+        image.put(jpeg, 0, 2).put(app1.array()).put(jpeg, 2, jpeg.length - 2);
+        return new MockMultipartFile("cover", "oriented.jpg", "image/jpeg", image.array());
+    }
+
+    @Test
+    void shouldNormalizeExifOrientationBeforeApplyingCoverMinimums() throws Exception {
+        byte[] portrait = upload("jpeg", 720, 1280, BufferedImage.TYPE_INT_RGB).getBytes();
+        var result = uploads.prepareCover(withJpegOrientation(portrait, 6));
+        assertThat(result.detail().width()).isEqualTo(1280);
+        assertThat(result.detail().height()).isEqualTo(720);
+        assertThatThrownBy(() -> uploads.prepareCover(withJpegOrientation(portrait, 9)))
+                .isInstanceOfSatisfying(ImageUpload.InvalidImage.class,
+                        error -> assertThat(error.reason()).isEqualTo("orientation"));
+        assertThatThrownBy(() -> uploads.prepareCover(withJpegOrientation(portrait, 1)))
+                .isInstanceOfSatisfying(ImageUpload.InvalidImage.class,
+                        error -> assertThat(error.reason()).isEqualTo("minimum"));
+    }
+
+    @Test
+    void shouldRejectSmallInlineImagesAndKeepTheAlphaPreviewOpaqueWhite() throws Exception {
+        assertThatThrownBy(() -> uploads.prepareInline(upload("png", 639, 400, BufferedImage.TYPE_INT_ARGB)))
+                .isInstanceOfSatisfying(ImageUpload.InvalidImage.class,
+                        error -> assertThat(error.reason()).isEqualTo("minimum"));
+        var inline = uploads.prepareInline(upload("png", 640, 400, BufferedImage.TYPE_INT_ARGB));
+        assertThat(inline.needsPreview()).isTrue();
+        assertThat(inline.variants()).allSatisfy(variant -> {
+            assertThat(variant.width()).isEqualTo(640);
+            assertThat(variant.height()).isEqualTo(400);
+            var decoded = ImageIO.read(new ByteArrayInputStream(variant.bytes()));
+            assertThat(decoded.getRGB(0, 0)).isEqualTo(Color.WHITE.getRGB());
+        });
+    }
+
+    @Test
+    void shouldAcceptTheLastCompressionSizeAndRejectCoversThatStillExceedTheCap() throws Exception {
+        var cover = uploads.prepareCover(noisyCover(80));
+        assertThat(cover.variants()).allSatisfy(variant -> {
+            assertThat(variant.width()).isEqualTo(variant.kind().width * 7 / 10);
+            assertThat(variant.height()).isEqualTo(variant.kind().height * 7 / 10);
+            assertThat(variant.quality()).isEqualTo(70);
+            assertThat(variant.bytes().length).isLessThanOrEqualTo(variant.kind().byteLimit);
+        });
+        assertThatThrownBy(() -> uploads.prepareCover(noisyCover(105)))
+                .isInstanceOfSatisfying(ImageUpload.InvalidImage.class,
+                        error -> assertThat(error.reason()).isEqualTo("encoding"));
+    }
+}

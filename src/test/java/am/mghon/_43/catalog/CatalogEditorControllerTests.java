@@ -1,11 +1,13 @@
 package am.mghon._43.catalog;
 
+import am.mghon._43.blog.BlogEditorFixtures;
 import am.mghon._43.blog.BlogEditorService;
 import am.mghon._43.blog.BlogService;
 import am.mghon._43.inquiry.InquiryDetailsRepository;
 import am.mghon._43.inquiry.InquiryRepository;
 import am.mghon._43.inquiry.InquiryWorkflowRepository;
 import am.mghon._43.inquiry.LeadNotificationRepository;
+import am.mghon._43.media.MockMedia;
 import am.mghon._43.pages.SitePageEditorService;
 import am.mghon._43.pages.SitePageService;
 import am.mghon._43.questionnaire.QuestionnaireDefinitionRepository;
@@ -59,6 +61,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "inquiry.notifications.scheduled=false"
 })
 @AutoConfigureMockMvc
+@MockMedia
 class CatalogEditorControllerTests {
     private static final String TAGS = "/staff/editor/tags";
     private static final String TOURS = "/staff/editor/tours";
@@ -189,6 +192,7 @@ class CatalogEditorControllerTests {
     @ValueSource(strings = {"hy", "en", "ru"})
     void shouldRenderEditorScreensWithoutMissingMessages(String language) throws Exception {
         String root = "/staff/editor";
+        BlogEditorFixtures.stubMissingTranslation(blogEditor, 3L, TourLanguage.EN);
         when(templateRepository.findById(3L)).thenReturn(Optional.of(
                 new TourTemplate(TourPace.RELAXED, Set.of(), Set.of(5))));
         for (String path : List.of(TAGS, TAGS + "/new", TAGS + "/7", TOURS, TOURS + "/new", TOURS + "/3",

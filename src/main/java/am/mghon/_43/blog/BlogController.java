@@ -1,6 +1,7 @@
 package am.mghon._43.blog;
 
 import am.mghon._43.foundation.RichText;
+import am.mghon._43.media.MediaService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -16,8 +17,11 @@ import java.util.Locale;
 class BlogController {
     private final BlogService blog;
 
-    BlogController(BlogService blog) {
+    private final MediaService media;
+
+    BlogController(BlogService blog, MediaService media) {
         this.blog = blog;
+        this.media = media;
     }
 
     @GetMapping
@@ -31,6 +35,10 @@ class BlogController {
         var article = blog.detail(id, locale)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         model.addAttribute("article", article);
+        media.articleCover(id).ifPresent(cover -> {
+            model.addAttribute("cover", cover);
+            model.addAttribute("coverAlt", media.altText(cover.imageId(), article.language()));
+        });
         model.addAttribute("bodyHtml", RichText.sanitizeForRender(article.body()));
         return "blog-detail";
     }

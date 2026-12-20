@@ -77,7 +77,7 @@ class BlogPersistenceTests {
         var article = articles.save(new BlogArticle(DATE));
         var draft = new Copy(null, "", " ");
         editor.saveTranslation(article.id(), HY, MISSING, draft);
-        assertThat(editor.translation(article.id(), HY))
+        assertThat(editor.translationPreview(article.id(), HY).values())
                 .contains(new TranslationValues(DRAFT, new Copy(null, "", "")));
         assertThatThrownBy(() -> translations.saveAndFlush(new BlogTranslation(article, HY, "new", null, null)))
                 .isInstanceOf(DataIntegrityViolationException.class);
@@ -96,7 +96,7 @@ class BlogPersistenceTests {
     }
 
     private String revision(long id, TourLanguage language) {
-        return translationRevision(editor.translation(id, language));
+        return editor.translationPreview(id, language).revision();
     }
 
     private long publish(LocalDate date) {
@@ -120,7 +120,7 @@ class BlogPersistenceTests {
             assertThat(blog.list(locale)).extracting(BlogService.ArticleCard::id).doesNotContain(id);
         }
         assertThat(blog.detail(-1, Locale.ENGLISH)).isEmpty();
-        String original = sharedRevision(editor.article(id));
+        String original = editor.sharedPreview(id).revision();
         assertThatThrownBy(() -> editor.updateShared(id, original, null)).hasMessage("INVALID_VALUE");
         editor.updateShared(id, original, DATE.plusDays(1));
         assertThatThrownBy(() -> editor.updateShared(id, original, DATE)).hasMessage("STALE_EDIT");
@@ -154,7 +154,7 @@ class BlogPersistenceTests {
             assertThat(second.get(10, TimeUnit.SECONDS)).isNotEqualTo(firstWon);
             var expected = firstWon ? new TranslationValues(DRAFT, firstCopy)
                     : publishAgainstEdit ? new TranslationValues(PUBLISHED, COPY) : new TranslationValues(DRAFT, secondCopy);
-            assertThat(editor.translation(id, EN)).contains(expected);
+            assertThat(editor.translationPreview(id, EN).values()).contains(expected);
         }
     }
 
@@ -177,7 +177,7 @@ class BlogPersistenceTests {
                 <p><a href="https://example.com" rel="noopener noreferrer">Safe</a> Rejected</p>""";
 
         editor.saveTranslation(id, EN, MISSING, new Copy("Rich", "Summary", dirty));
-        assertThat(editor.translation(id, EN).orElseThrow().copy().body()).isEqualTo(expected);
+        assertThat(editor.translationPreview(id, EN).values().orElseThrow().copy().body()).isEqualTo(expected);
 
         editor.transition(id, EN, revision(id, EN), PUBLISHED);
         assertThat(blog.detail(id, Locale.ENGLISH).orElseThrow().body()).isEqualTo(expected);
@@ -213,9 +213,9 @@ class BlogPersistenceTests {
         editor.transition(id, EN, revision(id, EN), PUBLISHED);
 
         assertThat(blog.detail(id, Locale.ENGLISH).orElseThrow().body()).isEqualTo(body);
-        assertThat(editor.translation(id, EN)).contains(new TranslationValues(PUBLISHED, english));
-        assertThat(editor.translation(id, HY)).contains(new TranslationValues(DRAFT, armenian));
-        assertThat(editor.translation(id, RU)).contains(new TranslationValues(DRAFT, russian));
+        assertThat(editor.translationPreview(id, EN).values()).contains(new TranslationValues(PUBLISHED, english));
+        assertThat(editor.translationPreview(id, HY).values()).contains(new TranslationValues(DRAFT, armenian));
+        assertThat(editor.translationPreview(id, RU).values()).contains(new TranslationValues(DRAFT, russian));
     }
 
     private boolean race(CyclicBarrier start, Runnable action) throws Exception {

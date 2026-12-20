@@ -4,17 +4,41 @@
 <section class="space-y-4">
     <a class="underline" th:href="@{/staff/editor/blog}" th:text="#{editor.blog}"></a>
     <th:block th:replace="~{editor/layout :: domainError}"></th:block>
-    <form class="space-y-4" method="post" th:action="@{${action}}" th:object="${form}">
+    <form class="space-y-4" enctype="multipart/form-data" hx-boost="false" method="post" th:action="@{${action}}"
+          th:object="${form}">
         <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
         <input th:field="*{revision}" th:if="${article != null}" type="hidden">
         <div>
             <label for="articleDate" th:text="#{editor.field.articleDate}"></label>
             <input class="field" required th:attr="aria-invalid=${#fields.hasErrors('articleDate') or (errorFields != null and errorFields.contains('articleDate')) ? true : null},
-                            aria-describedby=${#fields.hasErrors('articleDate') ? 'editor-error-articleDate' : ((errorFields != null and errorFields.contains('articleDate')) ? 'editor-domain-error' : null)}" th:field="*{articleDate}"
+                            aria-describedby=${#fields.hasErrors('articleDate') ? 'editor-error-articleDate' : ((errorFields != null and errorFields.contains('articleDate')) ? 'editor-domain-error' : null)}"
+                   th:field="*{articleDate}"
                    type="date">
             <th:block th:replace="~{editor/layout :: fieldError('articleDate')}"></th:block>
         </div>
-        <button class="button-primary" th:text="#{editor.save}"></button>
+        <div th:if="${cover != null}">
+            <img alt="" class="w-full" th:height="${cover.height()}"
+                 th:src="@{${cover.previewUrl()}}" th:width="${cover.width()}">
+            <p th:text="#{editor.blog.cover.altWarning}"></p>
+        </div>
+        <div th:if="${cover == null}">
+            <label for="cover" th:text="#{editor.field.cover}"></label>
+            <input accept="image/jpeg,image/png" aria-describedby="cover-help" id="cover" name="cover"
+                   th:attr="aria-invalid=${coverError != null ? true : null},
+                            aria-errormessage=${coverError != null ? 'cover-error' : null}"
+                   type="file">
+            <p id="cover-help" th:text="#{editor.blog.cover.help}"></p>
+        </div>
+        <p id="cover-error" role="alert" th:if="${coverError != null}" th:text="#{${coverError}}"></p>
+        <div th:if="${coverPreview != null and reloadRequired != true}">
+            <img class="w-full" th:alt="#{editor.blog.cover.preview}" th:src="@{${coverPreview}}">
+            <p th:text="#{editor.blog.cover.reselect}"></p>
+            <input name="coverConfirmation" th:value="${coverConfirmation}" type="hidden">
+            <button class="underline" formnovalidate th:formaction="@{${cancelCoverPreviewPath}}" th:text="#{editor.blog.cover.cancel}"
+                    type="submit"></button>
+        </div>
+        <button class="button-primary"
+                th:text="${coverPreview != null and reloadRequired != true} ? #{editor.blog.cover.confirm} : #{editor.save}"></button>
     </form>
     <p th:if="${article != null}">
         <span th:text="#{editor.delete.createdBy}"></span>
