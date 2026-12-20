@@ -14,14 +14,73 @@
 | Admin and callback increments 1–10                                 | Merged                                                                                |
 | [Frontend redesign](frontend/README.md)                            | Active                                                                                |
 
-## Proposed work
+## Media delivery
 
-[Cover and inline images for articles, services and tours](media-images-plan.md) awaits approval.
+The [approved design](media-images-plan.md) provides technical milestones for
+the [media spec](https://github.com/starterset/43/issues/1).
+Deliver one milestone at a time. The linked issues track observable journeys, so a journey can span several milestones.
+
+| Milestone | Deliverable                                                        | GitHub journeys                                                                                                                                                                                                                                                                                                                                  |
+|-----------|--------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| M0        | Record the contract and release prerequisites                      | [#2](https://github.com/starterset/43/issues/2)                                                                                                                                                                                                                                                                                                  |
+| M1        | Fresh V1 media storage and bounded processing                      | [#3](https://github.com/starterset/43/issues/3) storage and variants                                                                                                                                                                                                                                                                             |
+| M2        | Private previews and publication-aware HTTP delivery               | [#3](https://github.com/starterset/43/issues/3) previews and delivery                                                                                                                                                                                                                                                                            |
+| M3        | Atomic cover editing, crop, replacement and deletion               | Complete [#3](https://github.com/starterset/43/issues/3), then [#4](https://github.com/starterset/43/issues/4), [#5](https://github.com/starterset/43/issues/5), [#6](https://github.com/starterset/43/issues/6)                                                                                                                                 |
+| M4        | Public covers, responsive candidates and homepage budget           | [#7](https://github.com/starterset/43/issues/7), [#8](https://github.com/starterset/43/issues/8)                                                                                                                                                                                                                                                 |
+| M5        | Inline marker validation, publication rules and snapshot isolation | [#9](https://github.com/starterset/43/issues/9), [#10](https://github.com/starterset/43/issues/10) rules and text paths                                                                                                                                                                                                                          |
+| M6        | Inline upload, placement, captions, replacement and recovery       | [#9](https://github.com/starterset/43/issues/9) private upload and source editing, [#11](https://github.com/starterset/43/issues/11), [#12](https://github.com/starterset/43/issues/12), [#13](https://github.com/starterset/43/issues/13), [#14](https://github.com/starterset/43/issues/14), [#15](https://github.com/starterset/43/issues/15) |
+| M7        | Public figures, lightbox and integrated release verification       | Complete [#9](https://github.com/starterset/43/issues/9) and [#10](https://github.com/starterset/43/issues/10), then [#16](https://github.com/starterset/43/issues/16), [#17](https://github.com/starterset/43/issues/17), [#18](https://github.com/starterset/43/issues/18), [#19](https://github.com/starterset/43/issues/19)                  |
+
+Before starting M1, record a pass for each [frontend slice F1–F5](frontend/README.md#delivery-slices) against its
+acceptance checks at the current baseline. Record the revision, commands or browser flows, outcomes and remaining
+failures against the [historical baseline](CONTRACT.md#recorded-frontend-test-failures). Keep M1 blocked while any
+F1–F5 acceptance remains unverified. Existing F6 public-page and F7 staff-page work, including Ember Banner, workspace
+navigation and rich-text fixes, carries forward. Integrate the media changes into F6 and F7 and record the integrated
+acceptance evidence before starting F8.
+
+### Frontend prerequisite evidence
+
+At application revision `8489a16`, the JDK 25 test run and focused rerun established the
+[automated baseline](CONTRACT.md#recorded-frontend-test-failures). The checks below passed in M0. The remaining browser
+checks from that run are recorded in the rendered evidence below.
+
+| Slice | Verified in M0                                                                                                   | Acceptance evidence pending in M0                                   |
+|-------|------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------|
+| F1    | Pinned Tailwind builds matched each other and the checked-in stylesheet. Message bundle tests passed.            | Rendered typography, control labels, linked errors and focus        |
+| F2    | Application, site page and staff integration shell tests passed.                                                 | Rendered shell, language links, anchor behavior and role navigation |
+| F3    | Questionnaire controller and concurrency tests passed, including Home entry, resume and no starts from browsing. | Rendered homepage and standalone matcher flows                      |
+| F4    | Catalog persistence and editor tests passed, including the false default and role-gated toggling.                | Rendered featured-tour acceptance checks                            |
+| F5    | Service and blog controller tests passed, including localized preview order and empty states.                    | Rendered homepage sections and index navigation                     |
+
+### Rendered frontend prerequisite evidence
+
+On 2026-12-20, Chromium 160 exercised application revision `bd89d52` built with JDK 25.0.4 using the pinned Gradle
+wrapper (`bash ./gradlew --offline bootJar`). The app ran against a disposable PostgreSQL 16.16 database with Flyway V1.
+The first
+browser pass used the clean baseline. The seeded pass used the committed fictional fixtures via
+`tools/dev-seed/seed.py plan` and `apply` and temporary editor, agent and dual-role accounts.
+
+| Slice | Rendered checks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+|-------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| F1    | Checked the self-hosted display and body fonts, including Armenian and Cyrillic fallbacks and italic hero emphasis. Checked persistent login labels, visible input focus and linked localized login errors in HY, EN and RU. The matcher validation error linked to and focused the invalid choice. Two Tailwind 4.3.5 builds matched the checked-in CSS byte for byte.                                                                                                                                                                                                                                                                    |
+| F2    | Checked the sticky shell, localized 404s, keyboard skip link, and section anchor position in HY, EN and RU. Home reflowed at 320, 390, 820 and 1440 CSS px and at 320 px with a 200% root font size. The compact Russian menu navigated with JavaScript disabled and reduced motion enabled. The empty baseline hid About and Contacts, and the seeded homepage linked to published translations in each locale. Withdrawing English About hid that footer link and language option while Armenian About stayed available. Checked anonymous navigation and the workspace link and account identity for editor, agent and dual-role staff. |
+| F3    | Verified the unavailable matcher links in all three languages. On the seeded English homepage, a missing CSRF token returned 403 and invalid input showed a linked error. PostgreSQL recorded zero starts from browsing and invalid input, one from the first valid answer, and still one after Back and resubmission. Verified resume, retained answers, optional skip, the reset prompt after reordering questions in the editor, and first-step submission from the standalone matcher without JavaScript.                                                                                                                              |
+| F4    | The empty baseline showed no fallback picks and kept the catalog link. On seeded Home, the All counts were 8 in HY and EN and 7 in RU, including the multi-country tour once. Verified localized title order, eligibility by active language, the six-card cap, and interest filtering before the cap. Checked the shared editor checkbox, the PostgreSQL false default, agent denial for GET and a CSRF-valid POST, and exclusion of a simulated legacy published tour without a country. Withdrawing English removed its card and detail while preserving the Armenian detail. Republication restored the English detail.                |
+| F5    | Checked the three How It Works steps and localized empty previews with index links. After seeding, checked that each locale showed the first three entries in each published index's order with summaries, blog dates and working localized detail links.                                                                                                                                                                                                                                                                                                                                                                                  |
+
+The pinned `bash ./gradlew --offline test check` run on the same revision completed 834 tests with zero failures,
+zero errors and 0 skipped. The historical frontend failures in
+the [contract](CONTRACT.md#recorded-frontend-test-failures)
+did not recur.
+
+F1–F5 passed the rendered prerequisite checks for M1 at this revision.
 
 ## Launch verification
 
 Complete the [frontend acceptance checks](frontend/README.md#acceptance) in slice order. Use the [contract](CONTRACT.md)
 for existing behavior and recorded frontend test failures.
+The [media evidence](frontend/README.md#media-evidence-before-f8)
+and [Armenia restore rehearsal](BACKLOG.md#armenia-restore-rehearsal) feed into F8.
 
 Review all 12 tours with agency specialists. Exercise one direct request and one personalized request through agent
 follow-up. Verify metric counts, retention cleanup, notification retries and backup restoration in the selected

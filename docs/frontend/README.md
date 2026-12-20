@@ -90,8 +90,11 @@ the [pinned asset build](../FOUNDATION.md#local-frontend-assets).
   non-null boolean on the tour template, defaulting to false. Include it in the development baseline and JPA mapping.
   Include only flagged tours published in the current language with at least one assigned
   country. Build existing interest filters and the All count from this eligible set. Filter before limiting, sort by
-  localized title then stable ID, and show up to six distinct tours. Reuse existing detail and destination-cover routes
-  with the branded fallback. Keep the empty state and full-catalog link to `/tours` visible even when no picks qualify.
+  localized title then stable ID, and show up to six distinct tours. At M4, resolve the explicit tour cover first, then
+  the lowest-ID assigned country with a cover, then the branded tile. Use the same precedence for catalog cards,
+  detail pages and recommendations. Detail pages use the existing bounded country cover for fallback. Destination
+  grids keep their existing routes. Keep the empty state and full-catalog link to `/tours` visible when no picks
+  qualify.
   Editors populate featured tours through the usual tour editor before launch.
 - **How It Works.** Use the eyebrow **THE 43MGHON STANDARD**, the serif heading **Two ways to travel. Zero guesswork.**,
   and three pale rounded cards with dark **01** and **02** badges and an ember **03** badge. Describe choosing or
@@ -104,7 +107,10 @@ the [pinned asset build](../FOUNDATION.md#local-frontend-assets).
 
 ## Delivery slices
 
-Complete each slice's verification before starting the next. List exact files before editing. Update the HY, EN and RU
+Complete each slice's verification before starting the next. Verify F1–F5 before media implementation. Preserve work
+already delivered in F6 and F7, integrate media there, and complete the [media evidence](#media-evidence-before-f8)
+before F8. See the [delivery plan](../PLAN.md#media-delivery) for milestone order. List exact files before editing.
+Update the HY, EN and RU
 message bundles for UI copy and regenerate compiled assets when their inputs change.
 
 | Slice                 | Deliverable and verification                                                                                                                                                                                                                                                                                          |
@@ -224,3 +230,27 @@ message bundles for UI copy and regenerate compiled assets when their inputs cha
 - Proposed mobile field targets are p75 LCP ≤2.5 s, INP ≤200 ms and CLS ≤0.1. Before launch, record five cold-cache runs
   each on home, detail and results using the same mobile 4G and CPU
   profile. [Web Vitals](https://web.dev/articles/vitals)
+
+### Media evidence before F8
+
+Record results in [release readiness issue #19](https://github.com/starterset/43/issues/19) with the tested revision,
+environment, commands, captures and open failures. Include the following evidence from M7.
+
+- Compare the current JDK 25 suite with
+  the [recorded frontend failures](../CONTRACT.md#recorded-frontend-test-failures).
+  Identify resolved and reproducible failures by test and record any new regressions. Include fresh V1 migration
+  coverage, editor-to-publication journeys through withdrawal and deletion, and unchanged historical reads and replay.
+- Record five cold-cache runs each on Home, detail and results using the same mobile 4G and CPU profile. Verify the
+  200 KB mobile hero and 500 KB initial first-party homepage limits in HY, EN and RU. Use the credited hero and
+  128 × 128 logo capped at 10 KiB. Fill all twelve slots (six tours, three services and three articles) with
+  worst-case covers, count early lazy loads, and use only SMALL candidates capped at 12 KiB for initial requests.
+  Capture post-scroll transfers separately. CARD is eligible only for initially offscreen cards approaching the
+  viewport on high-density displays after scrolling. Confirm SMALL throughout without JavaScript.
+- Exercise public and staff journeys in HY, EN and RU on phone, tablet and desktop. Run standard and HTMX flows, then
+  verify fallbacks with JavaScript disabled. Record keyboard and screen-reader checks, focus and 44 px controls, gallery
+  and caption editing, and layout stability. Check lightbox navigation and recovery with JavaScript and direct photo
+  links without it. Review real-photo quality and original reupload with editors.
+- Record upload memory under concurrent processing, origin cost of revalidation, residency and deployment CSP.
+  Verify CDN revalidation and immediate withdrawal, including conditional requests, in a disposable deployment.
+  Verify origin fallback if the CDN cannot enforce the policy. Attach the
+  [Armenia restore rehearsal](../BACKLOG.md#armenia-restore-rehearsal) results.

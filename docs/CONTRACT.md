@@ -8,7 +8,13 @@ and [submission, replay, attribution and notifications](adr/0004-inquiry-submiss
 
 Install the merged baseline with Flyway validation enabled on a fresh PostgreSQL database. Its only migration is
 `V1__baseline.sql`. Retire the original V1–V24 sequence without migrating data or altering databases with old Flyway
-history. Later schema changes use new versioned migrations.
+history.
+
+M1 has a [one-time approved exception](https://github.com/starterset/43/issues/1) to extend `V1__baseline.sql` for media
+in the fresh, disposable development
+baseline. Preserve all six structural rows. Recreate disposable development databases that used the previous V1 with
+Flyway validation enabled. Existing Flyway histories cannot be upgraded with the revised V1 or repaired to accept its
+checksum. Every later schema change requires a new versioned migration.
 
 Production starts without tours, editorial tags, or questionnaire content. V1 inserts six structural rows: three fixed
 pace tags, the `about` and `contacts` identities, and the unavailable questionnaire singleton at revision 1. The default
@@ -49,6 +55,41 @@ the winning change and redisplay input with a localized reload prompt. Return 40
 confirmations. A delete that commits first leaves subsequent edits with 404. Serialize tag edits on the tag row and lock
 the questionnaire singleton before its children.
 
+## Editorial media
+
+Apply these rules as the [media milestones](PLAN.md#media-delivery) land. The [media design](media-images-plan.md)
+defines processing limits, responsive variants and editor workflows. ADRs 0001–0004 continue to govern the stack and
+Armenia residency, scoring and pricing, staff access and attribution, and inquiry replay and notifications.
+
+- An article, service or tour may have one optional shared cover and up to twelve shared BODY images. Each image has
+  one owner. Country media is reserved for tour fallback derivatives. Keep country cover originals and routes.
+  Store bytes and metadata in PostgreSQL using Spring Data JPA. Keep editor previews private and uncached.
+- Drafts may reference BODY images without localized alt text and show a warning. Publish, republish and published
+  saves require nonblank alt text in the active language for each placed image. Alt text is plain text up to 250
+  characters. Captions are optional plain text up to 500 characters. Escape both and use only the active language's
+  metadata. Reject shared media changes that would invalidate any published translation. Decorative cover cards use
+  empty alt text. Missing detail-cover alt text triggers an editor warning.
+- Preserve the image ID on replacement. Preview the final image and review stored alt text and captions in all
+  published languages for a cover, or each published language referencing a BODY image. Require acknowledgment per
+  affected language and explicit confirmation. Bind review to the proposed image and crop, metadata, references and
+  revision. Commit reviewed metadata and variants atomically. Keep pending captions through replacement, cancellation
+  and failure. Resolve conflicting pending and reviewed values before translation save. On a further stale caption
+  change, retain the input and reopen only affected conflicts.
+- Require editor authorization and CSRF for writes. Process images before taking the parent lock. Under the lock,
+  compare revisions covering publication and media, including ordered IDs, roles, variant hashes and dimensions, and
+  localized metadata. Recheck ownership, limits, references and publication. Return localized 409 with submitted input
+  when stale, or 404 when deletion won. Commit pending captions with translation text, including captions for images
+  whose placement was removed.
+- Serve same-origin JPEG by image ID, variant and current digest. Article and service media require an eligible
+  published translation in any language. Tours also require a country assignment. Country derivatives require an
+  assigned eligible published tour. BODY requires an exact reference in an eligible published translation of its
+  owner. Page eligibility still follows the active language. Keep BODY delivery private until reference checks exist.
+- Retain images on withdrawal for editing and republication. Recheck eligibility and digest before serving bytes or
+  evaluating conditional requests. Missing, stale and ineligible URLs return 404 with `no-store`. Public media uses
+  strong digest ETags and mandatory revalidation without transformations or stale-on-error delivery. Bypass the CDN
+  for media if it cannot uphold that policy. Exclude HTML, private and authenticated flows, and session-specific
+  responses from shared caching.
+
 ## Staff roles and deletion
 
 [ADR 0003](adr/0003-staff-accounts.md) governs editor, agent and dual-role authorization, the shared landing page,
@@ -66,12 +107,17 @@ foreign-key restrictions after rollback.
 
 | Item                       | Deletion behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 |----------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Tour                       | Hard-delete with translations, options, rates, seasons and joins when unreferenced. An inquiry FK restricts deletion. Offer withdrawal.                                                                                                                                                                                                                                                                                                                                     |
-| Service                    | Hard-delete with translations when unreferenced. An inquiry FK restricts deletion. Offer withdrawal.                                                                                                                                                                                                                                                                                                                                                                        |
-| Article                    | Hard-delete with translations.                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Region, country, subregion | Block for child destinations, assigned tours or active questionnaire mappings. Otherwise hard-delete, including cover bytes. Restrict country-side tour assignments.                                                                                                                                                                                                                                                                                                        |
+| Tour                       | Hard-delete with translations, options, rates, seasons, joins and owned media when unreferenced. An inquiry FK restricts deletion. Offer withdrawal.                                                                                                                                                                                                                                                                                                                        |
+| Service                    | Hard-delete with translations and owned media when unreferenced. An inquiry FK restricts deletion. Offer withdrawal.                                                                                                                                                                                                                                                                                                                                                        |
+| Article                    | Hard-delete with translations and owned media.                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Region, country, subregion | Block for child destinations, assigned tours or active questionnaire mappings. Otherwise hard-delete, including cover bytes and country derivatives. Restrict country-side tour assignments.                                                                                                                                                                                                                                                                                |
 | Tag                        | Protect fixed pace tags. Block if linked to a template, option mapping or scoring weight. Show the blocking reference type.                                                                                                                                                                                                                                                                                                                                                 |
 | Questionnaire              | Deleting a question deletes its options and mappings. Deleting an option deletes its mappings. Clearing the definition removes questions, options, mappings and geographic targets in one transaction. Preserve global weights, journeys, completion IDs, attributed inquiries and cohort outcomes. Invalid definitions stay unavailable until reopened. Reject stale sessions before accepting steps or starting assisted inquiries, after checking for committed replays. |
+
+Block BODY deletion while the image appears in any saved translation, regardless of status, or in the current
+submitted editor input. Report reference fields and languages and recheck at confirmation and final POST under the
+parent lock. Warn about pending captions and discard only the deleted image's pending caption after commit. Cascading
+owner deletion includes variants, payloads and localized media metadata and preserves existing owner restrictions.
 
 ## Rich text
 
@@ -88,6 +134,15 @@ initialize and redisplay from sanitized content. Use canonical revisions and CSR
 
 Resolve explicit `[[key|label]]` activity markers in decoded logical lines across inline formatting. Allow ordinary
 itinerary text, apply swaps as text and sanitize the result. Reject itinerary edits orphaning configured swaps.
+
+Allow a standalone top-level plain paragraph of the form `[image:ID]` in article body, service description, and tour
+itinerary and signature experience. Trim surrounding whitespace. The ID is a positive Java `long` in ASCII decimal
+without leading zeros and must identify an owned BODY image. Allow at most one placement per image across fields in a
+translation. Languages place the same image independently. Reject malformed, split, formatted, nested, mis-cased,
+missing, foreign or disallowed references on any save, including drafts. Report localized field errors, retain input
+and commit no changes. A marker cannot satisfy a required text field. Use the same exact-ID parser for publication,
+deletion and public eligibility. Keep the sanitizer allowlist and render figures from trusted metadata after final
+sanitization. Omit unresolved historical figures.
 
 ## Level A and Level B
 
@@ -141,6 +196,11 @@ normalized Telegram subtype. Reordered extras return the original confirmation. 
 returns 409. Resolve committed attempts before live catalog or questionnaire lookup and Turnstile, including on a
 concurrent insert conflict.
 
+Strip image paragraphs from recommendation itineraries, assisted review and readable inquiry snapshot text. Preserve
+ordinary copy, activity swaps, extras, rankings and prices. Immutable v5 snapshots, historical reads and committed
+replay remain independent of image IDs, markers, captions, URLs and live bytes through replacement, withdrawal and
+deletion.
+
 ## Measurement
 
 On the first valid submission of question 1, count one start and create a journey with a random Opaque Completion
@@ -163,3 +223,8 @@ Baseline release verification ran 787 tests and reported nine failures open for 
 markup in `ApplicationTests` and `SitePageControllerTests` (2), refresh-token and form markup in
 `InquiryIntegrationTests` (6), and traveler-count markup in `QuestionnaireControllerTests` (1). A separate check run
 excluding tests passed. The intermittent journey timestamp case passed in that run of the tests.
+
+At revision `8489a16`, the JDK 25 run executed 834 tests. The nine historical frontend failures did not recur, and the
+journey timestamp tests passed. The sole failure was the delivery-plan assertion because the temporary checkout omitted
+`docs/PLAN.md`. The assertion passed on a focused rerun with the updated plan present. The separate Gradle
+`check -x test` run passed.
