@@ -2,6 +2,8 @@ package am.mghon._43.catalog;
 
 import am.mghon._43.foundation.DeleteConfirmationForm;
 import am.mghon._43.media.CoverEditor;
+import am.mghon._43.media.InlineImageService;
+import am.mghon._43.media.MediaService;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.groups.Default;
@@ -36,16 +38,18 @@ class CatalogEditorController {
     private final SeasonalRateEditorService rates;
     private final TourOptionEditorService options;
     private final CoverEditor covers;
+    private final InlineImageService inlineImages;
 
     CatalogEditorController(CatalogEditorQueries queries, TagEditorService tags,
                             TourEditorService tours, SeasonalRateEditorService rates,
-                            TourOptionEditorService options, CoverEditor covers) {
+                            TourOptionEditorService options, CoverEditor covers, InlineImageService inlineImages) {
         this.queries = queries;
         this.tags = tags;
         this.tours = tours;
         this.rates = rates;
         this.options = options;
         this.covers = covers;
+        this.inlineImages = inlineImages;
     }
 
     private static TranslationForm translationForm(Optional<TranslationValues> current) {
@@ -435,7 +439,7 @@ class CatalogEditorController {
         if (!binding.hasErrors()) {
             try {
                 requireRevision(form.revision(), translationRevision(current));
-                tours.saveTranslation(id, language, current, form.copy());
+                tours.saveTranslation(id, language, current, form.copy(), form.inlineAltTexts(), form.inlineCaptions());
                 return redirect(translationPath(id, language));
             } catch (CatalogEditException error) {
                 showError(error, model);
@@ -483,6 +487,9 @@ class CatalogEditorController {
                 "signatureExperience", copy.signatureExperience(), "itinerary", copy.itinerary());
         model.addAttribute("richTextCopy", richTextCopy);
         model.addAttribute("richTextFields", richTextCopy.keySet());
+        model.addAttribute("inlineMarkerFields", List.of("signatureExperience", "itinerary"));
+        model.addAttribute("inlineImages", inlineImages.editorImages(MediaService.CoverOwner.TOUR, id, language,
+                form.inlineAltTexts(), form.inlineCaptions()));
         return "editor/translation";
     }
 

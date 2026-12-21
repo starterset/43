@@ -51,4 +51,15 @@ class TourItineraryTests {
         assertThat(TourItinerary.render(itinerary, Map.of("forest-trail", "Village walk")))
                 .isEqualTo("Forest trail\nDay 2: Village walk");
     }
+
+    @Test
+    void shouldOmitImageMarkersFromReadableAndCustomizedItineraries() {
+        String itinerary = "<p>Morning walk</p><p>[image:184]</p><p>[[lunch|Soup]]</p>";
+
+        assertThat(TourItinerary.activities(itinerary)).containsExactlyEntriesOf(Map.of("lunch", "Soup"));
+        assertThat(TourItinerary.render(itinerary, Map.of("lunch", "Picnic")))
+                .isEqualTo("Morning walk\nPicnic");
+        assertThat(TourItinerary.readableText(TourItinerary.renderHtml(itinerary, Map.of("lunch", "Picnic"))))
+                .isEqualTo("Morning walk\nPicnic");
+    }
 }

@@ -536,7 +536,7 @@ class CatalogEditorControllerTests {
         mvc.perform(submit(TRANSLATION).param("revision", revision).param("title", "Walking tour"))
                 .andExpect(redirectedUrl(TRANSLATION));
         verify(tours).saveTranslation(3, TourLanguage.EN, Optional.empty(),
-                new TranslationCopy("Walking tour", "", "", "", ""));
+                new TranslationCopy("Walking tour", "", "", "", ""), Map.of(), Map.of());
         mvc.perform(submit(TRANSLATION).param("revision", "old").param("title", "Unsaved copy"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Reload the page")))

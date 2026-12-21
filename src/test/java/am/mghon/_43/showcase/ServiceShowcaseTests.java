@@ -2,6 +2,9 @@ package am.mghon._43.showcase;
 
 import am.mghon._43.PostgresIntegrationTest;
 import am.mghon._43.catalog.TourLanguage;
+import am.mghon._43.media.MediaService;
+import am.mghon._43.media.MediaUpload;
+import am.mghon._43.media.MediaVariantKind;
 import jakarta.persistence.EntityManager;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.Cookie;
@@ -60,6 +63,8 @@ class ServiceShowcaseTests {
     ServiceTemplateRepository templates;
     @Autowired
     ServiceTranslationRepository translations;
+    @Autowired
+    MediaService media;
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry properties) {
@@ -238,6 +243,35 @@ class ServiceShowcaseTests {
     }
 
     @Test
+    void shouldRenderOnlyReferencedPublishedServiceImagesAndServeTheirPublicVariants() throws Exception {
+        var visa = templates.save(new ServiceTemplate("visa", 0));
+        var translation = publish(visa, EN, "Visa");
+        long imageId = media.addBodyImage(MediaService.CoverOwner.SERVICE, visa.id(), EN, inlineImage(),
+                "Visa document checklist", "Keep documents together");
+        long unreferencedImageId = media.addBodyImage(MediaService.CoverOwner.SERVICE, visa.id(), EN, inlineImage(),
+                "Unreferenced photograph", null);
+        translation.changeCopy(translation.title(), translation.summary(),
+                "<p>Prepare for the appointment.</p><p>[image:" + imageId + "]</p>", translation.callToAction());
+
+        String html = mvc.perform(get("/services/{id}", visa.id()).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var document = Jsoup.parse(html);
+        var figure = document.selectFirst("figure.rich-text-figure");
+        assertThat(figure).isNotNull();
+        assertThat(figure.selectFirst("img").attr("alt")).isEqualTo("Visa document checklist");
+        assertThat(figure.selectFirst("figcaption").text()).isEqualTo("Keep documents together");
+        assertThat(document.text()).doesNotContain("[image:");
+
+        var referencedVariant = media.bodyImages(MediaService.CoverOwner.SERVICE, visa.id(), EN).getFirst()
+                .variants().getFirst();
+        mvc.perform(get(referencedVariant.publicUrl())).andExpect(status().isOk())
+                .andExpect(content().bytes(inlineBytes()));
+        var unreferencedVariant = media.bodyImage(MediaService.CoverOwner.SERVICE, visa.id(), unreferencedImageId, EN)
+                .orElseThrow().variants().getFirst();
+        mvc.perform(get(unreferencedVariant.publicUrl())).andExpect(status().isNotFound());
+    }
+
+    @Test
     void shouldCarryServiceAndExplicitFormLanguageAcrossCallbackValidation() throws Exception {
         var visa = templates.save(new ServiceTemplate("visa", 0));
         publish(visa, EN, "Visa assistance");
@@ -316,6 +350,17 @@ class ServiceShowcaseTests {
                 title + " description", "Request " + title);
         translation.changeStatus(PUBLISHED);
         return translations.save(translation);
+    }
+
+    private static MediaUpload.PreparedImage inlineImage() {
+        byte[] bytes = inlineBytes();
+        return new MediaUpload.PreparedImage(bytes.length, "a".repeat(64), false, List.of(
+                new MediaUpload.Variant(MediaVariantKind.INLINE_SMALL, 640, 800, 80, bytes),
+                new MediaUpload.Variant(MediaVariantKind.INLINE, 1280, 1600, 80, bytes)), null);
+    }
+
+    private static byte[] inlineBytes() {
+        return new byte[]{1, 2, 3, 4};
     }
 
     private void assertUnavailable(long id, String lang) throws Exception {

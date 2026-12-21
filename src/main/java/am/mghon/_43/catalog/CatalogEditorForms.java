@@ -96,9 +96,20 @@ final class CatalogEditorForms {
 
     public record TranslationForm(
             String title, String summary, String whomItSuits, String signatureExperience, String itinerary,
+            Map<Long, String> inlineAltTexts, Map<Long, String> inlineCaptions,
             @NotBlank(message = "{editor.error.STALE_EDIT}") String revision) {
+        public TranslationForm {
+            inlineAltTexts = inlineAltTexts == null ? Map.of() : inlineAltTexts;
+            inlineCaptions = inlineCaptions == null ? Map.of() : inlineCaptions;
+        }
+
         TranslationCopy copy() {
             return new TranslationCopy(title, summary, whomItSuits, signatureExperience, itinerary);
+        }
+
+        public TranslationForm(String title, String summary, String whomItSuits, String signatureExperience,
+                               String itinerary, String revision) {
+            this(title, summary, whomItSuits, signatureExperience, itinerary, Map.of(), Map.of(), revision);
         }
     }
 

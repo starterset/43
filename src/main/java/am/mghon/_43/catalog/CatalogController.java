@@ -1,5 +1,7 @@
 package am.mghon._43.catalog;
 
+import am.mghon._43.media.InlineImageService;
+
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -23,10 +25,12 @@ import java.util.Locale;
 public class CatalogController {
     private final CatalogService catalog;
     private final CatalogPricing pricing;
+    private final InlineImageService inlineImages;
 
-    public CatalogController(CatalogService catalog, CatalogPricing pricing) {
+    public CatalogController(CatalogService catalog, CatalogPricing pricing, InlineImageService inlineImages) {
         this.catalog = catalog;
         this.pricing = pricing;
+        this.inlineImages = inlineImages;
     }
 
     private static ResponseEntity<byte[]> cover(DestinationCover cover) {
@@ -90,7 +94,12 @@ public class CatalogController {
                   @RequestParam(defaultValue = "") String date, @RequestParam(defaultValue = "") String month) {
         var tour = catalog.detail(id, locale)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        model.addAttribute("tour", tour);
+        var language = TourLanguage.fromLocale(locale);
+        model.addAttribute("tour", new CatalogService.TourDetail(tour.id(), tour.title(), tour.summary(),
+                tour.whomItSuits(), tour.pace(),
+                inlineImages.renderTourField(id, language, tour.signatureExperience()),
+                inlineImages.renderTourField(id, language, tour.itinerary()), tour.tags(), tour.suitableMonths(),
+                tour.cover()));
         model.addAttribute("panel", panel(id, date, month));
         return "tour-detail";
     }

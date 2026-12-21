@@ -3,6 +3,8 @@ package am.mghon._43.catalog;
 import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.inquiry.InquiryRepository;
+import am.mghon._43.media.ImageMarkers;
+import am.mghon._43.media.InlineImageService;
 import am.mghon._43.media.MediaService;
 import am.mghon._43.media.MediaService.CoverChange;
 import am.mghon._43.media.MediaService.CoverState;
@@ -36,13 +38,15 @@ public class TourEditorService {
     private final InquiryRepository inquiries;
     private final StaffAccountRepository staffAccounts;
     private final MediaService media;
+    private final InlineImageService inlineImages;
     private final TransactionOperations writeTx;
 
     public TourEditorService(TourTemplateRepository templates, TourTranslationRepository translations,
                              TagRepository tags, SeasonalRateRepository rates,
                              TourOptionRepository options, InquiryRepository inquiries,
                              StaffAccountRepository staffAccounts,
-                             MediaService media, ObjectProvider<PlatformTransactionManager> transactionManager) {
+                             MediaService media, InlineImageService inlineImages,
+                             ObjectProvider<PlatformTransactionManager> transactionManager) {
         this.templates = templates;
         this.translations = translations;
         this.tags = tags;
@@ -51,6 +55,7 @@ public class TourEditorService {
         this.inquiries = inquiries;
         this.staffAccounts = staffAccounts;
         this.media = media;
+        this.inlineImages = inlineImages;
         PlatformTransactionManager manager = transactionManager.getIfAvailable();
         this.writeTx = manager == null ? TransactionOperations.withoutTransaction() : new TransactionTemplate(manager);
     }
@@ -72,10 +77,10 @@ public class TourEditorService {
         if (RichText.isBlank(copy.whomItSuits())) {
             missing.add("whomItSuits");
         }
-        if (RichText.isBlank(copy.signatureExperience())) {
+        if (!ImageMarkers.parse(copy.signatureExperience(), "signatureExperience").hasActualText()) {
             missing.add("signatureExperience");
         }
-        if (RichText.isBlank(TourItinerary.renderHtml(copy.itinerary(), Map.of()))) {
+        if (!ImageMarkers.parse(copy.itinerary(), "itinerary").hasActualText()) {
             missing.add("itinerary");
         }
         rejectMissingFields(missing);
@@ -191,16 +196,30 @@ public class TourEditorService {
     @Transactional
     public TranslationValues saveTranslation(long templateId, TourLanguage language,
                                              Optional<TranslationValues> original, TranslationCopy copy) {
+        return saveTranslation(templateId, language, original, copy, Map.of(), Map.of());
+    }
+
+    @Transactional
+    public TranslationValues saveTranslation(long templateId, TourLanguage language,
+                                             Optional<TranslationValues> original, TranslationCopy copy,
+                                             Map<Long, String> altTexts, Map<Long, String> captions) {
         TourTemplate template = lockTemplate(templateId);
         Optional<TourTranslation> current = translations.findByTemplateIdAndLanguage(templateId, language);
         if (!current.map(TranslationValues::from).equals(original)) {
             throw new CatalogEditException(STALE_EDIT);
         }
         copy = copy.sanitized();
+        var placements = validateMarkers(copy);
+        var imageIds = new LinkedHashSet<Long>();
+        placements.values().forEach(parsed -> imageIds.addAll(parsed.imageIds()));
+        inlineImages.validateBody(TOUR, templateId, language, List.copyOf(imageIds), altTexts, captions,
+                current.map(translation -> translation.status() == PUBLISHED).orElse(false), "itinerary");
         if (current.isEmpty()) {
             var draft = new TourTranslation(template, language, DRAFT, copy.title(), copy.summary(),
                     copy.whomItSuits(), copy.signatureExperience(), copy.itinerary());
-            return TranslationValues.from(translations.save(draft));
+            var saved = translations.save(draft);
+            inlineImages.saveBodyText(TOUR, templateId, language, altTexts, captions, "itinerary");
+            return TranslationValues.from(saved);
         }
         TourTranslation translation = current.orElseThrow();
         validateItineraryReferences(templateId, translation.itinerary(), copy.itinerary());
@@ -209,7 +228,25 @@ public class TourEditorService {
         }
         translation.changeCopy(copy.title(), copy.summary(), copy.whomItSuits(),
                 copy.signatureExperience(), copy.itinerary());
+        inlineImages.saveBodyText(TOUR, templateId, language, altTexts, captions, "itinerary");
         return TranslationValues.from(translation);
+    }
+
+    private static Map<String, ImageMarkers.Parsed> validateMarkers(TranslationCopy copy) {
+        if (ImageMarkers.containsCandidate(copy.title())) {
+            throw new CatalogEditException(INVALID_VALUE, "title");
+        }
+        if (ImageMarkers.containsCandidate(copy.summary())) {
+            throw new CatalogEditException(INVALID_VALUE, "summary");
+        }
+        if (ImageMarkers.containsCandidate(copy.whomItSuits())) {
+            throw new CatalogEditException(INVALID_VALUE, "whomItSuits");
+        }
+        var placements = new LinkedHashMap<String, ImageMarkers.Parsed>();
+        placements.put("signatureExperience", ImageMarkers.parse(copy.signatureExperience(), "signatureExperience"));
+        placements.put("itinerary", ImageMarkers.parse(copy.itinerary(), "itinerary"));
+        ImageMarkers.requireUniquePlacement(placements);
+        return placements;
     }
 
     private void validateItineraryReferences(long templateId, String previous, String proposed) {
@@ -235,6 +272,11 @@ public class TourEditorService {
         if (translation.status() != DRAFT && translation.status() != WITHDRAWN) {
             throw new CatalogEditException(INVALID_TRANSITION);
         }
+        var placements = validateMarkers(original.copy());
+        var imageIds = new LinkedHashSet<Long>();
+        placements.values().forEach(parsed -> imageIds.addAll(parsed.imageIds()));
+        inlineImages.validateBody(TOUR, templateId, language, List.copyOf(imageIds), Map.of(), Map.of(), true,
+                "itinerary");
         validatePublication(template, original.copy());
         translation.changeStatus(PUBLISHED);
         return TranslationValues.from(translation);

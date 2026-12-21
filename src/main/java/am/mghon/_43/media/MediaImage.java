@@ -29,8 +29,13 @@ class MediaImage {
         this(MediaService.CoverOwner.ARTICLE, articleId, cover, now);
     }
 
-    MediaImage(long articleId, int order, MediaUpload.PreparedImage body, Instant now) {
-        blogArticleId = articleId;
+    MediaImage(MediaService.CoverOwner owner, long ownerId, int order, MediaUpload.PreparedImage body, Instant now) {
+        switch (owner) {
+            case ARTICLE -> blogArticleId = ownerId;
+            case SERVICE -> serviceTemplateId = ownerId;
+            case TOUR -> tourTemplateId = ownerId;
+            case COUNTRY -> throw new IllegalArgumentException("Country media is reserved for covers");
+        }
         role = Role.BODY;
         displayOrder = order;
         createdAt = now;

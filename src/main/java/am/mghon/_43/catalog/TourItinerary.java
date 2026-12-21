@@ -1,6 +1,7 @@
 package am.mghon._43.catalog;
 
 import am.mghon._43.foundation.RichText;
+import am.mghon._43.media.ImageMarkers;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Element;
 import org.jsoup.nodes.Node;
@@ -21,7 +22,7 @@ public final class TourItinerary {
     }
 
     public static Map<String, String> activities(String itinerary) {
-        return uniqueActivities(activityRanges(lines(parse(itinerary)))).entrySet().stream()
+        return uniqueActivities(activityRanges(lines(parseText(itinerary)))).entrySet().stream()
                 .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().label()));
     }
 
@@ -55,14 +56,22 @@ public final class TourItinerary {
     }
 
     public static String readableText(String html) {
-        return lines(parse(html)).stream()
+        return lines(parseText(html)).stream()
                 .map(line -> normalize(line.text.toString()))
                 .filter(line -> !line.isEmpty())
                 .collect(Collectors.joining("\n"));
     }
 
     private static Element parse(String html) {
-        var document = Jsoup.parseBodyFragment(RichText.sanitizeForRender(html));
+        return parseSanitized(RichText.sanitizeForRender(html));
+    }
+
+    private static Element parseText(String html) {
+        return parseSanitized(ImageMarkers.removeMarkers(RichText.sanitizeForRender(html)));
+    }
+
+    private static Element parseSanitized(String html) {
+        var document = Jsoup.parseBodyFragment(html);
         document.outputSettings().prettyPrint(false);
         Element body = document.body();
         // Preserve line breaks in plain-text itineraries.

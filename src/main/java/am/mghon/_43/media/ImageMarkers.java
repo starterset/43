@@ -7,7 +7,9 @@ import org.jsoup.nodes.TextNode;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -24,6 +26,7 @@ public final class ImageMarkers {
 
     public static Parsed parse(String sanitizedHtml, String field) {
         var body = Jsoup.parseBodyFragment(sanitizedHtml == null ? "" : sanitizedHtml).body();
+        body.ownerDocument().outputSettings().prettyPrint(false);
         List<Long> imageIds = new ArrayList<>();
         Set<Long> uniqueIds = new HashSet<>();
         int markerPrefixes = countCandidates(body.wholeText());
@@ -61,7 +64,34 @@ public final class ImageMarkers {
             return marker.matches() && paragraph.parent() == body
                     && paragraph.childNodes().stream().allMatch(TextNode.class::isInstance);
         }).toList().forEach(Element::remove);
-        return new Parsed(imageIds, hasVisibleText(body.wholeText()));
+        return new Parsed(imageIds, hasVisibleText(body.wholeText()), body.html());
+    }
+
+    public static String removeMarkers(String sanitizedHtml) {
+        String source = sanitizedHtml == null ? "" : sanitizedHtml;
+        try {
+            return parse(source, "body").html();
+        } catch (CatalogEditException ignored) {
+            var body = Jsoup.parseBodyFragment(source).body();
+            body.ownerDocument().outputSettings().prettyPrint(false);
+            body.select("p").stream().filter(paragraph -> containsCandidate(paragraph.wholeText()))
+                    .toList().forEach(Element::remove);
+            body.children().stream().filter(element -> containsCandidate(element.wholeText()))
+                    .toList().forEach(Element::remove);
+            body.childNodes().stream().filter(node -> containsCandidate(node instanceof TextNode text
+                    ? text.getWholeText() : "")).toList().forEach(org.jsoup.nodes.Node::remove);
+            return body.html();
+        }
+    }
+
+    public static void requireUniquePlacement(Map<String, Parsed> fields) {
+        Map<Long, String> placedIn = new LinkedHashMap<>();
+        fields.forEach((field, parsed) -> parsed.imageIds().forEach(imageId -> {
+            String previous = placedIn.putIfAbsent(imageId, field);
+            if (previous != null) {
+                throw new CatalogEditException(INVALID_VALUE, previous, field);
+            }
+        }));
     }
 
     public static boolean containsCandidate(String text) {
@@ -116,7 +146,7 @@ public final class ImageMarkers {
         return new CatalogEditException(INVALID_VALUE, field);
     }
 
-    public record Parsed(List<Long> imageIds, boolean hasActualText) {
+    public record Parsed(List<Long> imageIds, boolean hasActualText, String html) {
         public Parsed {
             imageIds = List.copyOf(imageIds);
         }

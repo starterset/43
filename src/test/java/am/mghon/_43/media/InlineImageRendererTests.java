@@ -36,4 +36,12 @@ class InlineImageRendererTests {
         assertThat(requireNonNull(figure.selectFirst("figcaption")).text())
                 .isEqualTo("Snow & \"sun\" <script>alert(1)</script>");
     }
+
+    @Test
+    void shouldOmitMalformedImageMarkersWithoutDroppingOrdinaryCopy() {
+        String rendered = renderer.render("<p>Visible copy.</p><p>[image:abc]</p>", List.of());
+
+        assertThat(Jsoup.parseBodyFragment(rendered).body().text()).isEqualTo("Visible copy.");
+        assertThat(rendered).doesNotContain("[image:");
+    }
 }

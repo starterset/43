@@ -1,6 +1,9 @@
 package am.mghon._43.catalog;
 
 import am.mghon._43.PostgresIntegrationTest;
+import am.mghon._43.media.MediaService;
+import am.mghon._43.media.MediaUpload;
+import am.mghon._43.media.MediaVariantKind;
 import am.mghon._43.questionnaire.QuestionnaireAnswerType;
 import am.mghon._43.questionnaire.QuestionnaireQuestion;
 import am.mghon._43.questionnaire.QuestionnaireQuestionRepository;
@@ -71,6 +74,8 @@ class CatalogEditorTests {
     CatalogService catalog;
     @Autowired
     TourTemplateRepository templates;
+    @Autowired
+    MediaService media;
     @Autowired
     RegionRepository regions;
     @Autowired
@@ -165,6 +170,55 @@ class CatalogEditorTests {
                 new TranslationCopy(initial.title(), "<p>&nbsp;<br></p><script>hidden()</script>",
                         initial.whomItSuits(), initial.signatureExperience(), formatted.itinerary()));
         assertEditError(REQUIRED_FOR_PUBLICATION, () -> editor.publishTranslation(templateId, EN, empty), "summary");
+    }
+
+    @Test
+    void shouldRejectMalformedImageMarkersInAllowedTourFieldsAndDisallowedCopy() {
+        long templateId = readyTemplate();
+        var malformedItinerary = new TranslationCopy("Forest tour", "Summary", "Travelers", "Picnic",
+                "<p>Trail</p><p>[image:abc]</p>");
+
+        assertEditError(INVALID_VALUE,
+                () -> editor.saveTranslation(templateId, EN, Optional.empty(), malformedItinerary), "itinerary");
+
+        var disallowedSummary = new TranslationCopy("Forest tour", "[image:12]", "Travelers", "Picnic", "Trail");
+        assertEditError(INVALID_VALUE,
+                () -> editor.saveTranslation(templateId, EN, Optional.empty(), disallowedSummary), "summary");
+    }
+
+    @Test
+    void shouldRequireLocalizedAltTextAndAllowMovingOneImageBetweenFieldsAndLanguages() {
+        long templateId = readyTemplate();
+        long imageId = tx.execute(status -> media.addBodyImage(MediaService.CoverOwner.TOUR, templateId, EN,
+                inlineImage(), "", null));
+        var itineraryImage = new TranslationCopy("Forest tour", "Summary", "Travelers", "Ridge views",
+                "<p>Forest walk</p><p>[image:" + imageId + "]</p>");
+        var draft = editor.saveTranslation(templateId, EN, Optional.empty(), itineraryImage);
+
+        assertEditError(REQUIRED_FOR_PUBLICATION, () -> editor.publishTranslation(templateId, EN, draft), "itinerary");
+
+        var duplicate = new TranslationCopy(itineraryImage.title(), itineraryImage.summary(), itineraryImage.whomItSuits(),
+                "<p>Ridge views</p><p>[image:" + imageId + "]</p>", itineraryImage.itinerary());
+        assertEditError(INVALID_VALUE,
+                () -> editor.saveTranslation(templateId, EN, Optional.of(draft), duplicate),
+                "signatureExperience", "itinerary");
+
+        var moved = new TranslationCopy(itineraryImage.title(), itineraryImage.summary(), itineraryImage.whomItSuits(),
+                "<p>Ridge views</p><p>[image:" + imageId + "]</p>", "<p>Forest walk</p>");
+        var english = editor.saveTranslation(templateId, EN, Optional.of(draft), moved,
+                Map.of(imageId, "A winding forest path"), Map.of());
+        editor.publishTranslation(templateId, EN, english);
+
+        var armenian = new TranslationCopy("Անտառային շրջայց", "Ամփոփում", "Ճանապարհորդներ",
+                "<p>Լեռնաշղթայի տեսարան</p><p>[image:" + imageId + "]</p>", "<p>Անտառային արահետ</p>");
+        var localized = editor.saveTranslation(templateId, HY, Optional.empty(), armenian,
+                Map.of(imageId, "Անտառային արահետ"), Map.of());
+        editor.publishTranslation(templateId, HY, localized);
+
+        assertThat(media.bodyImages(MediaService.CoverOwner.TOUR, templateId, EN).getFirst().altText())
+                .isEqualTo("A winding forest path");
+        assertThat(media.bodyImages(MediaService.CoverOwner.TOUR, templateId, HY).getFirst().altText())
+                .isEqualTo("Անտառային արահետ");
     }
 
     @Test
@@ -755,6 +809,13 @@ class CatalogEditorTests {
                 Set.of(createTag(TagCategory.INTEREST)));
         assignAnyCountry(templateId);
         return templateId;
+    }
+
+    private static MediaUpload.PreparedImage inlineImage() {
+        byte[] bytes = {1, 2, 3, 4};
+        return new MediaUpload.PreparedImage(bytes.length, "a".repeat(64), false, List.of(
+                new MediaUpload.Variant(MediaVariantKind.INLINE_SMALL, 640, 800, 80, bytes),
+                new MediaUpload.Variant(MediaVariantKind.INLINE, 1280, 1600, 80, bytes)), null);
     }
 
     private void assignAnyCountry(long templateId) {

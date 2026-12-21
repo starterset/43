@@ -5,6 +5,7 @@ import am.mghon._43.catalog.LevelBEstimateCalculator;
 import am.mghon._43.catalog.TourItinerary;
 import am.mghon._43.catalog.TourOption;
 import am.mghon._43.foundation.RichText;
+import am.mghon._43.media.ImageMarkers;
 import am.mghon._43.questionnaire.QuestionnaireSession.ItineraryOption;
 import am.mghon._43.questionnaire.QuestionnaireSession.ItinerarySelection;
 import am.mghon._43.questionnaire.QuestionnaireSession.Shortlist;
@@ -100,7 +101,7 @@ public class QuestionnaireItinerary {
                 text.append("<p>").append(Entities.escape(extra)).append("</p>");
             }
         }
-        return RichText.sanitizeForRender(text.toString());
+        return ImageMarkers.removeMarkers(RichText.sanitizeForRender(text.toString()));
     }
 
     record SelectionForm(@NotNull UUID revision, @NotNull @Positive Long templateId,

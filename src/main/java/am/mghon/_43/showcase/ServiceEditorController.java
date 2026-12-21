@@ -5,6 +5,8 @@ import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.foundation.DeleteConfirmationForm;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.media.CoverEditor;
+import am.mghon._43.media.InlineImageService;
+import am.mghon._43.media.MediaService;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -32,10 +34,12 @@ class ServiceEditorController {
     private final ServiceEditorService editor;
 
     private final CoverEditor covers;
+    private final InlineImageService inlineImages;
 
-    ServiceEditorController(ServiceEditorService editor, CoverEditor covers) {
+    ServiceEditorController(ServiceEditorService editor, CoverEditor covers, InlineImageService inlineImages) {
         this.editor = editor;
         this.covers = covers;
+        this.inlineImages = inlineImages;
     }
 
     private static void showError(CatalogEditException error, Model model, HttpServletResponse response) {
@@ -183,7 +187,8 @@ class ServiceEditorController {
                            Model model, HttpServletResponse response) {
         if (!binding.hasErrors()) {
             try {
-                editor.saveTranslation(id, language, form.revision(), form.copy());
+                editor.saveTranslation(id, language, form.revision(), form.copy(),
+                        form.inlineAltTexts(), form.inlineCaptions());
                 return "redirect:" + translationPath(id, language);
             } catch (CatalogEditException error) {
                 showError(error, model, response);
@@ -262,6 +267,9 @@ class ServiceEditorController {
         model.addAttribute("currentRevision", revision);
         model.addAttribute("richTextCopy", richTextCopy);
         model.addAttribute("richTextFields", richTextCopy.keySet());
+        model.addAttribute("inlineMarkerFields", List.of("description"));
+        model.addAttribute("inlineImages", inlineImages.editorImages(MediaService.CoverOwner.SERVICE, id, language,
+                form.inlineAltTexts(), form.inlineCaptions()));
         return "editor/translation";
     }
 

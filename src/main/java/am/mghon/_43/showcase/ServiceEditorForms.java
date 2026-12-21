@@ -33,9 +33,19 @@ final class ServiceEditorForms {
     }
 
     record Translation(String title, String summary, String description, String callToAction,
+                       Map<Long, String> inlineAltTexts, Map<Long, String> inlineCaptions,
                        @NotBlank(message = "{editor.validation.required}") String revision) {
+        Translation {
+            inlineAltTexts = inlineAltTexts == null ? Map.of() : inlineAltTexts;
+            inlineCaptions = inlineCaptions == null ? Map.of() : inlineCaptions;
+        }
+
         ServiceEditorService.Copy copy() {
             return new ServiceEditorService.Copy(title, summary, description, callToAction);
+        }
+
+        Translation(String title, String summary, String description, String callToAction, String revision) {
+            this(title, summary, description, callToAction, Map.of(), Map.of(), revision);
         }
     }
 

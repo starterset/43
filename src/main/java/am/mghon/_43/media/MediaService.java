@@ -48,7 +48,16 @@ public class MediaService {
     @Transactional(propagation = Propagation.MANDATORY)
     public long addArticleBodyImage(long articleId, TourLanguage language, MediaUpload.PreparedImage prepared,
                                     String altText, String captionText) {
-        var current = images.findByBlogArticleIdAndRoleOrderByDisplayOrder(articleId, MediaImage.Role.BODY);
+        return addBodyImage(CoverOwner.ARTICLE, articleId, language, prepared, altText, captionText);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long addBodyImage(CoverOwner owner, long ownerId, TourLanguage language, MediaUpload.PreparedImage prepared,
+                            String altText, String captionText) {
+        if (owner == CoverOwner.COUNTRY) {
+            throw new IllegalArgumentException("Country media is reserved for covers");
+        }
+        var current = bodyImages(owner, ownerId);
         if (current.size() >= 12) {
             throw new CatalogEditException(INVALID_VALUE, "body");
         }
@@ -60,7 +69,7 @@ public class MediaService {
         if (caption != null && caption.length() > 500) {
             throw new CatalogEditException(INVALID_VALUE, "body");
         }
-        var image = images.save(new MediaImage(articleId, current.size(), prepared, Instant.now()));
+        var image = images.save(new MediaImage(owner, ownerId, current.size(), prepared, Instant.now()));
         storage.store(image, prepared);
         translations.save(new MediaTranslation(image, language, alt, caption));
         return image.id;
@@ -69,6 +78,12 @@ public class MediaService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void saveArticleBodyText(long articleId, TourLanguage language, Map<Long, String> altTexts,
                                     Map<Long, String> captions) {
+        saveBodyText(CoverOwner.ARTICLE, articleId, language, altTexts, captions, "body");
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void saveBodyText(CoverOwner owner, long ownerId, TourLanguage language, Map<Long, String> altTexts,
+                            Map<Long, String> captions, String field) {
         Map<Long, String> altChanges = altTexts == null ? Map.of() : altTexts;
         Map<Long, String> captionChanges = captions == null ? Map.of() : captions;
         Set<Long> changedIds = new LinkedHashSet<>(altChanges.keySet());
@@ -76,13 +91,13 @@ public class MediaService {
         if (changedIds.isEmpty()) {
             return;
         }
-        var owned = images.findByBlogArticleIdAndRoleOrderByDisplayOrder(articleId, MediaImage.Role.BODY).stream()
+        var owned = bodyImages(owner, ownerId).stream()
                 .collect(Collectors.toMap(image -> image.id, Function.identity()));
         Map<MediaImage, LocalizedBodyText> changes = new LinkedHashMap<>();
         for (long imageId : changedIds) {
             MediaImage image = owned.get(imageId);
             if (image == null) {
-                throw new CatalogEditException(INVALID_VALUE, "body");
+                throw new CatalogEditException(INVALID_VALUE, field);
             }
             var id = new MediaTranslation.Id(image.id, language);
             var previous = translations.findById(id);
@@ -91,7 +106,7 @@ public class MediaService {
             String caption = captionChanges.containsKey(imageId) ? optionalPlainText(captionChanges.get(imageId))
                     : previous.map(text -> text.caption).orElse(null);
             if (alt.length() > 250 || caption != null && caption.length() > 500) {
-                throw new CatalogEditException(INVALID_VALUE, "body");
+                throw new CatalogEditException(INVALID_VALUE, field);
             }
             changes.put(image, new LocalizedBodyText(alt, caption));
         }
@@ -109,13 +124,21 @@ public class MediaService {
     }
 
     public List<BodyImage> articleBodyImages(long articleId, TourLanguage language) {
-        return images.findByBlogArticleIdAndRoleOrderByDisplayOrder(articleId, MediaImage.Role.BODY).stream()
+        return bodyImages(CoverOwner.ARTICLE, articleId, language);
+    }
+
+    public List<BodyImage> bodyImages(CoverOwner owner, long ownerId, TourLanguage language) {
+        return bodyImages(owner, ownerId).stream()
                 .map(image -> bodyImage(image, language)).toList();
     }
 
     public Optional<BodyImage> articleBodyImage(long articleId, long imageId, TourLanguage language) {
+        return bodyImage(CoverOwner.ARTICLE, articleId, imageId, language);
+    }
+
+    public Optional<BodyImage> bodyImage(CoverOwner owner, long ownerId, long imageId, TourLanguage language) {
         return images.findByIdAndRole(imageId, MediaImage.Role.BODY)
-                .filter(image -> image.blogArticleId != null && image.blogArticleId == articleId)
+                .filter(image -> bodyOwner(image).filter(found -> found.equals(new BodyOwner(owner, ownerId))).isPresent())
                 .map(image -> bodyImage(image, language));
     }
 
@@ -130,7 +153,11 @@ public class MediaService {
     }
 
     public String articleBodyRevision(long articleId) {
-        var snapshot = images.findByBlogArticleIdAndRoleOrderByDisplayOrder(articleId, MediaImage.Role.BODY).stream()
+        return bodyRevision(CoverOwner.ARTICLE, articleId);
+    }
+
+    public String bodyRevision(CoverOwner owner, long ownerId) {
+        var snapshot = bodyImages(owner, ownerId).stream()
                 .map(image -> Arrays.asList(image.id, image.displayOrder, image.role, image.sourceSha256,
                         image.modifiedAt, variants.findVariants(image.id),
                         translations.findByIdImageIdOrderByIdLanguage(image.id).stream()
@@ -140,12 +167,42 @@ public class MediaService {
     }
 
     public boolean ownsArticleBodyImage(long articleId, long imageId) {
-        return images.findByIdAndRole(imageId, MediaImage.Role.BODY)
-                .filter(image -> image.blogArticleId != null && image.blogArticleId == articleId).isPresent();
+        return ownsBodyImage(CoverOwner.ARTICLE, articleId, imageId);
+    }
+
+    public boolean ownsBodyImage(CoverOwner owner, long ownerId, long imageId) {
+        return bodyImage(owner, ownerId, imageId, TourLanguage.HY).isPresent();
     }
 
     public Optional<Long> articleBodyOwner(long imageId) {
-        return images.findByIdAndRole(imageId, MediaImage.Role.BODY).map(image -> image.blogArticleId);
+        return images.findByIdAndRole(imageId, MediaImage.Role.BODY)
+                .filter(image -> image.blogArticleId != null).map(image -> image.blogArticleId);
+    }
+
+    public Optional<BodyOwner> bodyOwner(long imageId) {
+        return images.findByIdAndRole(imageId, MediaImage.Role.BODY).flatMap(MediaService::bodyOwner);
+    }
+
+    private List<MediaImage> bodyImages(CoverOwner owner, long ownerId) {
+        return switch (owner) {
+            case ARTICLE -> images.findByBlogArticleIdAndRoleOrderByDisplayOrder(ownerId, MediaImage.Role.BODY);
+            case SERVICE -> images.findByServiceTemplateIdAndRoleOrderByDisplayOrder(ownerId, MediaImage.Role.BODY);
+            case TOUR -> images.findByTourTemplateIdAndRoleOrderByDisplayOrder(ownerId, MediaImage.Role.BODY);
+            case COUNTRY -> List.of();
+        };
+    }
+
+    private static Optional<BodyOwner> bodyOwner(MediaImage image) {
+        if (image.blogArticleId != null) {
+            return Optional.of(new BodyOwner(CoverOwner.ARTICLE, image.blogArticleId));
+        }
+        if (image.serviceTemplateId != null) {
+            return Optional.of(new BodyOwner(CoverOwner.SERVICE, image.serviceTemplateId));
+        }
+        if (image.tourTemplateId != null) {
+            return Optional.of(new BodyOwner(CoverOwner.TOUR, image.tourTemplateId));
+        }
+        return Optional.empty();
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -258,6 +315,9 @@ public class MediaService {
 
     public enum CoverOwner {
         ARTICLE, SERVICE, TOUR, COUNTRY
+    }
+
+    public record BodyOwner(CoverOwner owner, long id) {
     }
 
     public record CoverState(Optional<VariantMetadata> detail, List<CoverText> publishedText,

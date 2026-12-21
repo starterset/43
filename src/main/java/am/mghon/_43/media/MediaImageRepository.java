@@ -12,6 +12,10 @@ interface MediaImageRepository extends JpaRepository<MediaImage, Long> {
 
     List<MediaImage> findByBlogArticleIdAndRoleOrderByDisplayOrder(long articleId, MediaImage.Role role);
 
+    List<MediaImage> findByServiceTemplateIdAndRoleOrderByDisplayOrder(long serviceId, MediaImage.Role role);
+
+    List<MediaImage> findByTourTemplateIdAndRoleOrderByDisplayOrder(long tourId, MediaImage.Role role);
+
     Optional<MediaImage> findByIdAndRole(long id, MediaImage.Role role);
 
     Optional<MediaImage> findByServiceTemplateIdAndRole(long serviceId, MediaImage.Role role);

@@ -25,8 +25,8 @@ public class InlineImageRenderer {
         try {
             parsed = ImageMarkers.parse(sanitizedHtml, "body");
         } catch (CatalogEditException error) {
-            LOGGER.warn("Omitting malformed inline image markers from article content");
-            return sanitizedHtml;
+            LOGGER.warn("Omitting malformed inline image markers from editorial content");
+            return ImageMarkers.removeMarkers(sanitizedHtml);
         }
         Map<Long, MediaService.BodyImage> byId = new HashMap<>();
         images.forEach(image -> byId.put(image.imageId(), image));
@@ -44,7 +44,7 @@ public class InlineImageRenderer {
             long imageId = Long.parseLong(marker.group(1));
             MediaService.BodyImage image = byId.get(imageId);
             if (image == null || image.variants().isEmpty()) {
-                LOGGER.warn("Omitting unresolved inline image from article content");
+                LOGGER.warn("Omitting unresolved inline image from editorial content");
                 paragraph.remove();
                 continue;
             }

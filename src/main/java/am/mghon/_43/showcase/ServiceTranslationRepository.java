@@ -24,6 +24,8 @@ interface ServiceTranslationRepository extends JpaRepository<ServiceTranslation,
 
     List<ServiceTranslation> findByTemplateIdOrderByLanguageAsc(long templateId);
 
+    List<ServiceTranslation> findByTemplateIdAndStatus(long templateId, TranslationStatus status);
+
     Optional<ServiceTranslation> findByTemplateIdAndLanguage(long id, TourLanguage language);
 
     Optional<ServiceTranslation> findByTemplateIdAndLanguageAndStatus(

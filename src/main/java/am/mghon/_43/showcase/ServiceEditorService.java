@@ -6,6 +6,8 @@ import am.mghon._43.catalog.TranslationStatus;
 import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.inquiry.InquiryRepository;
+import am.mghon._43.media.ImageMarkers;
+import am.mghon._43.media.InlineImageService;
 import am.mghon._43.media.MediaService;
 import am.mghon._43.media.MediaService.CoverChange;
 import am.mghon._43.media.MediaService.CoverState;
@@ -36,16 +38,19 @@ public class ServiceEditorService {
     private final InquiryRepository inquiries;
     private final StaffAccountRepository staffAccounts;
     private final MediaService media;
+    private final InlineImageService inlineImages;
     private final TransactionOperations writeTx;
 
     ServiceEditorService(ServiceTemplateRepository templates, ServiceTranslationRepository translations,
                          InquiryRepository inquiries, StaffAccountRepository staffAccounts,
-                         MediaService media, ObjectProvider<PlatformTransactionManager> transactionManager) {
+                         MediaService media, InlineImageService inlineImages,
+                         ObjectProvider<PlatformTransactionManager> transactionManager) {
         this.templates = templates;
         this.translations = translations;
         this.inquiries = inquiries;
         this.staffAccounts = staffAccounts;
         this.media = media;
+        this.inlineImages = inlineImages;
         PlatformTransactionManager manager = transactionManager.getIfAvailable();
         this.writeTx = manager == null ? TransactionOperations.withoutTransaction() : new TransactionTemplate(manager);
     }
@@ -75,7 +80,7 @@ public class ServiceEditorService {
         if (RichText.isBlank(copy.summary())) {
             missing.add("summary");
         }
-        if (RichText.isBlank(copy.description())) {
+        if (!ImageMarkers.parse(copy.description(), "description").hasActualText()) {
             missing.add("description");
         }
         if (RichText.isBlank(copy.callToAction())) {
@@ -204,13 +209,23 @@ public class ServiceEditorService {
 
     @Transactional
     void saveTranslation(long id, TourLanguage language, String original, Copy copy) {
+        saveTranslation(id, language, original, copy, Map.of(), Map.of());
+    }
+
+    @Transactional
+    void saveTranslation(long id, TourLanguage language, String original, Copy copy,
+                         Map<Long, String> altTexts, Map<Long, String> captions) {
         ServiceTemplate template = lockTemplate(id);
         var current = currentTranslation(id, language);
         requireOriginal(original, translationRevision(current.map(TranslationValues::from)));
         copy = copy.sanitized();
+        var parsedDescription = validateMarkers(copy);
+        inlineImages.validateBody(SERVICE, id, language, parsedDescription.imageIds(), altTexts, captions,
+                current.map(translation -> translation.status() == PUBLISHED).orElse(false), "description");
         if (current.isEmpty()) {
             translations.save(new ServiceTranslation(template, language, copy.title(), copy.summary(),
                     copy.description(), copy.callToAction()));
+            inlineImages.saveBodyText(SERVICE, id, language, altTexts, captions, "description");
             return;
         }
 
@@ -219,6 +234,7 @@ public class ServiceEditorService {
             validatePublication(template, copy);
         }
         translation.changeCopy(copy.title(), copy.summary(), copy.description(), copy.callToAction());
+        inlineImages.saveBodyText(SERVICE, id, language, altTexts, captions, "description");
     }
 
     @Transactional
@@ -229,7 +245,11 @@ public class ServiceEditorService {
         ServiceTranslation translation = current.orElseThrow(() -> new CatalogEditException(INVALID_TRANSITION));
         TranslationStatus status = translation.status();
         if (target == PUBLISHED && (status == DRAFT || status == WITHDRAWN)) {
-            validatePublication(template, TranslationValues.from(translation).copy());
+            Copy copy = TranslationValues.from(translation).copy();
+            var parsedDescription = validateMarkers(copy);
+            inlineImages.validateBody(SERVICE, id, language, parsedDescription.imageIds(), Map.of(), Map.of(),
+                    true, "description");
+            validatePublication(template, copy);
         } else if (target != WITHDRAWN || status != PUBLISHED) {
             throw new CatalogEditException(INVALID_TRANSITION);
         }
@@ -270,6 +290,19 @@ public class ServiceEditorService {
 
     private Optional<ServiceTranslation> currentTranslation(long id, TourLanguage language) {
         return translations.findByTemplateIdAndLanguage(id, language);
+    }
+
+    private static ImageMarkers.Parsed validateMarkers(Copy copy) {
+        if (ImageMarkers.containsCandidate(copy.title())) {
+            throw new CatalogEditException(INVALID_VALUE, "title");
+        }
+        if (ImageMarkers.containsCandidate(copy.summary())) {
+            throw new CatalogEditException(INVALID_VALUE, "summary");
+        }
+        if (ImageMarkers.containsCandidate(copy.callToAction())) {
+            throw new CatalogEditException(INVALID_VALUE, "callToAction");
+        }
+        return ImageMarkers.parse(copy.description(), "description");
     }
 
     private ServiceTemplate lockTemplate(long id) {

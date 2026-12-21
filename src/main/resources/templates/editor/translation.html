@@ -125,8 +125,9 @@
                                        aria-describedby=${hasFieldErr ? 'editor-error-' + field : (hasDomainErr ? 'editor-domain-error' : 'editor-source-help-' + field)}"
                               th:field="*{__${field}__}"
                               th:unless="${richTextCopy != null}"></textarea>
-                    <p class="text-small" th:if="${inlineImagePath != null and field == 'body'}"
-                       th:text="#{editor.blog.inline.markerHelp}"></p>
+                    <p class="text-small"
+                       th:if="${(inlineMarkerFields != null and inlineMarkerFields.contains(field)) or (inlineImagePath != null and field == 'body')}"
+                       th:text="#{editor.inline.markerHelp}"></p>
                 </div>
             </th:block>
             <textarea class="field" rows="4" th:attr="aria-invalid=${hasFieldErr or hasDomainErr ? true : null},
@@ -135,9 +136,10 @@
                       th:field="*{__${field}__}"></textarea>
             <th:block th:replace="~{editor/layout :: fieldError(${field})}"></th:block>
         </div>
-        <section class="space-y-2" th:if="${inlineImagePath != null}">
+        <section class="space-y-2"
+                 th:if="${inlineImagePath != null or (inlineImages != null and !#lists.isEmpty(inlineImages))}">
             <h2 class="text-lg font-semibold" th:text="#{editor.blog.inline.title}"></h2>
-            <p class="text-small" th:text="#{editor.blog.inline.help}"></p>
+            <p class="text-small" th:if="${inlineImagePath != null}" th:text="#{editor.blog.inline.help}"></p>
             <div class="editor-actions" th:each="image : ${inlineImages}">
                 <img class="w-32" loading="lazy" th:alt="${image.altText}" th:height="${image.height}"
                      th:src="@{${image.previewUrl}}" th:width="${image.width}">
@@ -155,7 +157,7 @@
                 <input class="field" maxlength="500" th:id="${'inline-caption-' + image.imageId}"
                        th:name="${'inlineCaptions[' + image.imageId + ']'}" th:value="${image.caption}">
             </div>
-            <div class="space-y-2">
+            <div class="space-y-2" th:if="${inlineImagePath != null}">
                 <label for="inlineImage" th:text="#{editor.blog.inline.uploadLabel}"></label>
                 <input accept="image/jpeg,image/png" class="field" id="inlineImage" name="inlineImage" type="file">
                 <label for="inlineImageAlt" th:text="#{editor.blog.inline.altLabel}"></label>

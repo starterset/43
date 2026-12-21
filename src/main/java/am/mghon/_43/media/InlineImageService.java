@@ -2,9 +2,11 @@ package am.mghon._43.media;
 
 import am.mghon._43.blog.BlogService;
 import am.mghon._43.catalog.CatalogEditException;
+import am.mghon._43.catalog.CatalogService;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.media.MediaPreviewConfirmation.Review;
+import am.mghon._43.showcase.ServiceShowcaseService;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -22,13 +24,17 @@ public class InlineImageService {
     private final MediaService media;
     private final MediaPreviewConfirmation confirmations;
     private final BlogService blog;
+    private final ServiceShowcaseService services;
+    private final CatalogService catalog;
     private final InlineImageRenderer renderer;
 
     InlineImageService(MediaService media, MediaPreviewConfirmation confirmations, BlogService blog,
-                       InlineImageRenderer renderer) {
+                       ServiceShowcaseService services, CatalogService catalog, InlineImageRenderer renderer) {
         this.media = media;
         this.confirmations = confirmations;
         this.blog = blog;
+        this.services = services;
+        this.catalog = catalog;
         this.renderer = renderer;
     }
 
@@ -52,7 +58,12 @@ public class InlineImageService {
 
     public List<EditorImage> editorImages(long articleId, TourLanguage language, Map<Long, String> altOverrides,
                                           Map<Long, String> captionOverrides) {
-        return media.articleBodyImages(articleId, language).stream().map(image -> {
+        return editorImages(MediaService.CoverOwner.ARTICLE, articleId, language, altOverrides, captionOverrides);
+    }
+
+    public List<EditorImage> editorImages(MediaService.CoverOwner owner, long ownerId, TourLanguage language,
+                                          Map<Long, String> altOverrides, Map<Long, String> captionOverrides) {
+        return media.bodyImages(owner, ownerId, language).stream().map(image -> {
             var preview = image.variants().stream()
                     .filter(variant -> variant.kind() == MediaVariantKind.INLINE_SMALL).findFirst().orElseThrow();
             String altText = altOverrides != null && altOverrides.containsKey(image.imageId())
@@ -71,7 +82,14 @@ public class InlineImageService {
     public void validateArticleBody(long articleId, TourLanguage language, List<Long> imageIds,
                                     Map<Long, String> submittedAltTexts, Map<Long, String> submittedCaptions,
                                     boolean requireAltText) {
-        var images = media.articleBodyImages(articleId, language);
+        validateBody(MediaService.CoverOwner.ARTICLE, articleId, language, imageIds, submittedAltTexts,
+                submittedCaptions, requireAltText, "body");
+    }
+
+    public void validateBody(MediaService.CoverOwner owner, long ownerId, TourLanguage language, List<Long> imageIds,
+                             Map<Long, String> submittedAltTexts, Map<Long, String> submittedCaptions,
+                             boolean requireAltText, String field) {
+        var images = media.bodyImages(owner, ownerId, language);
         Map<Long, MediaService.BodyImage> byId = images.stream()
                 .collect(Collectors.toMap(MediaService.BodyImage::imageId, Function.identity()));
         Map<Long, String> updates = submittedAltTexts == null ? Map.of() : submittedAltTexts;
@@ -80,30 +98,35 @@ public class InlineImageService {
             MediaService.BodyImage image = byId.get(entry.getKey());
             String altText = plainText(entry.getValue());
             if (image == null || altText.length() > 250) {
-                throw new CatalogEditException(INVALID_VALUE, "body");
+                throw new CatalogEditException(INVALID_VALUE, field);
             }
         }
         for (var entry : captionUpdates.entrySet()) {
             String caption = plainText(entry.getValue());
             if (!byId.containsKey(entry.getKey()) || caption.length() > 500) {
-                throw new CatalogEditException(INVALID_VALUE, "body");
+                throw new CatalogEditException(INVALID_VALUE, field);
             }
         }
         for (long imageId : imageIds) {
             MediaService.BodyImage image = byId.get(imageId);
             if (image == null) {
-                throw new CatalogEditException(INVALID_VALUE, "body");
+                throw new CatalogEditException(INVALID_VALUE, field);
             }
             String altText = updates.containsKey(imageId) ? plainText(updates.get(imageId)) : image.altText();
             if (requireAltText && !ImageMarkers.hasVisibleText(altText)) {
-                throw new CatalogEditException(REQUIRED_FOR_PUBLICATION, "body");
+                throw new CatalogEditException(REQUIRED_FOR_PUBLICATION, field);
             }
         }
     }
 
     public void saveArticleText(long articleId, TourLanguage language, Map<Long, String> altTexts,
                                 Map<Long, String> captions) {
-        media.saveArticleBodyText(articleId, language, altTexts, captions);
+        saveBodyText(MediaService.CoverOwner.ARTICLE, articleId, language, altTexts, captions, "body");
+    }
+
+    public void saveBodyText(MediaService.CoverOwner owner, long ownerId, TourLanguage language,
+                             Map<Long, String> altTexts, Map<Long, String> captions, String field) {
+        media.saveBodyText(owner, ownerId, language, altTexts, captions, field);
     }
 
     private static String plainText(String value) {
@@ -112,11 +135,18 @@ public class InlineImageService {
 
     public Optional<MediaService.VariantMetadata> publicVariant(long imageId, MediaVariantKind kind,
                                                                  String digest) {
-        Optional<Long> owner = media.articleBodyOwner(imageId);
+        Optional<MediaService.BodyOwner> owner = media.bodyOwner(imageId);
         if (owner.isEmpty()) {
             return Optional.empty();
         }
-        boolean referenced = blog.publishedBodies(owner.orElseThrow()).stream().anyMatch(body -> {
+        var bodyOwner = owner.orElseThrow();
+        List<String> publishedFields = switch (bodyOwner.owner()) {
+            case ARTICLE -> blog.publishedBodies(bodyOwner.id());
+            case SERVICE -> services.publishedDescriptions(bodyOwner.id());
+            case TOUR -> catalog.publishedInlineFields(bodyOwner.id());
+            case COUNTRY -> List.of();
+        };
+        boolean referenced = publishedFields.stream().anyMatch(body -> {
             String safeBody = RichText.sanitizeForRender(body);
             try {
                 return ImageMarkers.parse(safeBody, "body").imageIds().contains(imageId);
@@ -128,7 +158,19 @@ public class InlineImageService {
     }
 
     public String renderArticleBody(long articleId, TourLanguage language, String sanitizedHtml) {
-        return renderer.render(sanitizedHtml, media.articleBodyImages(articleId, language));
+        return render(MediaService.CoverOwner.ARTICLE, articleId, language, sanitizedHtml);
+    }
+
+    public String renderServiceDescription(long serviceId, TourLanguage language, String sanitizedHtml) {
+        return render(MediaService.CoverOwner.SERVICE, serviceId, language, sanitizedHtml);
+    }
+
+    public String renderTourField(long tourId, TourLanguage language, String sanitizedHtml) {
+        return render(MediaService.CoverOwner.TOUR, tourId, language, sanitizedHtml);
+    }
+
+    private String render(MediaService.CoverOwner owner, long ownerId, TourLanguage language, String sanitizedHtml) {
+        return renderer.render(sanitizedHtml, media.bodyImages(owner, ownerId, language));
     }
 
     public record EditorImage(long imageId, String marker, String previewUrl, int width, int height, String altText,

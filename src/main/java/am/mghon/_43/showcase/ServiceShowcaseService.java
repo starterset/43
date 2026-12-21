@@ -50,6 +50,11 @@ public class ServiceShowcaseService {
                         RichText.sanitizeForRender(translation.callToAction())));
     }
 
+    public List<String> publishedDescriptions(long serviceId) {
+        return translations.findByTemplateIdAndStatus(serviceId, TranslationStatus.PUBLISHED).stream()
+                .map(ServiceTranslation::description).toList();
+    }
+
     public record ServiceCard(long id, String title, String summary, MediaService.PublicCover cover) {
         public ServiceCard(long id, String title, String summary) {
             this(id, title, summary, null);

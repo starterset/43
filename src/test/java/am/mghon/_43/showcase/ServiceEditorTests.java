@@ -2,6 +2,9 @@ package am.mghon._43.showcase;
 
 import am.mghon._43.PostgresIntegrationTest;
 import am.mghon._43.catalog.CatalogEditException;
+import am.mghon._43.media.MediaService;
+import am.mghon._43.media.MediaUpload;
+import am.mghon._43.media.MediaVariantKind;
 import am.mghon._43.staff.StaffAccount;
 import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
@@ -23,6 +26,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
@@ -73,6 +77,10 @@ class ServiceEditorTests {
     StaffAccountRepository staffAccounts;
     @Autowired
     StaffAccountService staffService;
+    @Autowired
+    MediaService media;
+    @Autowired
+    TransactionTemplate tx;
     @Autowired
     JdbcClient jdbc;
 
@@ -231,6 +239,48 @@ class ServiceEditorTests {
                 .andExpect(model().attribute("domainError", "editor.error.REQUIRED_FOR_PUBLICATION"))
                 .andExpect(model().attribute("errorFields", List.of(field)));
         assertThat(editor.translation(id(shared), EN).orElseThrow().copy().title()).isEqualTo("Complete copy");
+    }
+
+    @Test
+    void shouldRejectMalformedImageMarkersInServiceDescription() throws Exception {
+        String shared = createService("editor");
+        String path = shared + "/translations/EN";
+
+        mvc.perform(copy(path, revision(path), "description", "<p>Visa guidance</p><p>[image:abc]</p>"))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("domainError", "editor.error.INVALID_VALUE"))
+                .andExpect(model().attribute("errorFields", List.of("description")));
+    }
+
+    @Test
+    void shouldRequireOwnedServiceImageAndLocalizedAltTextBeforePublication() throws Exception {
+        String ownerPath = createService("editor");
+        String ownerTranslation = ownerPath + "/translations/EN";
+        String otherPath = createService("editor");
+        String otherTranslation = otherPath + "/translations/EN";
+        long imageId = tx.execute(status -> media.addBodyImage(MediaService.CoverOwner.SERVICE, id(ownerPath), EN,
+                inlineImage(), "", null));
+        String body = "<p>Visa guidance.</p><p>[image:" + imageId + "]</p>";
+
+        mvc.perform(copy(otherTranslation, revision(otherTranslation), "description", body))
+                .andExpect(model().attribute("domainError", "editor.error.INVALID_VALUE"))
+                .andExpect(model().attribute("errorFields", List.of("description")));
+        mvc.perform(copy(ownerTranslation, revision(ownerTranslation), "description", body))
+                .andExpect(redirectedUrl(ownerTranslation));
+        mvc.perform(submit(ownerTranslation + "/publish", "editor").param("revision", revision(ownerTranslation)))
+                .andExpect(model().attribute("domainError", "editor.error.REQUIRED_FOR_PUBLICATION"))
+                .andExpect(model().attribute("errorFields", List.of("description")));
+
+        mvc.perform(copy(ownerTranslation, revision(ownerTranslation), "description", body)
+                        .param("inlineAltTexts[" + imageId + "]", "Visa document checklist"))
+                .andExpect(redirectedUrl(ownerTranslation));
+        changeStatus(ownerTranslation, "publish", "editor");
+
+        String publicHtml = mvc.perform(get("/services/{id}", id(ownerPath)).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(org.jsoup.Jsoup.parse(publicHtml).select("figure img").attr("alt"))
+                .isEqualTo("Visa document checklist");
+        assertThat(publicHtml).doesNotContain("[image:");
     }
 
     @Test
@@ -538,5 +588,12 @@ class ServiceEditorTests {
         var matcher = Pattern.compile("name=\"revision\" value=\"([a-f0-9]+)\"").matcher(html);
         assertThat(matcher.find()).as("revision rendered on %s", path).isTrue();
         return matcher.group(1);
+    }
+
+    private static MediaUpload.PreparedImage inlineImage() {
+        byte[] bytes = {1, 2, 3, 4};
+        return new MediaUpload.PreparedImage(bytes.length, "a".repeat(64), false, List.of(
+                new MediaUpload.Variant(MediaVariantKind.INLINE_SMALL, 640, 800, 80, bytes),
+                new MediaUpload.Variant(MediaVariantKind.INLINE, 1280, 1600, 80, bytes)), null);
     }
 }

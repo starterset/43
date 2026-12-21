@@ -119,6 +119,15 @@ public class CatalogService {
         });
     }
 
+    public List<String> publishedInlineFields(long tourId) {
+        return translations.findByTemplateIdOrderByLanguage(tourId).stream()
+                .filter(translation -> translation.status() == TranslationStatus.PUBLISHED
+                        && !translation.template().countries().isEmpty())
+                .flatMap(translation -> java.util.stream.Stream.of(
+                        translation.signatureExperience(), translation.itinerary()))
+                .toList();
+    }
+
     Optional<DestinationCover> regionCover(long id) {
         return regions.findById(id).map(Region::cover);
     }
