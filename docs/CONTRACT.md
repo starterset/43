@@ -61,8 +61,15 @@ Apply these rules as the [media milestones](PLAN.md#media-delivery) land. The [m
 defines processing limits, responsive variants and editor workflows. ADRs 0001–0004 continue to govern the stack and
 Armenia residency, scoring and pricing, staff access and attribution, and inquiry replay and notifications.
 
+- Apply the same inclusive limits to every new or replacement JPEG or PNG for articles, services, tours, regions
+  and countries. Allow 5 MiB per file, 8192 px per side and 24,000,000 pixels total. Automatically resize during
+  upload. Measure the 640 px minimum BODY width and all crop coordinates on the orientation-corrected original.
+  Preserve full zoom to a 1280 × 720 original-pixel selection in cover guides, previews and saved variants.
+- Store region and country [destination tiles](../GLOSSARY.md#language) up to 640 px on the longest side and
+  512 KiB each. Generate country fallback variants directly from the upload. Discard uploaded originals after
+  processing. Existing stored images and public routes require no migration.
 - An article, service or tour may have one optional shared cover and up to twelve shared BODY images. Each image has
-  one owner. Country media is reserved for tour fallback derivatives. Keep country cover originals and routes.
+  one owner. Country media is reserved for tour fallback derivatives.
   Store bytes and metadata in PostgreSQL using Spring Data JPA. Keep editor previews private and uncached.
 - Use DETAIL for every public article, service and tour cover, including cards and questionnaire results.
   The selected 16:9 crop must contain at least 1280 × 720 pixels. The delivered JPEG may be smaller to meet

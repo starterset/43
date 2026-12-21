@@ -11,13 +11,13 @@ serve them through the application behind the site CDN. Keep the application, da
 Armenia under [ADR 0001](adr/0001-stack.md). No ADR change, new dependency, bucket or presigned upload
 is planned.
 
-| Area        | Decision                                                                                          | Reason                                                           |
-|-------------|---------------------------------------------------------------------------------------------------|------------------------------------------------------------------|
-| Encoding    | Accept JPEG and PNG, deliver JPEG, defer WebP and AVIF                                            | Uses the JDK 25 codecs                                           |
-| Variants    | Generate three cover sizes and two inline sizes                                                   | Use the same DETAIL crop on every public card and detail page    |
-| Limits      | 5 MiB per upload, 4096 px per side, 12 million pixels, one cover and twelve BODY images per owner | Bound processing and backup growth                               |
-| Publication | Optional covers, localized alt text required for published inline images                          | Preserve existing publication rules and accessible illustrations |
-| Caching     | Content hashes with mandatory revalidation                                                        | Withdrawn content stops being served on the next request         |
+| Area        | Decision                                                                         | Reason                                                           |
+|-------------|----------------------------------------------------------------------------------|------------------------------------------------------------------|
+| Encoding    | Accept JPEG and PNG, deliver JPEG, defer WebP and AVIF                           | Uses the JDK 25 codecs                                           |
+| Variants    | Generate three cover sizes and two inline sizes                                  | Use the same DETAIL crop on every public card and detail page    |
+| Limits      | 5 MiB per file, 8192 px per side, 24 million pixels across all editorial uploads | Accept camera photos while bounding processing                   |
+| Publication | Optional covers, localized alt text required for published inline images         | Preserve existing publication rules and accessible illustrations |
+| Caching     | Content hashes with mandatory revalidation                                       | Withdrawn content stops being served on the next request         |
 
 **Approved development exception.** Because development databases are still disposable, M1 may extend
 `V1__baseline.sql` in place for the media schema. This is a one-time exception to the versioned migration
@@ -40,7 +40,7 @@ new media so ordering, variants and translations follow the same rules across al
 
 - Require exactly one of `blog_article_id`, `service_template_id`, `tour_template_id` or `country_id`.
   Derive the owner type and ID in Java. Real FKs enforce integrity and cascade deletion. Country ownership
-  is reserved for tour fallback cover derivatives. Keep the existing destination originals and routes.
+  is reserved for tour fallback cover derivatives. Keep the existing destination tiles and routes.
 - Use partial unique indexes for one cover per owner, unique image/variant and image/language pairs,
   and constraints for roles, order, dimensions, content types and byte lengths. Preserve the structural seeds.
 - Use JPA `byte[]` with defensive copies. Query metadata in batches for cards, revisions and validators.
@@ -62,9 +62,28 @@ and deletion reconciliation to that project.
 
 ## Uploads and variants
 
-Extract the existing `DestinationCoverUpload` validation and decoding for reuse. Preserve the destination
-limits of 512 KiB, 4096 px per side and 12 million pixels, and its existing 640 px maximum output side. **Multipart
-request limit (approved, option B).** Default the configurable overall multipart request
+### Automatic resizing
+
+Use one shared validation and downsampling function in `ImageUpload` for article, service and tour
+covers and BODY images, plus region and country covers. Apply it to creation, crop guides, previews,
+confirmation and replacement. Accept JPEG and PNG originals up to **5 MiB per file, 8192 px on
+either side and 24,000,000 pixels total**. Check all three limits before full decoding. Show the
+same limits and automatic resizing guidance in HY, EN and RU.
+
+Read dimensions and orientation first. Resolve minimums and crop coordinates in the upright original.
+For full images above 12 million pixels, use Java ImageIO source subsampling to read every other
+row and column. This threshold controls decode cost. For a selected crop, map the rectangle back
+to the encoded orientation and decode the source region at sufficient resolution for DETAIL.
+Apply the same subsampling rule to regions over 12 million pixels. Keep all decoding inside the
+shared processing slots, including destination uploads. Use original bytes for upload size and digest.
+
+Store region and country grid tiles at up to 640 px on the longest side and 512 KiB per tile.
+Keep JPEG or PNG tile encoding. Generate country fallback variants from the original before discarding
+it. Use existing storage and codecs. Apply these rules on future uploads without reprocessing saved images.
+
+### Request limits and validation
+
+**Multipart request limit (approved, option B).** Default the configurable overall multipart request
 limit to 30 MiB, including files, form fields and multipart overhead. Five 5 MiB images leave 5 MiB
 for translation content and overhead. Changing the request limit does not relax the strict 5 MiB
 per-image cap or the five-file BODY batch maximum.
@@ -109,7 +128,7 @@ for this preview when applicable.
 **Minimum resolution (approved, option C).** For new and replacement article, service and tour uploads,
 require at least 1280 × 720 px inside the selected cover crop and at least 640 px of source width for
 inline images. Measure after orientation normalization, before variant generation. Accept the exact
-thresholds. Reject smaller inputs with localized errors. Existing destination limits remain unchanged.
+thresholds. Reject smaller inputs with localized errors. Smaller destination photos can still supply grid tiles.
 
 Generate all variants synchronously at upload. Avoid resizing on a public request. Use the editor's 16:9
 crop for article, service and tour covers. Keep centered crops for country derivatives and preserve
@@ -195,8 +214,8 @@ a branded tile. Filter countries for eligibility before ordering by ID.
 
 On country upload or replacement, generate SMALL and CARD as before. Generate DETAIL from the
 orientation-normalized upload before producing the 640 px destination image. Require at least
-1280 × 720 px inside the centered 16:9 crop for fallback eligibility. Keep destination upload limits
-and grid routes unchanged. Existing countries without DETAIL and smaller uploads remain usable on
+1280 × 720 px inside the centered 16:9 crop of the upright original for fallback eligibility. Use the
+[shared upload limits](#automatic-resizing) and existing grid routes. Countries without DETAIL remain usable on
 destination grids only until a qualifying original is uploaded. Show this status to editors.
 Replace derivatives atomically so a smaller replacement clears any old DETAIL. Never upscale
 the stored destination image or serve it in place of DETAIL.
@@ -504,8 +523,10 @@ zoom within a fixed frame, reset and preview the result before saving. Support m
 controls with visible focus and localized labels. Without JavaScript, offer numeric crop position and
 zoom inputs with a server-rendered preview. Preserve other form input across previews.
 
-Limit zoom so the crop stays at least 1280 × 720 px. Use the same orientation-normalized source for
-preview and processing. Validate the submitted crop on the server, rejecting undersized or out-of-bounds
+Report the upright original dimensions in `Cover-Width` and `Cover-Height` even when the guide is smaller.
+Allow zoom down to 1280 × 720 original pixels, including on a 4624 × 3472 upload. Use these coordinates
+for interactive controls, numeric inputs, preview and confirmation. Validate the submitted crop on the
+server, rejecting undersized or out-of-bounds
 selections even when client controls are bypassed. Generate SMALL, CARD and DETAIL from the same
 16:9 rectangle. Changing the crop invalidates any previous replacement confirmation. Before saving,
 tell editors to keep the rights-cleared original. To recrop a saved cover, upload the original again
@@ -658,8 +679,13 @@ Verify ADR alignment, publication rules, baseline policy, backup steps and front
 ```
 
 Verify a fresh PostgreSQL installation with Flyway validation enabled, V1 as the sole migration and all
-six structural seed rows preserved. Verify constraints, byte round trips, bounded generation and unchanged
-destination limits.
+six structural seed rows preserved. Verify constraints, byte round trips and bounded generation.
+Exercise the [shared resizing rules](#automatic-resizing) through editor upload, preview where available,
+save and replacement. Use 4624 × 3472 JPEG and PNG fixtures across all owners, including a 2.46 MB photo.
+Check an off-center 1280 × 720 selection against the preview and saved image with and without JavaScript.
+Verify region and country tiles fit both output caps and a qualifying country supplies a separate DETAIL.
+Focus decoder tests on exact and over-limit bytes, sides and pixel counts, odd dimensions, rotated and
+mirrored crops, malformed files, transparency and sources on both sides of 12 million pixels.
 Verify that only delivery variants and metadata persist after processing editorial uploads.
 Verify identical INLINE_SMALL and INLINE outputs share one payload with two working lookups. Test
 different bytes at equal dimensions, replacement cleanup and cascading deletion.

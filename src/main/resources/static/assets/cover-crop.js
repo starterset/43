@@ -137,7 +137,7 @@
         });
         controls.querySelector("[data-crop-reset]").addEventListener("click", reset);
         const sharedFields = form.querySelectorAll("input:not([type=hidden]):not([type=file]), select");
-        for (const input of [...sharedFields].filter(input => !input.closest("[data-cover-review]"))) {
+        for (const input of [...sharedFields].filter(input => input !== zoom && !input.closest("[data-cover-review]"))) {
             input.addEventListener("input", () => {
                 invalidatePreview();
                 draw();

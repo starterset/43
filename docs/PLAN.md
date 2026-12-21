@@ -31,6 +31,10 @@ Deliver one milestone at a time. The linked issues track observable journeys, so
 | M6        | Inline upload, placement, captions, replacement and recovery       | [#9](https://github.com/starterset/43/issues/9) private upload and source editing, [#11](https://github.com/starterset/43/issues/11), [#12](https://github.com/starterset/43/issues/12), [#13](https://github.com/starterset/43/issues/13), [#14](https://github.com/starterset/43/issues/14), [#15](https://github.com/starterset/43/issues/15) |
 | M7        | Public figures, lightbox and integrated release verification       | Complete [#9](https://github.com/starterset/43/issues/9) and [#10](https://github.com/starterset/43/issues/10), then [#16](https://github.com/starterset/43/issues/16), [#17](https://github.com/starterset/43/issues/17), [#18](https://github.com/starterset/43/issues/18), [#19](https://github.com/starterset/43/issues/19)                  |
 
+**Shared upload limits.** Apply the [automatic resizing decision](media-images-plan.md#automatic-resizing)
+to M1 processing, M3 cover editing, M4 country fallbacks and M6 inline uploads. At M7 verify the same
+4624 × 3472 original across editors, full zoom on editable covers and bounded destination tiles.
+
 Before starting M1, record a pass for each [frontend slice F1–F5](frontend/README.md#delivery-slices) against its
 acceptance checks at the current baseline. Record the revision, commands or browser flows, outcomes and remaining
 failures against the [historical baseline](CONTRACT.md#recorded-frontend-test-failures). Keep M1 blocked while any

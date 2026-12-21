@@ -21,16 +21,17 @@ import java.util.concurrent.TimeUnit;
 
 @Service
 public class MediaUpload {
-    private static final int MAX_BYTES = 5 * 1024 * 1024;
+    private static final int TILE_MAX_BYTES = 512 * 1024;
+    private static final int TILE_MAX_SIDE = 640;
     private final Semaphore processing;
     private final Semaphore waiting;
     private final int waitSeconds;
     private final int retrySeconds;
 
-    MediaUpload(@Value("${media.processing.slots:2}") int slots,
-                @Value("${media.processing.queue:5}") int queue,
-                @Value("${media.processing.wait-seconds:15}") int waitSeconds,
-                @Value("${media.processing.retry-seconds:15}") int retrySeconds) {
+    public MediaUpload(@Value("${media.processing.slots:2}") int slots,
+                       @Value("${media.processing.queue:5}") int queue,
+                       @Value("${media.processing.wait-seconds:15}") int waitSeconds,
+                       @Value("${media.processing.retry-seconds:15}") int retrySeconds) {
         if (slots < 1 || queue < 0 || waitSeconds < 0 || retrySeconds < 1) {
             throw new IllegalArgumentException("Invalid media processing limits");
         }
@@ -45,34 +46,29 @@ public class MediaUpload {
                 encode(crop, MediaVariantKind.DETAIL));
     }
 
-    private static BufferedImage centeredWideCrop(BufferedImage source) {
-        int width = source.getWidth();
-        int height = source.getHeight();
-        int units = Math.min(width / 16, height / 9);
-        if (units >= 80) {
-            width = units * 16;
-            height = units * 9;
-        } else if ((long) width * 9 > (long) height * 16) {
+    private static CoverCrop.Rectangle centeredWideCrop(int sourceWidth, int sourceHeight) {
+        if (sourceWidth >= 1280 && sourceHeight >= 720) {
+            return CoverCrop.CENTERED.resolve(sourceWidth, sourceHeight);
+        }
+        int width = sourceWidth;
+        int height = sourceHeight;
+        if ((long) width * 9 > (long) height * 16) {
             width = Math.max(1, height * 16 / 9);
         } else {
             height = Math.max(1, width * 9 / 16);
         }
-        return source.getSubimage((source.getWidth() - width) / 2, (source.getHeight() - height) / 2,
-                width, height);
-    }
-
-    private static List<Variant> inlineVariants(BufferedImage source) throws IOException {
-        if (source.getWidth() < 640) {
-            throw new ImageUpload.InvalidImage("minimum");
-        }
-        return List.of(encode(source, MediaVariantKind.INLINE_SMALL), encode(source, MediaVariantKind.INLINE));
+        return new CoverCrop.Rectangle((sourceWidth - width) / 2, (sourceHeight - height) / 2, width, height);
     }
 
     private static Variant encode(BufferedImage crop, MediaVariantKind kind) throws IOException {
-        double fit = Math.min(1, Math.min((double) kind.width / crop.getWidth(),
-                (double) kind.height / crop.getHeight()));
-        int width = scaled(crop.getWidth(), fit);
-        int height = scaled(crop.getHeight(), fit);
+        return encode(crop, crop.getWidth(), crop.getHeight(), kind);
+    }
+
+    private static Variant encode(BufferedImage crop, int sourceWidth, int sourceHeight, MediaVariantKind kind)
+            throws IOException {
+        double fit = Math.min(1, Math.min((double) kind.width / sourceWidth, (double) kind.height / sourceHeight));
+        int width = scaled(sourceWidth, fit);
+        int height = scaled(sourceHeight, fit);
         for (int quality : new int[]{85, 80, 75, 70}) {
             Variant variant = attempt(crop, kind, width, height, quality);
             if (variant != null) {
@@ -124,6 +120,31 @@ public class MediaUpload {
         return bytes.toByteArray();
     }
 
+    private static Tile destinationTile(BufferedImage image, int sourceWidth, int sourceHeight, boolean jpeg)
+            throws IOException {
+        for (int side = TILE_MAX_SIDE; ; side /= 2) {
+            double scale = Math.min(1, (double) side / Math.max(sourceWidth, sourceHeight));
+            int width = scaled(sourceWidth, scale);
+            int height = scaled(sourceHeight, scale);
+            var tile = new BufferedImage(width, height,
+                    jpeg ? BufferedImage.TYPE_INT_RGB : BufferedImage.TYPE_INT_ARGB);
+            var graphics = tile.createGraphics();
+            try {
+                graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                graphics.drawImage(image, 0, 0, width, height, null);
+            } finally {
+                graphics.dispose();
+            }
+            var bytes = new ByteArrayOutputStream();
+            try (var output = new MemoryCacheImageOutputStream(bytes)) {
+                ImageIO.write(tile, jpeg ? "jpeg" : "png", output);
+            }
+            if (bytes.size() <= TILE_MAX_BYTES) {
+                return new Tile(bytes.toByteArray(), jpeg ? "image/jpeg" : "image/png", width, height);
+            }
+        }
+    }
+
     static String digest(byte[] bytes) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
@@ -136,60 +157,70 @@ public class MediaUpload {
         return prepareCover(file, null);
     }
 
-    public PreparedImage prepareCover(MultipartFile file, CoverCrop crop) {
-        return prepare(file, crop == null ? CoverCrop.CENTERED : crop);
+    private static PreparedImage countryFallback(ImageUpload.Source source) throws IOException {
+        var rectangle = centeredWideCrop(source.width(), source.height());
+        var crop = source.decode(rectangle);
+        var variants = rectangle.width() >= 1280 && rectangle.height() >= 720
+                ? coverVariants(crop)
+                : List.of(encode(crop, MediaVariantKind.SMALL), encode(crop, MediaVariantKind.CARD));
+        return prepared(source, false, variants, null);
     }
 
-    public PreparedImage prepareCountryCover(ImageUpload.Decoded decoded) {
-        return process(() -> decoded, source -> {
-            var normalized = ImageOrientation.normalize(source.image(), source.source(), source.jpeg());
-            var crop = centeredWideCrop(normalized);
-            var variants = crop.getWidth() >= 1280 && crop.getHeight() >= 720
-                    ? coverVariants(crop)
-                    : List.of(encode(crop, MediaVariantKind.SMALL), encode(crop, MediaVariantKind.CARD));
-            return new PreparedImage(source.source().length, digest(source.source()), false, variants, null);
+    private static PreparedImage prepared(ImageUpload.Source source, boolean preview, List<Variant> variants,
+                                          CoverCrop.Rectangle rectangle) {
+        return new PreparedImage(source.bytes().length, digest(source.bytes()), preview, variants, rectangle);
+    }
+
+    public PreparedImage prepareCover(MultipartFile file, CoverCrop crop) {
+        CoverCrop selection = crop == null ? CoverCrop.CENTERED : crop;
+        return process(file, source -> {
+            var rectangle = selection.resolve(source.width(), source.height());
+            source.verifyOutsideCrop(rectangle);
+            var image = source.decode(rectangle);
+            return prepared(source, image.getColorModel().hasAlpha(), coverVariants(image), rectangle);
+        });
+    }
+
+    public DestinationUpload prepareDestination(MultipartFile file, boolean country) {
+        return process(file, source -> {
+            var tile = destinationTile(source.decode(), source.width(), source.height(), source.jpeg());
+            var fallback = country ? countryFallback(source) : null;
+            return new DestinationUpload(tile, fallback);
         });
     }
 
     PreparedImage prepareInline(MultipartFile file) {
-        return prepare(file, null);
-    }
-
-    private PreparedImage prepare(MultipartFile file, CoverCrop crop) {
-        return process(file, decoded -> {
-            BufferedImage source = decoded.image();
-            boolean preview = !decoded.jpeg() && source.getColorModel().hasAlpha();
-            CoverCrop.Rectangle rectangle = crop == null ? null : crop.resolve(source);
-            List<Variant> variants = rectangle == null ? inlineVariants(source)
-                    : coverVariants(rectangle.select(source));
-            return new PreparedImage(decoded.source().length, digest(decoded.source()), preview, variants, rectangle);
+        return process(file, source -> {
+            if (source.width() < 640) {
+                throw new ImageUpload.InvalidImage("minimum");
+            }
+            var image = source.decode();
+            var variants = List.of(
+                    encode(image, source.width(), source.height(), MediaVariantKind.INLINE_SMALL),
+                    encode(image, source.width(), source.height(), MediaVariantKind.INLINE));
+            return prepared(source, image.getColorModel().hasAlpha(), variants, null);
         });
     }
 
     public CropGuide coverGuide(MultipartFile file) {
-        return process(file, decoded -> {
-            BufferedImage source = decoded.image();
-            CoverCrop.CENTERED.resolve(source);
-            double fit = Math.min(1, 640.0 / Math.max(source.getWidth(), source.getHeight()));
-            return new CropGuide(source.getWidth(), source.getHeight(),
-                    jpeg(source, scaled(source.getWidth(), fit), scaled(source.getHeight(), fit), 75));
+        return process(file, source -> {
+            CoverCrop.CENTERED.resolve(source.width(), source.height());
+            double fit = Math.min(1, 640.0 / Math.max(source.width(), source.height()));
+            return new CropGuide(source.width(), source.height(),
+                    jpeg(source.decode(), scaled(source.width(), fit), scaled(source.height(), fit), 75));
         });
     }
 
-    private <T> T process(MultipartFile file, ImageProcessing<T> operation) {
+    private <T> T process(MultipartFile file, ImageUpload.Processing<T> operation) {
         if (ImageUpload.missing(file)) {
             return null;
         }
-        if (file.getSize() > MAX_BYTES) {
+        if (file.getSize() > ImageUpload.MAX_BYTES) {
             throw new ImageUpload.InvalidImage("bytes");
         }
-        return process(() -> ImageUpload.read(file, MAX_BYTES, true), operation);
-    }
-
-    private <T> T process(ImageDecoding source, ImageProcessing<T> operation) {
         acquireSlot();
         try {
-            return operation.apply(source.decode());
+            return ImageUpload.read(file, operation);
         } catch (IOException error) {
             throw new ImageUpload.InvalidImage("encoding");
         } finally {
@@ -217,14 +248,18 @@ public class MediaUpload {
         throw new ProcessingBusy(retrySeconds);
     }
 
-    @FunctionalInterface
-    private interface ImageProcessing<T> {
-        T apply(ImageUpload.Decoded source) throws IOException;
+    public record DestinationUpload(Tile tile, PreparedImage fallback) {
     }
 
-    @FunctionalInterface
-    private interface ImageDecoding {
-        ImageUpload.Decoded decode() throws IOException;
+    public record Tile(byte[] bytes, String contentType, int width, int height) {
+        public Tile {
+            bytes = bytes.clone();
+        }
+
+        @Override
+        public byte[] bytes() {
+            return bytes.clone();
+        }
     }
 
     public record CropGuide(int width, int height, byte[] jpeg) {

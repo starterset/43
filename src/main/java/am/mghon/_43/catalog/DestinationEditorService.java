@@ -182,6 +182,10 @@ public class DestinationEditorService {
                 resolveCreator(creatorLogin))).id();
     }
 
+    DestinationCover prepareRegionUpload(DestinationForm form) {
+        return DestinationCoverUpload.read(form.cover(), uploads);
+    }
+
     DestinationCoverUpload.CountryUpload prepareCountryUpload(DestinationForm form) {
         return DestinationCoverUpload.readCountry(form.cover(), uploads);
     }

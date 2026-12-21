@@ -107,7 +107,7 @@ class CatalogCoverEditorTests {
     }
 
     private static MockMultipartFile cover(Color color) throws Exception {
-        var image = new BufferedImage(1312, 756, BufferedImage.TYPE_INT_RGB);
+        var image = new BufferedImage(4624, 3472, BufferedImage.TYPE_INT_RGB);
         var graphics = image.createGraphics();
         graphics.setColor(color);
         graphics.fillRect(0, 0, image.getWidth(), image.getHeight());

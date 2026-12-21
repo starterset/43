@@ -142,14 +142,14 @@ class DestinationEditorTests {
                 .andExpect(content().string(containsString("Upload a JPEG or PNG image.")))
                 .andExpect(content().string(containsString("Submitted name")));
         mvc.perform(destination(DESTINATIONS + "/new", "Submitted name")
-                        .file(upload(new byte[DestinationCoverUpload.MAX_BYTES + 1]))
+                        .file(upload(new byte[5 * 1024 * 1024 + 1]))
                         .with(user("editor").roles("EDITOR")).with(csrf()))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("Choose an image no larger than 512 KiB.")));
-        mvc.perform(destination(DESTINATIONS + "/new", "Submitted name").file(upload(image("png", 4097, 1)))
+                .andExpect(content().string(containsString("Choose an image no larger than 5 MiB.")));
+        mvc.perform(destination(DESTINATIONS + "/new", "Submitted name").file(upload(image("png", 8193, 1)))
                         .with(user("editor").roles("EDITOR")).with(csrf()))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("Choose an image within 4096 pixels per side")));
+                .andExpect(content().string(containsString("Choose an image within 8192 pixels per side")));
         mvc.perform(destination(DESTINATIONS + "/new", "Submitted name")
                         .file(upload(new byte[]{(byte) 255, (byte) 216}))
                         .with(user("editor").roles("EDITOR")).with(csrf()))
@@ -228,7 +228,7 @@ class DestinationEditorTests {
         mvc.perform(get(publicArmenia + "/cover")).andExpect(status().isOk()).andExpect(content().contentType("image/png"));
         mvc.perform(get(publicRegion).param("lang", "en"))
                 .andExpect(content().string(containsString(publicArmenia + "/cover")));
-        mvc.perform(destination(armenia, "Armenia").file(upload(image("jpeg", 1280, 720)))
+        mvc.perform(destination(armenia, "Armenia").file(upload(image("jpeg", 4624, 3472)))
                         .param("revision", revision(armenia)).with(user("editor").roles("EDITOR")).with(csrf()))
                 .andExpect(status().is3xxRedirection());
         assertThat(jdbc.sql("select id from media_image where country_id = :countryId")
@@ -375,11 +375,11 @@ class DestinationEditorTests {
     @Test
     void shouldEnforceRolesCsrfGetSafetyAndDeleteUnreferencedDestinationsWithCovers() throws Exception {
         String region = mvc.perform(destination(DESTINATIONS + "/new", "Cover Region")
-                        .file(upload(image("png", 100, 100)))
+                        .file(upload(image("png", 4624, 3472)))
                         .with(user("editor").roles("EDITOR")).with(csrf()))
                 .andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl();
         String country = mvc.perform(destination(region + "/countries/new", "Cover Country")
-                        .file(upload(image("png", 100, 100)))
+                        .file(upload(image("png", 4624, 3472)))
                         .with(user("editor").roles("EDITOR")).with(csrf()))
                 .andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl();
         String subregion = create(country + "/subregions", "Leaf Subregion");
@@ -405,8 +405,14 @@ class DestinationEditorTests {
 
         String publicRegionCover = "/tours/regions/" + id(region) + "/cover";
         String publicCountryCover = "/tours/regions/" + id(region) + "/countries/" + id(country) + "/cover";
-        mvc.perform(get(publicRegionCover)).andExpect(status().isOk());
-        mvc.perform(get(publicCountryCover)).andExpect(status().isOk());
+        for (String coverPath : List.of(publicRegionCover, publicCountryCover)) {
+            byte[] tile = mvc.perform(get(coverPath)).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsByteArray();
+            assertThat(tile).hasSizeLessThanOrEqualTo(512 * 1024);
+            var image = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(tile));
+            assertThat(image.getWidth()).isEqualTo(640);
+            assertThat(image.getHeight()).isEqualTo(481);
+        }
 
         // Delete subregion -> country -> region bottom-up.
         mvc.perform(post(subregion + "/delete").param("revision", revision(subregion + "/delete"))

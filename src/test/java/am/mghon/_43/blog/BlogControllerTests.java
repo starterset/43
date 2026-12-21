@@ -366,14 +366,31 @@ class BlogControllerTests {
 
     @Test
     void shouldServeTheCoverOnlyWhileAtLeastOneTranslationIsPublished() throws Exception {
-        MockMultipartFile file = coverFile(false);
+        var original = new BufferedImage(4624, 3472, BufferedImage.TYPE_INT_RGB);
+        var graphics = original.createGraphics();
+        try {
+            graphics.setColor(java.awt.Color.BLUE);
+            graphics.fillRect(3000, 2000, 1280, 720);
+        } finally {
+            graphics.dispose();
+        }
+        var originalBytes = new ByteArrayOutputStream();
+        ImageIO.write(original, "jpeg", originalBytes);
+        var file = new MockMultipartFile("cover", "camera.jpg", "image/jpeg", originalBytes.toByteArray());
         mvc.perform(multipart(EDITOR).file(file).param("articleDate", DATE.toString()).with(user("editor")))
                 .andExpect(status().isForbidden());
         mvc.perform(multipart(EDITOR).file(file).param("articleDate", DATE.toString())
                         .with(user("agent")).with(csrf()))
                 .andExpect(status().isForbidden());
-        var pending = coverPreview(EDITOR, file, DATE, "");
+        var pending = Jsoup.parse(mvc.perform(multipart(EDITOR).file(file).param("articleDate", DATE.toString())
+                        .param("crop.x", "3000").param("crop.y", "2000").param("crop.width", "1280")
+                        .with(user("editor")).with(csrf()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        String proposedPreview = requireNonNull(pending.selectFirst("[data-cover-preview] img")).attr("src");
+        byte[] proposedBytes = mvc.perform(get(proposedPreview).with(user("editor")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
         var created = mvc.perform(multipart(EDITOR).file(file).param("articleDate", DATE.toString())
+                        .param("crop.x", "3000").param("crop.y", "2000").param("crop.width", "1280")
                         .param("coverConfirmation", field(pending, "coverConfirmation"))
                         .param("coverFormId", field(pending, "coverFormId"))
                         .with(user("editor")).with(csrf()))
@@ -386,7 +403,9 @@ class BlogControllerTests {
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "private, no-store"))
                 .andReturn().getResponse();
         byte[] bytes = previewResponse.getContentAsByteArray();
+        assertThat(bytes).isEqualTo(proposedBytes);
         var image = ImageIO.read(new java.io.ByteArrayInputStream(bytes));
+        assertThat(new java.awt.Color(image.getRGB(640, 360)).getBlue()).isGreaterThan(240);
         assertThat(image.getWidth()).isEqualTo(1280);
         assertThat(image.getHeight()).isEqualTo(720);
         String digest = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
@@ -536,7 +555,7 @@ class BlogControllerTests {
     @Test
     void shouldRequireAFreshPreviewWhenTheCropMovesEvenIfTheOutputPixelsMatch() throws Exception {
         long before = articles.count();
-        var image = new BufferedImage(1440, 720, BufferedImage.TYPE_INT_RGB);
+        var image = new BufferedImage(4624, 3472, BufferedImage.TYPE_INT_RGB);
         var bytes = new ByteArrayOutputStream();
         ImageIO.write(image, "jpeg", bytes);
         var file = new MockMultipartFile("cover", "wide.jpg", "image/jpeg", bytes.toByteArray());
@@ -546,7 +565,7 @@ class BlogControllerTests {
 
         var moved = mvc.perform(multipart(EDITOR).file(file).param("articleDate", DATE.toString())
                         .param("coverFormId", formId).param("coverConfirmation", centeredToken)
-                        .param("crop.x", "0").with(user("editor")).with(csrf()))
+                        .param("crop.x", "0").param("crop.width", "1280").with(user("editor")).with(csrf()))
                 .andExpect(status().isOk()).andReturn().getResponse();
         var newPreview = Jsoup.parse(moved.getContentAsString());
         assertThat(field(newPreview, "coverConfirmation")).isNotEqualTo(centeredToken);
@@ -555,7 +574,7 @@ class BlogControllerTests {
 
         mvc.perform(multipart(EDITOR).file(file).param("articleDate", DATE.toString())
                         .param("coverFormId", formId).param("coverConfirmation", field(newPreview, "coverConfirmation"))
-                        .param("crop.x", "0").with(user("editor")).with(csrf()))
+                        .param("crop.x", "0").param("crop.width", "1280").with(user("editor")).with(csrf()))
                 .andExpect(status().is3xxRedirection());
         assertThat(articles.count()).isEqualTo(before + 1);
     }

@@ -1,5 +1,6 @@
 package am.mghon._43.media;
 
+import java.awt.*;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.nio.ByteBuffer;
@@ -9,14 +10,41 @@ final class ImageOrientation {
     private ImageOrientation() {
     }
 
-    static BufferedImage normalize(BufferedImage image, byte[] bytes, boolean jpeg) {
-        int orientation = jpeg ? jpegOrientation(ByteBuffer.wrap(bytes)) : pngOrientation(ByteBuffer.wrap(bytes));
+    static int read(byte[] bytes, boolean jpeg) {
+        var input = ByteBuffer.wrap(bytes);
+        return jpeg ? jpegOrientation(input) : pngOrientation(input);
+    }
+
+    static Rectangle encodedRegion(CoverCrop.Rectangle crop, int orientation, int uprightWidth, int uprightHeight) {
+        int inverse = switch (orientation) {
+            case 6 -> 8;
+            case 8 -> 6;
+            default -> orientation;
+        };
+        var upright = new Rectangle(crop.x(), crop.y(), crop.width(), crop.height());
+        return transform(inverse, uprightWidth, uprightHeight).createTransformedShape(upright).getBounds();
+    }
+
+    static BufferedImage normalize(BufferedImage image, int orientation) {
         if (orientation == 1) {
             return image;
         }
         int w = image.getWidth();
         int h = image.getHeight();
-        var transform = switch (orientation) {
+        var result = new BufferedImage(orientation >= 5 ? h : w, orientation >= 5 ? w : h,
+                image.getColorModel().hasAlpha() ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
+        var graphics = result.createGraphics();
+        try {
+            graphics.drawImage(image, transform(orientation, w, h), null);
+        } finally {
+            graphics.dispose();
+        }
+        return result;
+    }
+
+    private static AffineTransform transform(int orientation, int w, int h) {
+        return switch (orientation) {
+            case 1 -> new AffineTransform();
             case 2 -> new AffineTransform(-1, 0, 0, 1, w, 0);
             case 3 -> new AffineTransform(-1, 0, 0, -1, w, h);
             case 4 -> new AffineTransform(1, 0, 0, -1, 0, h);
@@ -26,15 +54,6 @@ final class ImageOrientation {
             case 8 -> new AffineTransform(0, -1, 1, 0, 0, w);
             default -> throw invalid();
         };
-        var result = new BufferedImage(orientation >= 5 ? h : w, orientation >= 5 ? w : h,
-                image.getColorModel().hasAlpha() ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
-        var graphics = result.createGraphics();
-        try {
-            graphics.drawImage(image, transform, null);
-        } finally {
-            graphics.dispose();
-        }
-        return result;
     }
 
     private static int jpegOrientation(ByteBuffer input) {

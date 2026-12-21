@@ -64,6 +64,17 @@ link using [ADR 0004's delivery rules](adr/0004-inquiry-submission-and-notificat
 - **Contacts.** `/contacts` publishes agency channels with a direct callback so visitors can reach the agency without a
   questionnaire.
 
+## Editorial photographs
+
+Editors can upload the same original photo for an article, service or tour cover, an inline image, or a region
+or country cover. Accept JPEG and PNG files up to 5 MiB, 8192 pixels per side and 24 megapixels. Resize photos
+automatically on upload and replacement. Explain limits and validation errors in Armenian, English and Russian.
+
+For article, service and tour covers, let editors zoom down to a 1280 × 720 selection in the original photo and
+preview the exact framing before saving. Preserve the full frame for inline images. Use a small tile for destination
+grids and a centered cover from the country upload when a tour needs a fallback. Editors keep the original for
+future recropping. See the [media rules](CONTRACT.md#editorial-media).
+
 ## Staff routes
 
 Use a shared staff landing page and role-specific actions. Tour editing starts at `/staff/editor/tours` for listing and

@@ -1,6 +1,7 @@
 package am.mghon._43.catalog;
 
 import am.mghon._43.foundation.DeleteConfirmationForm;
+import am.mghon._43.media.MediaUpload;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.groups.Default;
@@ -112,30 +113,11 @@ class DestinationEditorController {
         return creationPage(regionId, countryId, locale, model);
     }
 
-    @PostMapping({
-            "/destinations/new",
-            "/destinations/{regionId}/countries/new",
-            "/destinations/{regionId}/countries/{countryId}/subregions/new"
-    })
-    String create(@PathVariable(required = false) Long regionId,
-                  @PathVariable(required = false) Long countryId,
-                  @Valid @ModelAttribute("form") DestinationForm form,
-                  BindingResult binding, Principal principal, Locale locale, Model model) {
-        if (!binding.hasErrors()) {
-            try {
-                String creator = principal == null ? null : principal.getName();
-                if (countryId != null) {
-                    return "redirect:" + subregionPath(regionId, countryId,
-                            editor.createSubregion(regionId, countryId, form, creator));
-                }
-                return "redirect:" + (regionId == null
-                        ? regionPath(editor.createRegion(form, DestinationCoverUpload.read(form.cover()), creator))
-                        : countryPath(regionId, editor.createCountry(regionId, form, editor.prepareCountryUpload(form), creator)));
-            } catch (DestinationCoverUpload.InvalidCover error) {
-                binding.rejectValue("cover", error.messageKey());
-            }
-        }
-        return creationPage(regionId, countryId, locale, model);
+    private static void showUploadBusy(MediaUpload.ProcessingBusy error, BindingResult binding,
+                                       HttpServletResponse response) {
+        response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+        response.setHeader("Retry-After", Integer.toString(error.retrySeconds()));
+        binding.rejectValue("cover", "editor.destination.cover.busy");
     }
 
     @GetMapping({
@@ -155,6 +137,34 @@ class DestinationEditorController {
     }
 
     @PostMapping({
+            "/destinations/new",
+            "/destinations/{regionId}/countries/new",
+            "/destinations/{regionId}/countries/{countryId}/subregions/new"
+    })
+    String create(@PathVariable(required = false) Long regionId,
+                  @PathVariable(required = false) Long countryId,
+                  @Valid @ModelAttribute("form") DestinationForm form,
+                  BindingResult binding, Principal principal, Locale locale, Model model, HttpServletResponse response) {
+        if (!binding.hasErrors()) {
+            try {
+                String creator = principal == null ? null : principal.getName();
+                if (countryId != null) {
+                    return "redirect:" + subregionPath(regionId, countryId,
+                            editor.createSubregion(regionId, countryId, form, creator));
+                }
+                return "redirect:" + (regionId == null
+                        ? regionPath(editor.createRegion(form, editor.prepareRegionUpload(form), creator))
+                        : countryPath(regionId, editor.createCountry(regionId, form, editor.prepareCountryUpload(form), creator)));
+            } catch (MediaUpload.ProcessingBusy error) {
+                showUploadBusy(error, binding, response);
+            } catch (DestinationCoverUpload.InvalidCover error) {
+                binding.rejectValue("cover", error.messageKey());
+            }
+        }
+        return creationPage(regionId, countryId, locale, model);
+    }
+
+    @PostMapping({
             "/destinations/{regionId}",
             "/destinations/{regionId}/countries/{countryId}",
             "/destinations/{regionId}/countries/{countryId}/subregions/{subregionId}"
@@ -170,12 +180,14 @@ class DestinationEditorController {
                     editor.updateSubregion(regionId, countryId, subregionId, form);
                 } else {
                     if (countryId == null) {
-                        editor.updateRegion(regionId, form, DestinationCoverUpload.read(form.cover()));
+                        editor.updateRegion(regionId, form, editor.prepareRegionUpload(form));
                     } else {
                         editor.updateCountry(regionId, countryId, form, editor.prepareCountryUpload(form));
                     }
                 }
                 return "redirect:" + editPath(regionId, countryId, subregionId);
+            } catch (MediaUpload.ProcessingBusy error) {
+                showUploadBusy(error, binding, response);
             } catch (DestinationCoverUpload.InvalidCover error) {
                 binding.rejectValue("cover", error.messageKey());
             } catch (CatalogEditException error) {

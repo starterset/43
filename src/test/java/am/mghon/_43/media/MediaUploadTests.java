@@ -10,7 +10,9 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Arrays;
 import java.util.Random;
+import java.util.zip.CRC32;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -82,6 +84,77 @@ class MediaUploadTests {
     }
 
     @Test
+    void shouldResizeOriginalCameraPhotosForInlineUse() throws Exception {
+        var original = upload("jpeg", 4624, 3472, BufferedImage.TYPE_BYTE_GRAY);
+        var image = uploads.prepareInline(original);
+
+        assertThat(image.variants()).extracting(MediaUpload.Variant::width).containsExactly(640, 1280);
+        assertThat(image.variants()).extracting(MediaUpload.Variant::height).containsExactly(481, 961);
+    }
+
+    @Test
+    void shouldCropAnOffCenterPartOfALargeRotatedAndMirroredOriginal() throws Exception {
+        var source = new BufferedImage(3473, 4625, BufferedImage.TYPE_INT_RGB);
+        var graphics = source.createGraphics();
+        try {
+            graphics.setColor(Color.BLUE);
+            graphics.fillRect(1800, 925, 720, 640);
+            graphics.setColor(Color.RED);
+            graphics.fillRect(1800, 1565, 720, 640);
+        } finally {
+            graphics.dispose();
+        }
+        var original = withJpegOrientation(upload("jpeg", source).getBytes(), 7);
+
+        var guide = uploads.coverGuide(original);
+        assertThat(guide.width()).isEqualTo(4625);
+        assertThat(guide.height()).isEqualTo(3473);
+
+        var cover = uploads.prepareCover(original, new CoverCrop(2420, 953, 1280));
+        var detail = ImageIO.read(new ByteArrayInputStream(cover.detail().bytes()));
+        assertThat(detail.getWidth()).isEqualTo(1280);
+        assertThat(detail.getHeight()).isEqualTo(720);
+        assertThat(new Color(detail.getRGB(320, 360)).getRed()).isGreaterThan(240);
+        assertThat(new Color(detail.getRGB(960, 360)).getBlue()).isGreaterThan(240);
+    }
+
+    @Test
+    void shouldAcceptOriginalsAtTheInclusiveUploadLimits() throws Exception {
+        var atSideLimit = upload("png", 8192, 720, BufferedImage.TYPE_BYTE_GRAY);
+        assertThat(uploads.prepareCover(atSideLimit).detail().width()).isEqualTo(1280);
+
+        byte[] png = upload("png", 6000, 4000, BufferedImage.TYPE_BYTE_GRAY).getBytes();
+        var exactLimit = ByteBuffer.allocate(5 * 1024 * 1024);
+        int endChunkLength = 12;
+        exactLimit.put(png, 0, png.length - endChunkLength);
+        int padding = exactLimit.remaining() - 12 - endChunkLength;
+        exactLimit.putInt(padding);
+        int chunkStart = exactLimit.position();
+        exactLimit.putInt(0x76704167); // Private ancillary PNG chunk.
+        exactLimit.position(exactLimit.position() + padding);
+        var crc = new CRC32();
+        crc.update(exactLimit.array(), chunkStart, Integer.BYTES + padding);
+        exactLimit.putInt((int) crc.getValue());
+        exactLimit.put(png, png.length - endChunkLength, endChunkLength);
+        var file = new MockMultipartFile("cover", "exact.png", "image/png", exactLimit.array());
+        var cover = uploads.prepareCover(file);
+
+        assertThat(cover.uploadBytes()).isEqualTo(5 * 1024 * 1024);
+        assertThat(cover.detail().width()).isEqualTo(1280);
+    }
+
+    @Test
+    void shouldRejectInlineOriginalsOutsideTheDecodeLimits() throws Exception {
+        for (var original : new MockMultipartFile[]{
+                upload("png", 8193, 640, BufferedImage.TYPE_BYTE_GRAY),
+                upload("png", 6000, 4001, BufferedImage.TYPE_BYTE_GRAY)}) {
+            assertThatThrownBy(() -> uploads.prepareInline(original))
+                    .isInstanceOfSatisfying(ImageUpload.InvalidImage.class,
+                            error -> assertThat(error.reason()).isEqualTo("dimensions"));
+        }
+    }
+
+    @Test
     void shouldUseTheSameOffCenterCropForEveryCoverVariant() throws Exception {
         var source = new BufferedImage(1920, 900, BufferedImage.TYPE_INT_ARGB);
         var graphics = source.createGraphics();
@@ -101,6 +174,19 @@ class MediaUploadTests {
             assertThat(left.getRed()).isLessThan(15);
             assertThat(image.getRGB(3 * image.getWidth() / 4, image.getHeight() / 2)).isEqualTo(Color.WHITE.getRGB());
         });
+    }
+
+    @Test
+    void shouldRejectTruncatedJpegEvenWhenTheRequestedCropCanBeDecoded() throws Exception {
+        byte[] jpeg = upload("jpeg", 1600, 2400, BufferedImage.TYPE_INT_RGB).getBytes();
+        byte[] truncated = Arrays.copyOf(jpeg, jpeg.length / 2);
+        truncated[truncated.length - 2] = (byte) 0xff;
+        truncated[truncated.length - 1] = (byte) 0xd9;
+        var original = new MockMultipartFile("cover", "truncated.jpg", "image/jpeg", truncated);
+
+        assertThatThrownBy(() -> uploads.prepareCover(original, new CoverCrop(0, 0, 1280)))
+                .isInstanceOfSatisfying(ImageUpload.InvalidImage.class,
+                        error -> assertThat(error.reason()).isEqualTo("corrupt"));
     }
 
     @Test
@@ -137,7 +223,7 @@ class MediaUploadTests {
     @Test
     void shouldCreateSmallAndCardVariantsWithoutUpscalingTinyCountryCovers() throws Exception {
         var source = upload("png", 1, 1, BufferedImage.TYPE_INT_RGB);
-        var prepared = uploads.prepareCountryCover(ImageUpload.read(source, 512 * 1024, false));
+        var prepared = uploads.prepareDestination(source, true).fallback();
 
         assertThat(prepared.variants()).extracting(MediaUpload.Variant::kind)
                 .containsExactly(MediaVariantKind.SMALL, MediaVariantKind.CARD);
@@ -153,9 +239,9 @@ class MediaUploadTests {
         var shortSource = upload("png", 1280, 719, BufferedImage.TYPE_INT_RGB);
         var qualifyingSource = upload("png", 1281, 720, BufferedImage.TYPE_INT_RGB);
 
-        assertThat(uploads.prepareCountryCover(ImageUpload.read(shortSource, 512 * 1024, false)).variants())
+        assertThat(uploads.prepareDestination(shortSource, true).fallback().variants())
                 .extracting(MediaUpload.Variant::kind).containsExactly(MediaVariantKind.SMALL, MediaVariantKind.CARD);
-        var detail = uploads.prepareCountryCover(ImageUpload.read(qualifyingSource, 512 * 1024, false)).detail();
+        var detail = uploads.prepareDestination(qualifyingSource, true).fallback().detail();
         assertThat(detail.width()).isEqualTo(1280);
         assertThat(detail.height()).isEqualTo(720);
     }

@@ -1,5 +1,6 @@
 package am.mghon._43.catalog;
 
+import am.mghon._43.media.MediaUpload;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
 
@@ -13,9 +14,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 class DestinationCoverUploadTests {
+    private static final MediaUpload UPLOADS = new MediaUpload(2, 5, 15, 15);
+
     private static void reject(byte[] bytes, String reason) {
         assertThatExceptionOfType(DestinationCoverUpload.InvalidCover.class)
-                .isThrownBy(() -> DestinationCoverUpload.read(upload(bytes)))
+                .isThrownBy(() -> DestinationCoverUpload.read(upload(bytes), UPLOADS))
                 .satisfies(error -> assertThat(error.messageKey()).isEqualTo("editor.destination.cover." + reason));
     }
 
@@ -32,11 +35,11 @@ class DestinationCoverUploadTests {
     @Test
     void shouldDecodeAndResizeJpegAndPng() throws IOException {
         for (String format : new String[]{"jpeg", "png"}) {
-            var cover = DestinationCoverUpload.read(upload(image(format, 1280, 640)));
+            var cover = DestinationCoverUpload.read(upload(image(format, 4624, 3472)), UPLOADS);
             assertThat(cover.contentType()).isEqualTo("image/" + format);
             assertThat(cover.width()).isEqualTo(640);
-            assertThat(cover.height()).isEqualTo(320);
-            assertThat(cover.bytes()).hasSizeLessThanOrEqualTo(DestinationCoverUpload.MAX_BYTES);
+            assertThat(cover.height()).isEqualTo(481);
+            assertThat(cover.bytes()).hasSizeLessThanOrEqualTo(512 * 1024);
         }
     }
 
@@ -47,12 +50,12 @@ class DestinationCoverUploadTests {
 
     @Test
     void shouldRejectOversizeFileBeforeInspectingItsType() {
-        reject(new byte[DestinationCoverUpload.MAX_BYTES + 1], "bytes");
+        reject(new byte[5 * 1024 * 1024 + 1], "bytes");
     }
 
     @Test
     void shouldRejectOversizeDimensionsBeforeReadingTheImage() throws IOException {
-        byte[] oversized = image("png", 4097, 1);
+        byte[] oversized = image("png", 8193, 1);
         reject(Arrays.copyOf(oversized, 33), "dimensions");
     }
 
