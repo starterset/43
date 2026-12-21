@@ -3,15 +3,18 @@ package am.mghon._43.blog;
 import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.foundation.DeleteConfirmationForm;
-import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.RichText;
+import am.mghon._43.media.CoverCrop;
 import am.mghon._43.media.ImageUpload;
 import am.mghon._43.media.MediaPreviewConfirmation;
+import am.mghon._43.media.MediaPreviewConfirmation.Review;
 import am.mghon._43.media.MediaUpload;
-import am.mghon._43.media.MediaUpload.PreparedImage;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
@@ -20,14 +23,15 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.security.Principal;
-import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
 
 import static am.mghon._43.blog.BlogEditorForms.*;
 import static am.mghon._43.blog.BlogEditorService.*;
-import static am.mghon._43.catalog.CatalogEditException.Code.*;
+import static am.mghon._43.catalog.CatalogEditException.Code.NOT_FOUND;
+import static am.mghon._43.catalog.CatalogEditException.Code.STALE_EDIT;
 import static am.mghon._43.catalog.TranslationStatus.PUBLISHED;
 import static am.mghon._43.catalog.TranslationStatus.WITHDRAWN;
 
@@ -84,21 +88,28 @@ class BlogEditorController {
 
     @GetMapping("/new")
     String newArticle(Model model) {
-        model.addAttribute("form", new Create(null, null, null));
+        UUID formId = UUID.randomUUID();
+        model.addAttribute("coverFormId", formId);
+        model.addAttribute("form", new Create(null, null, null, null, formId));
         return sharedPage(null, model);
     }
 
     @PostMapping
     String create(@Valid @ModelAttribute("form") Create form, BindingResult binding,
+                  @RequestParam(required = false) String coverAction,
                   Principal principal, Model model, HttpServletResponse response) {
+        String creator = principal.getName();
+        UUID formId = form.coverFormId() == null ? UUID.randomUUID() : form.coverFormId();
+        model.addAttribute("coverFormId", formId);
+        if (cancelCover(coverAction, form.coverConfirmation(), creator, model)) {
+            return sharedPage(null, model);
+        }
         if (!binding.hasErrors()) {
             try {
-                String creator = principal == null ? null : principal.getName();
-                PreparedImage cover = prepareCover(form.cover(), form.coverConfirmation(), creator,
-                        null, null, form.articleDate(), model, response);
-                if (!model.containsAttribute("coverPreview") && !model.containsAttribute("coverError")) {
-                    long id = editor.create(form.articleDate(), creator, cover);
-                    confirmation.discard(form.coverConfirmation(), creator);
+                Review review = reviewCover(form.cover(), form.crop(), form.coverConfirmation(), creator,
+                        null, null, List.of(formId, form.articleDate()), coverAction, model, response);
+                if (review != null && review.readyToSave()) {
+                    long id = editor.create(form.articleDate(), creator, review.approved());
                     return "redirect:" + sharedPath(id);
                 }
             } catch (CatalogEditException error) {
@@ -108,50 +119,57 @@ class BlogEditorController {
         return sharedPage(null, model);
     }
 
-    @PostMapping("/cover-preview/cancel")
-    String cancelNewCoverPreview(@Valid @ModelAttribute CancelCoverPreview form, Principal principal) {
-        confirmation.discard(form.coverConfirmation(), principal.getName());
-        return "redirect:" + ROOT + "/new";
-    }
-
-    @PostMapping("/{id}/cover-preview/cancel")
-    String cancelSharedCoverPreview(@PathVariable long id, @Valid @ModelAttribute CancelCoverPreview form,
-                                    Principal principal) {
-        confirmation.discard(form.coverConfirmation(), principal.getName());
-        return "redirect:" + sharedPath(id);
-    }
-
     @GetMapping("/{id}")
     String editShared(@PathVariable long id, Model model) {
         var preview = editor.sharedPreview(id);
-        model.addAttribute("form", new Shared(preview.article().articleDate(), preview.revision(), null, null));
+        model.addAttribute("form", new Shared(preview.article().articleDate(), preview.revision(), null, null, null));
         model.addAttribute("cover", preview.cover().orElse(null));
         return sharedPage(preview.article(), model);
     }
 
     @PostMapping("/{id}")
     String updateShared(@PathVariable long id, @Valid @ModelAttribute("form") Shared form, BindingResult binding,
+                        @RequestParam(required = false) String coverAction,
                         Principal principal, Model model, HttpServletResponse response) {
-        String creator = principal == null ? null : principal.getName();
+        String creator = principal.getName();
+        boolean canceled = cancelCover(coverAction, form.coverConfirmation(), creator, model);
         if (!binding.hasFieldErrors("revision")) {
             try {
-                // An invalid date still needs a revision check before the form is redisplayed.
-                PreparedImage cover = binding.hasErrors() ? null : prepareCover(form.cover(),
-                        form.coverConfirmation(), creator,
-                        id, form.revision(), form.articleDate(), model, response);
-                if (!model.containsAttribute("coverPreview") && !model.containsAttribute("coverError")) {
-                    editor.updateShared(id, form.revision(), binding.hasErrors() ? null : form.articleDate(), cover);
-                    confirmation.discard(form.coverConfirmation(), creator);
-                    return "redirect:" + sharedPath(id);
+                if (!canceled && !binding.hasErrors()) {
+                    Review review = reviewCover(form.cover(), form.crop(), form.coverConfirmation(), creator,
+                            id, form.revision(), form.articleDate(), coverAction, model, response);
+                    if (review != null && review.readyToSave()) {
+                        editor.updateShared(id, form.revision(), form.articleDate(), review.approved());
+                        return "redirect:" + sharedPath(id);
+                    }
                 }
                 editor.checkSharedRevision(id, form.revision());
             } catch (CatalogEditException error) {
-                if (!binding.hasErrors() || error.code() != INVALID_VALUE) {
-                    showError(error, model, response);
-                }
+                confirmation.discard((String) model.getAttribute("coverConfirmation"), creator);
+                showError(error, model, response);
             }
         }
         return sharedPage(editor.article(id), model);
+    }
+
+    @PostMapping("/cover-source")
+    ResponseEntity<byte[]> coverSource(@RequestParam("cover") MultipartFile file) {
+        try {
+            var guide = uploads.coverGuide(file);
+            if (guide == null) {
+                return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).build();
+            }
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore().cachePrivate())
+                    .contentType(MediaType.IMAGE_JPEG)
+                    .header("Cover-Width", Integer.toString(guide.width()))
+                    .header("Cover-Height", Integer.toString(guide.height()))
+                    .body(guide.jpeg());
+        } catch (ImageUpload.InvalidImage error) {
+            return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).build();
+        } catch (MediaUpload.ProcessingBusy error) {
+            return ResponseEntity.status(503).cacheControl(CacheControl.noStore())
+                    .header("Retry-After", Integer.toString(error.retrySeconds())).build();
+        }
     }
 
     @GetMapping("/{id}/delete")
@@ -227,8 +245,6 @@ class BlogEditorController {
         model.addAttribute("article", article);
         model.addAttribute("path", article == null ? ROOT + "/new" : sharedPath(article.id()));
         model.addAttribute("action", article == null ? ROOT : sharedPath(article.id()));
-        model.addAttribute("cancelCoverPreviewPath", (article == null ? ROOT : sharedPath(article.id()))
-                + "/cover-preview/cancel");
         if (article != null) {
             model.addAttribute("creatorLogin", editor.creatorLogin(article.id()));
             if (!model.containsAttribute("cover")) {
@@ -240,27 +256,28 @@ class BlogEditorController {
         return "editor/blog-article";
     }
 
-    private PreparedImage prepareCover(MultipartFile file, String submittedConfirmation, String principal,
-                                       Long id, String revision, LocalDate date, Model model,
-                                       HttpServletResponse response) {
+    private boolean cancelCover(String action, String token, String editor, Model model) {
+        if (!"cancel".equals(action)) {
+            model.addAttribute("submittedCoverConfirmation", token);
+            return false;
+        }
+        confirmation.discard(token, editor);
+        model.addAttribute("coverCanceled", true);
+        return true;
+    }
+
+    private Review reviewCover(MultipartFile file, CoverCrop crop, String submittedConfirmation,
+                               String principal, Long id, String revision, Object formValues, String action,
+                               Model model, HttpServletResponse response) {
         try {
-            PreparedImage cover = uploads.prepareCover(file);
-            if (cover == null) {
-                if (submittedConfirmation != null && !submittedConfirmation.isBlank()) {
-                    model.addAttribute("coverError", "editor.blog.cover.reselect");
-                }
-                return null;
+            Review review = confirmation.review(file, crop, submittedConfirmation, principal, id, revision,
+                    formValues, "preview".equals(action));
+            if (!review.readyToSave()) {
+                response.setHeader("Cache-Control", "private, no-store");
+                model.addAttribute("coverConfirmation", review.token());
+                model.addAttribute("coverPreview", review.previewUrl());
             }
-            if (cover.needsPreview() || (submittedConfirmation != null && !submittedConfirmation.isBlank())) {
-                String token = confirmation.issue(principal, id, revision, date, cover);
-                if (!EditorRevision.matches(submittedConfirmation, token) || !confirmation.hasPreview(token, principal)) {
-                    response.setHeader("Cache-Control", "private, no-store");
-                    model.addAttribute("coverConfirmation", token);
-                    model.addAttribute("coverPreview", confirmation.show(token, principal, cover));
-                    return null;
-                }
-            }
-            return cover;
+            return review;
         } catch (ImageUpload.InvalidImage error) {
             model.addAttribute("coverError", "editor.blog.cover." + error.reason());
             return null;

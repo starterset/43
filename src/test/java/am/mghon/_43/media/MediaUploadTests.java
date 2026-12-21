@@ -82,6 +82,45 @@ class MediaUploadTests {
     }
 
     @Test
+    void shouldUseTheSameOffCenterCropForEveryCoverVariant() throws Exception {
+        var source = new BufferedImage(1920, 900, BufferedImage.TYPE_INT_ARGB);
+        var graphics = source.createGraphics();
+        try {
+            graphics.setColor(Color.RED);
+            graphics.fillRect(0, 0, 640, 900);
+            graphics.setColor(Color.BLUE);
+            graphics.fillRect(640, 180, 640, 720);
+        } finally {
+            graphics.dispose();
+        }
+        var cover = uploads.prepareCover(upload("png", source), new CoverCrop(640, 180, 1280));
+        assertThat(cover.variants()).allSatisfy(variant -> {
+            var image = ImageIO.read(new ByteArrayInputStream(variant.bytes()));
+            Color left = new Color(image.getRGB(image.getWidth() / 4, image.getHeight() / 2));
+            assertThat(left.getBlue()).isGreaterThan(240);
+            assertThat(left.getRed()).isLessThan(15);
+            assertThat(image.getRGB(3 * image.getWidth() / 4, image.getHeight() / 2)).isEqualTo(Color.WHITE.getRGB());
+        });
+    }
+
+    @Test
+    void shouldRejectCropsThatDoNotFitTheNormalizedImage() throws Exception {
+        var file = upload("jpeg", 1440, 900, BufferedImage.TYPE_INT_RGB);
+        for (var crop : new CoverCrop[]{new CoverCrop(0, 0, 1264), new CoverCrop(0, 0, 1281),
+                new CoverCrop(161, 0, 1280), new CoverCrop(0, 181, 1280), new CoverCrop(-1, 0, 1280)}) {
+            assertThatThrownBy(() -> uploads.prepareCover(file, crop))
+                    .isInstanceOfSatisfying(ImageUpload.InvalidImage.class,
+                            error -> assertThat(error.reason()).isEqualTo("crop"));
+        }
+        var portrait = upload("jpeg", 900, 1440, BufferedImage.TYPE_INT_RGB);
+        var oriented = withJpegOrientation(portrait.getBytes(), 6);
+        var guide = uploads.coverGuide(oriented);
+        assertThat(guide.width()).isEqualTo(1440);
+        assertThat(guide.height()).isEqualTo(900);
+        assertThat(uploads.prepareCover(oriented, new CoverCrop(160, 180, 1280)).detail().width()).isEqualTo(1280);
+    }
+
+    @Test
     void shouldAcceptTheLastCompressionSizeAndRejectCoversThatStillExceedTheCap() throws Exception {
         var cover = uploads.prepareCover(noisyCover(80));
         assertThat(cover.variants()).allSatisfy(variant -> {

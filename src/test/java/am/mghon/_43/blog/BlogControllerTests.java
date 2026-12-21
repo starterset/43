@@ -115,6 +115,10 @@ class BlogControllerTests {
         assertThat(articles.count()).isEqualTo(count);
     }
 
+    private static String field(org.jsoup.nodes.Document document, String name) {
+        return requireNonNull(document.selectFirst("input[name=" + name + "]")).val();
+    }
+
     @Test
     void shouldSaveAnExistingArticlesDateAndCoverTogether() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
@@ -127,8 +131,12 @@ class BlogControllerTests {
         assertThat(articles.findById(id).orElseThrow().articleDate()).isEqualTo(DATE);
         assertThat(sharedDocument(shared).select("img[src^=/staff/editor/media/]")).isEmpty();
 
-        mvc.perform(multipart(shared).file(coverFile(false)).param("articleDate", DATE.plusDays(1).toString())
-                        .param("revision", original).with(user("editor")).with(csrf()))
+        var file = coverFile(false);
+        var preview = coverPreview(shared, file, DATE.plusDays(1), original);
+        assertThat(articles.findById(id).orElseThrow().articleDate()).isEqualTo(DATE);
+        mvc.perform(multipart(shared).file(file).param("articleDate", DATE.plusDays(1).toString())
+                        .param("revision", original).param("coverConfirmation", field(preview, "coverConfirmation"))
+                        .with(user("editor")).with(csrf()))
                 .andExpect(status().is3xxRedirection());
         assertThat(articles.findById(id).orElseThrow().articleDate()).isEqualTo(DATE.plusDays(1));
         assertThat(sharedDocument(shared).select("img[src^=/staff/editor/media/]")).hasSize(1);
@@ -147,7 +155,10 @@ class BlogControllerTests {
         mvc.perform(multipart(EDITOR).file(file).param("articleDate", DATE.toString())
                         .with(user("agent")).with(csrf()))
                 .andExpect(status().isForbidden());
+        var pending = coverPreview(EDITOR, file, DATE, "");
         var created = mvc.perform(multipart(EDITOR).file(file).param("articleDate", DATE.toString())
+                        .param("coverConfirmation", field(pending, "coverConfirmation"))
+                        .param("coverFormId", field(pending, "coverFormId"))
                         .with(user("editor")).with(csrf()))
                 .andExpect(status().is3xxRedirection()).andReturn().getResponse();
         String shared = requireNonNull(created.getRedirectedUrl());
@@ -225,17 +236,119 @@ class BlogControllerTests {
         mvc.perform(get(previewUrl).with(user("editor"))).andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "private, no-store"));
         assertThat(articles.count()).isEqualTo(before);
-        String token = requireNonNull(preview.selectFirst("input[name=coverConfirmation]")).val();
+        String token = field(preview, "coverConfirmation");
+        String formId = field(preview, "coverFormId");
 
-        mvc.perform(multipart(EDITOR).file(coverFile(false)).param("coverConfirmation", token)
-                        .param("articleDate", DATE.toString()).with(user("editor")).with(csrf()))
-                .andExpect(status().isOk()).andExpect(content().string(containsString("/staff/editor/media/pending/")));
+        var changed = mvc.perform(multipart(EDITOR).file(coverFile(false)).param("coverConfirmation", token)
+                        .param("coverFormId", formId).param("articleDate", DATE.toString())
+                        .with(user("editor")).with(csrf()))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(field(Jsoup.parse(changed.getContentAsString()), "coverConfirmation")).isNotEqualTo(token);
+        mvc.perform(get(previewUrl).with(user("editor"))).andExpect(status().isNotFound());
         assertThat(articles.count()).isEqualTo(before);
 
-        mvc.perform(multipart(EDITOR).file(file).param("coverConfirmation", token)
+        var refreshed = coverPreview(EDITOR, file, DATE, "");
+        mvc.perform(multipart(EDITOR).file(file).param("coverConfirmation", field(refreshed, "coverConfirmation"))
+                        .param("coverFormId", field(refreshed, "coverFormId"))
                         .param("articleDate", DATE.toString()).with(user("editor")).with(csrf()))
                 .andExpect(status().is3xxRedirection());
         assertThat(articles.count()).isEqualTo(before + 1);
+    }
+
+    @Test
+    void shouldCancelAnOpaqueCoverPreviewAndPreserveTheSubmittedDate() throws Exception {
+        long before = articles.count();
+        var result = mvc.perform(multipart(EDITOR).file(coverFile(false)).param("articleDate", DATE.toString())
+                        .with(user("editor")).with(csrf()))
+                .andExpect(status().isOk()).andReturn();
+        var preview = Jsoup.parse(result.getResponse().getContentAsString());
+        String url = requireNonNull(preview.selectFirst("img[src^=/staff/editor/media/pending/]")).attr("src");
+        String token = requireNonNull(preview.selectFirst("input[name=coverConfirmation]")).val();
+        var session = result.getRequest().getSession(false);
+        if (session != null) {
+            assertThat(java.util.Collections.list(session.getAttributeNames()))
+                    .allSatisfy(name -> assertThat(session.getAttribute(name))
+                            .isNotInstanceOfAny(byte[].class, org.springframework.web.multipart.MultipartFile.class));
+        }
+        assertThat(preview.select("input[type=file]")).allSatisfy(input -> assertThat(input.hasAttr("value")).isFalse());
+        assertThat(preview.text()).contains(ResourceBundle.getBundle("messages", Locale.ROOT).getString("editor.blog.cover.original"));
+
+        var canceled = mvc.perform(multipart(EDITOR).param("articleDate", DATE.toString())
+                        .param("coverConfirmation", token).param("coverAction", "cancel")
+                        .with(user("editor")).with(csrf()))
+                .andExpect(status().isOk()).andReturn();
+        var form = Jsoup.parse(canceled.getResponse().getContentAsString());
+        assertThat(requireNonNull(form.selectFirst("#articleDate")).val()).isEqualTo(DATE.toString());
+        assertThat(form.select("input[name=coverConfirmation]")).isEmpty();
+        mvc.perform(get(url).with(user("editor"))).andExpect(status().isNotFound());
+        assertThat(articles.count()).isEqualTo(before);
+    }
+
+    @Test
+    void shouldRejectInvalidNumericCropAndRedisplayTheDate() throws Exception {
+        long before = articles.count();
+        var response = mvc.perform(multipart(EDITOR).file(coverFile(false)).param("articleDate", DATE.toString())
+                        .param("crop.x", "1").with(user("editor")).with(csrf())
+                        .cookie(new Cookie("language", "en")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("entirely inside the image")))
+                .andReturn().getResponse();
+        var form = Jsoup.parse(response.getContentAsString());
+        assertThat(requireNonNull(form.selectFirst("#articleDate")).val()).isEqualTo(DATE.toString());
+        assertThat(requireNonNull(form.selectFirst("#crop-x")).val()).isEqualTo("1");
+        assertThat(form.select("[data-cover-preview]")).isEmpty();
+        assertThat(articles.count()).isEqualTo(before);
+    }
+
+    @Test
+    void shouldServeTheNormalizedCropGuideOnlyForAnEditorWithCsrf() throws Exception {
+        String route = EDITOR + "/cover-source";
+        var file = coverFile(true);
+        mvc.perform(multipart(route).file(file).with(user("editor"))).andExpect(status().isForbidden());
+        mvc.perform(multipart(route).file(file).with(user("agent")).with(csrf())).andExpect(status().isForbidden());
+        var guide = mvc.perform(multipart(route).file(file).with(user("editor")).with(csrf()))
+                .andExpect(status().isOk()).andExpect(content().contentType("image/jpeg"))
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andExpect(header().string("Cover-Width", "1280")).andExpect(header().string("Cover-Height", "720"))
+                .andReturn().getResponse();
+        var image = ImageIO.read(new java.io.ByteArrayInputStream(guide.getContentAsByteArray()));
+        assertThat(image.getWidth()).isEqualTo(640);
+        assertThat(image.getRGB(0, 0)).isEqualTo(java.awt.Color.WHITE.getRGB());
+    }
+
+    @Test
+    void shouldRequireAFreshPreviewWhenTheCropMovesEvenIfTheOutputPixelsMatch() throws Exception {
+        long before = articles.count();
+        var image = new BufferedImage(1440, 720, BufferedImage.TYPE_INT_RGB);
+        var bytes = new ByteArrayOutputStream();
+        ImageIO.write(image, "jpeg", bytes);
+        var file = new MockMultipartFile("cover", "wide.jpg", "image/jpeg", bytes.toByteArray());
+        var preview = coverPreview(EDITOR, file, DATE, "");
+        String centeredToken = field(preview, "coverConfirmation");
+        String formId = field(preview, "coverFormId");
+
+        var moved = mvc.perform(multipart(EDITOR).file(file).param("articleDate", DATE.toString())
+                        .param("coverFormId", formId).param("coverConfirmation", centeredToken)
+                        .param("crop.x", "0").with(user("editor")).with(csrf()))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        var newPreview = Jsoup.parse(moved.getContentAsString());
+        assertThat(field(newPreview, "coverConfirmation")).isNotEqualTo(centeredToken);
+        assertThat(requireNonNull(newPreview.selectFirst("#crop-x")).val()).isEqualTo("0");
+        assertThat(articles.count()).isEqualTo(before);
+
+        mvc.perform(multipart(EDITOR).file(file).param("articleDate", DATE.toString())
+                        .param("coverFormId", formId).param("coverConfirmation", field(newPreview, "coverConfirmation"))
+                        .param("crop.x", "0").with(user("editor")).with(csrf()))
+                .andExpect(status().is3xxRedirection());
+        assertThat(articles.count()).isEqualTo(before + 1);
+    }
+
+    private org.jsoup.nodes.Document coverPreview(String path, MockMultipartFile file, LocalDate date, String revision)
+            throws Exception {
+        var response = mvc.perform(multipart(path).file(file).param("articleDate", date.toString())
+                        .param("revision", revision).with(user("editor")).with(csrf()))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        return Jsoup.parse(response.getContentAsString());
     }
 
     private org.jsoup.nodes.Document sharedDocument(String path) throws Exception {

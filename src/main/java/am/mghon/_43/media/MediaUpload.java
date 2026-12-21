@@ -40,15 +40,7 @@ public class MediaUpload {
         this.retrySeconds = retrySeconds;
     }
 
-    private static List<Variant> coverVariants(BufferedImage source) throws IOException {
-        int units = Math.min(source.getWidth() / 16, source.getHeight() / 9);
-        if (units < 80) {
-            throw new ImageUpload.InvalidImage("minimum");
-        }
-        int width = units * 16;
-        int height = units * 9;
-        var crop = source.getSubimage((source.getWidth() - width) / 2, (source.getHeight() - height) / 2,
-                width, height);
+    private static List<Variant> coverVariants(BufferedImage crop) throws IOException {
         return List.of(encode(crop, MediaVariantKind.SMALL), encode(crop, MediaVariantKind.CARD),
                 encode(crop, MediaVariantKind.DETAIL));
     }
@@ -86,6 +78,11 @@ public class MediaUpload {
 
     private static Variant attempt(BufferedImage crop, MediaVariantKind kind, int width, int height, int quality)
             throws IOException {
+        byte[] bytes = jpeg(crop, width, height, quality);
+        return bytes.length <= kind.byteLimit ? new Variant(kind, width, height, quality, bytes) : null;
+    }
+
+    private static byte[] jpeg(BufferedImage crop, int width, int height, int quality) throws IOException {
         var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         var graphics = image.createGraphics();
         try {
@@ -108,7 +105,7 @@ public class MediaUpload {
         } finally {
             writer.dispose();
         }
-        return bytes.size() <= kind.byteLimit ? new Variant(kind, width, height, quality, bytes.toByteArray()) : null;
+        return bytes.toByteArray();
     }
 
     static String digest(byte[] bytes) {
@@ -120,14 +117,39 @@ public class MediaUpload {
     }
 
     public PreparedImage prepareCover(MultipartFile file) {
-        return prepare(file, true);
+        return prepareCover(file, null);
+    }
+
+    public PreparedImage prepareCover(MultipartFile file, CoverCrop crop) {
+        return prepare(file, crop == null ? CoverCrop.CENTERED : crop);
     }
 
     PreparedImage prepareInline(MultipartFile file) {
-        return prepare(file, false);
+        return prepare(file, null);
     }
 
-    private PreparedImage prepare(MultipartFile file, boolean cover) {
+    private PreparedImage prepare(MultipartFile file, CoverCrop crop) {
+        return process(file, decoded -> {
+            BufferedImage source = decoded.image();
+            boolean preview = !decoded.jpeg() && source.getColorModel().hasAlpha();
+            CoverCrop.Rectangle rectangle = crop == null ? null : crop.resolve(source);
+            List<Variant> variants = rectangle == null ? inlineVariants(source)
+                    : coverVariants(rectangle.select(source));
+            return new PreparedImage(decoded.source().length, digest(decoded.source()), preview, variants, rectangle);
+        });
+    }
+
+    public CropGuide coverGuide(MultipartFile file) {
+        return process(file, decoded -> {
+            BufferedImage source = decoded.image();
+            CoverCrop.CENTERED.resolve(source);
+            double fit = Math.min(1, 640.0 / Math.max(source.getWidth(), source.getHeight()));
+            return new CropGuide(source.getWidth(), source.getHeight(),
+                    jpeg(source, scaled(source.getWidth(), fit), scaled(source.getHeight(), fit), 75));
+        });
+    }
+
+    private <T> T process(MultipartFile file, ImageProcessing<T> operation) {
         if (ImageUpload.missing(file)) {
             return null;
         }
@@ -136,11 +158,7 @@ public class MediaUpload {
         }
         acquireSlot();
         try {
-            var decoded = ImageUpload.read(file, MAX_BYTES, true);
-            BufferedImage source = decoded.image();
-            boolean preview = !decoded.jpeg() && source.getColorModel().hasAlpha();
-            List<Variant> variants = cover ? coverVariants(source) : inlineVariants(source);
-            return new PreparedImage(decoded.source().length, digest(decoded.source()), preview, variants);
+            return operation.apply(ImageUpload.read(file, MAX_BYTES, true));
         } catch (IOException error) {
             throw new ImageUpload.InvalidImage("encoding");
         } finally {
@@ -168,7 +186,16 @@ public class MediaUpload {
         throw new ProcessingBusy(retrySeconds);
     }
 
-    public record PreparedImage(int uploadBytes, String sourceDigest, boolean needsPreview, List<Variant> variants) {
+    @FunctionalInterface
+    private interface ImageProcessing<T> {
+        T apply(ImageUpload.Decoded source) throws IOException;
+    }
+
+    public record CropGuide(int width, int height, byte[] jpeg) {
+    }
+
+    public record PreparedImage(int uploadBytes, String sourceDigest, boolean needsPreview,
+                                List<Variant> variants, CoverCrop.Rectangle crop) {
         public PreparedImage {
             variants = List.copyOf(variants);
         }

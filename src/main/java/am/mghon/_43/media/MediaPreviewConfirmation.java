@@ -1,7 +1,8 @@
 package am.mghon._43.media;
 
 import am.mghon._43.foundation.EditorRevision;
-import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -10,51 +11,77 @@ import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HexFormat;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.Optional;
+import java.util.*;
 
-@Component
+@Service
 public class MediaPreviewConfirmation {
     private static final int CAPACITY = 64;
     private static final Duration LIFETIME = Duration.ofMinutes(10);
     private static final String ALGORITHM = "HmacSHA256";
     private final SecretKeySpec key;
+    private final MediaUpload uploads;
     private final Map<String, Preview> previews = new LinkedHashMap<>();
 
-    MediaPreviewConfirmation() {
+    MediaPreviewConfirmation(MediaUpload uploads) {
+        this.uploads = uploads;
         byte[] secret = new byte[32];
         new SecureRandom().nextBytes(secret);
         key = new SecretKeySpec(secret, ALGORITHM);
     }
 
-    public String issue(String editor, Long owner, String revision, Object formValues,
-                        MediaUpload.PreparedImage cover) {
+    public Review review(MultipartFile file, CoverCrop crop, String submitted, String editor, Long owner,
+                         String revision, Object formValues, boolean previewRequested) {
+        var cover = uploads.prepareCover(file, crop);
+        if (cover == null) {
+            if (previewRequested || (submitted != null && !submitted.isBlank())) {
+                throw new ImageUpload.InvalidImage("reselect");
+            }
+            return new Review(null, null, null);
+        }
+
         String payload = EditorRevision.revision(editor, owner, revision, formValues, cover.sourceDigest(),
-                cover.variants().stream().map(MediaUpload.Variant::digest).toList());
+                cover.crop(), cover.variants().stream().map(MediaUpload.Variant::digest).toList());
+        return resolve(submitted, editor, previewRequested, cover, payload);
+    }
+
+    private synchronized Review resolve(String submitted, String editor, boolean previewRequested,
+                                        MediaUpload.PreparedImage cover, String payload) {
+        expirePreviews();
+        Preview previous = previews.get(submitted);
+        if (previous != null && previous.editor().equals(editor)) {
+            previews.remove(submitted);
+            if (!previewRequested && EditorRevision.matches(submitted, issue(payload, previous.nonce()))) {
+                return new Review(cover, null, null);
+            }
+        }
+        UUID nonce = UUID.randomUUID();
+        String token = issue(payload, nonce);
+        if (previews.size() == CAPACITY) {
+            previews.remove(previews.keySet().iterator().next());
+        }
+        previews.put(token, new Preview(editor, cover.detail().bytes(), Instant.now().plus(LIFETIME), nonce));
+        return new Review(null, token, MediaUrls.pendingPreview(token));
+    }
+
+    private String issue(String payload, UUID nonce) {
         try {
             Mac mac = Mac.getInstance(ALGORITHM);
             mac.init(key);
-            return HexFormat.of().formatHex(mac.doFinal(payload.getBytes(StandardCharsets.UTF_8)));
+            return HexFormat.of().formatHex(mac.doFinal(EditorRevision.revision(payload, nonce).getBytes(StandardCharsets.UTF_8)));
         } catch (GeneralSecurityException error) {
             throw new IllegalStateException(error);
         }
     }
 
-    public synchronized String show(String token, String editor, MediaUpload.PreparedImage cover) {
-        expirePreviews();
-        previews.remove(token);
-        if (previews.size() == CAPACITY) {
-            previews.remove(previews.keySet().iterator().next());
-        }
-        previews.put(token, new Preview(editor, cover.detail().bytes(), Instant.now().plus(LIFETIME)));
-        return MediaUrls.pendingPreview(token);
-    }
-
-    public synchronized boolean hasPreview(String token, String editor) {
+    private boolean hasPreview(String token, String editor) {
         expirePreviews();
         return previews.containsKey(token) && previews.get(token).editor().equals(editor);
+    }
+
+    public record Review(MediaUpload.PreparedImage approved, String token, String previewUrl) {
+        public boolean readyToSave() {
+            return previewUrl == null;
+        }
     }
 
     synchronized Optional<byte[]> read(String token, String editor) {
@@ -72,6 +99,6 @@ public class MediaPreviewConfirmation {
         previews.values().removeIf(preview -> !preview.expiresAt().isAfter(now));
     }
 
-    private record Preview(String editor, byte[] bytes, Instant expiresAt) {
+    private record Preview(String editor, byte[] bytes, Instant expiresAt, UUID nonce) {
     }
 }

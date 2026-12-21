@@ -1,12 +1,14 @@
 package am.mghon._43.blog;
 
+import am.mghon._43.media.CoverCrop;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Pattern;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDate;
+import java.util.UUID;
 
 final class BlogEditorForms {
     private BlogEditorForms() {
@@ -15,19 +17,14 @@ final class BlogEditorForms {
     record Create(
             @NotNull(message = "{editor.validation.required}")
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate articleDate,
-            MultipartFile cover, String coverConfirmation) {
+            MultipartFile cover, String coverConfirmation, @Valid CoverCrop crop, UUID coverFormId) {
     }
 
     record Shared(
             @NotNull(message = "{editor.validation.required}")
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate articleDate,
             @NotBlank(message = "{editor.validation.required}") String revision,
-            MultipartFile cover, String coverConfirmation) {
-    }
-
-    record CancelCoverPreview(
-            @NotBlank(message = "{editor.validation.required}")
-            @Pattern(regexp = "[a-f0-9]{64}", message = "{editor.validation.invalid}") String coverConfirmation) {
+            MultipartFile cover, String coverConfirmation, @Valid CoverCrop crop) {
     }
 
     record Translation(String title, String summary, String body,
