@@ -24,6 +24,8 @@ interface BlogTranslationRepository extends JpaRepository<BlogTranslation, Long>
 
     List<BlogTranslation> findByArticleIdOrderByLanguageAsc(long articleId);
 
+    List<BlogTranslation> findByArticleIdAndStatus(long articleId, TranslationStatus status);
+
     Optional<BlogTranslation> findByArticleIdAndLanguage(long id, TourLanguage language);
 
     Optional<BlogTranslation> findByArticleIdAndLanguageAndStatus(

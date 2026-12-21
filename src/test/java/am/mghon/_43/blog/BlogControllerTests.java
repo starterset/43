@@ -2,6 +2,7 @@ package am.mghon._43.blog;
 
 import am.mghon._43.PostgresIntegrationTest;
 import am.mghon._43.catalog.TourLanguage;
+import am.mghon._43.media.MediaService;
 import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
 import jakarta.persistence.EntityManager;
@@ -72,6 +73,8 @@ class BlogControllerTests {
     @Autowired
     StaffAccountRepository staffAccounts;
     @Autowired
+    MediaService media;
+    @Autowired
     am.mghon._43.staff.StaffAccountService staffService;
 
     @DynamicPropertySource
@@ -92,6 +95,13 @@ class BlogControllerTests {
         ImageIO.write(image, transparent ? "png" : "jpeg", bytes);
         return new MockMultipartFile("cover", transparent ? "cover.png" : "cover.jpg",
                 transparent ? "image/png" : "image/jpeg", bytes.toByteArray());
+    }
+
+    private static MockMultipartFile inlineImageFile() throws Exception {
+        var image = new BufferedImage(800, 600, BufferedImage.TYPE_INT_ARGB);
+        var bytes = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", bytes);
+        return new MockMultipartFile("inlineImage", "article.png", "image/png", bytes.toByteArray());
     }
 
     @Test
@@ -1010,6 +1020,93 @@ class BlogControllerTests {
                 .andExpect(content().string(containsString("&lt;p&gt;&lt;strong&gt;Losing&lt;/strong&gt;&lt;/p&gt;</textarea>")))
                 .andExpect(content().string(not(containsString("xss()"))))
                 .andExpect(content().string(containsString("value=\"" + publishedRev + "\"")));
+    }
+
+    @Test
+    void shouldPreviewInlineUploadAndPublishOnlyTheReferencedImageWithLocalizedText() throws Exception {
+        long id = articles.save(new BlogArticle(DATE)).id();
+        String path = EDITOR + "/" + id + "/translations/EN";
+        String original = revision(path);
+        var previewResponse = mvc.perform(multipart(path + "/inline-image").file(inlineImageFile())
+                        .param("revision", original).param("title", "Article title")
+                        .param("summary", "Article summary").param("body", "<p>Unsaved draft text</p>")
+                        .param("inlineImageAlt", "\u00a0").param("inlineImageCaption", "Mountain view")
+                        .param("inlineImageAction", "preview").with(user("editor")).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "private, no-store"))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        var previewPage = Jsoup.parse(previewResponse);
+        String confirmation = requireNonNull(previewPage.selectFirst("input[name=inlineImageConfirmation]")).val();
+        assertThat(previewPage.selectFirst("img[src*=/pending/]")).isNotNull();
+        assertThat(requireNonNull(previewPage.selectFirst("input[name=title]")).val()).isEqualTo("Article title");
+        assertThat(requireNonNull(previewPage.selectFirst("textarea[name=body]")).text())
+                .isEqualTo("<p>Unsaved draft text</p>");
+        assertThat(media.articleBodyImages(id, EN)).isEmpty();
+
+        var confirmedResponse = mvc.perform(multipart(path + "/inline-image").file(inlineImageFile())
+                        .param("revision", original).param("title", "Article title")
+                        .param("summary", "Article summary").param("body", "<p>Unsaved draft text</p>")
+                        .param("inlineImageAlt", "\u00a0").param("inlineImageCaption", "Mountain view")
+                        .param("inlineImageConfirmation", confirmation).param("inlineImageAction", "confirm")
+                        .with(user("editor")).with(csrf()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        var editorPage = Jsoup.parse(confirmedResponse);
+        String marker = requireNonNull(editorPage.selectFirst("code")).text();
+        assertThat(marker).matches("\\[image:[1-9][0-9]*]");
+        long imageId = Long.parseLong(marker.substring(7, marker.length() - 1));
+        var bodyImage = media.articleBodyImages(id, EN).getFirst();
+        assertThat(bodyImage.imageId()).isEqualTo(imageId);
+        assertThat(bodyImage.altText()).isEqualTo("\u00a0");
+        assertThat(bodyImage.caption()).isEqualTo("Mountain view");
+        var publicVariant = bodyImage.variants().getFirst();
+        mvc.perform(get(publicVariant.publicUrl())).andExpect(status().isNotFound())
+                .andExpect(header().string("Cache-Control", "no-store"));
+        mvc.perform(submit(path).param("revision", original).param("title", "Stale title")
+                        .param("summary", "Stale summary").param("body", "Stale body"))
+                .andExpect(status().isConflict()).andExpect(content().string(containsString("Stale title")));
+
+        long otherId = articles.save(new BlogArticle(DATE)).id();
+        String otherPath = EDITOR + "/" + otherId + "/translations/EN";
+        String foreignBody = "<p>Other article text.</p><p>" + marker + "</p>";
+        var foreignResponse = mvc.perform(submit(otherPath).param("revision", revision(otherPath))
+                        .param("title", "Other title").param("summary", "Other summary").param("body", foreignBody))
+                .andExpect(status().isOk()).andExpect(model().attribute("errorFields", List.of("body")))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(foreignResponse).contains("&lt;p&gt;Other article text.&lt;/p&gt;&lt;p&gt;" + marker
+                + "&lt;/p&gt;");
+
+        String body = "<p>Visible story text.</p><p>" + marker + "</p>";
+        mvc.perform(submit(path).param("revision", revision(path)).param("title", "Article title")
+                        .param("summary", "Article summary").param("body", body))
+                .andExpect(redirectedUrl(path));
+        mvc.perform(submit(path + "/publish").param("revision", revision(path)))
+                .andExpect(status().isOk()).andExpect(model().attribute("errorFields", List.of("body")));
+
+        mvc.perform(submit(path).param("revision", revision(path)).param("title", "Article title")
+                        .param("summary", "Article summary").param("body", body)
+                        .param("inlineAltTexts[" + imageId + "]", "A mountain at sunrise")
+                        .param("inlineCaptions[" + imageId + "]", "Mountain view"))
+                .andExpect(redirectedUrl(path));
+        mvc.perform(submit(path + "/publish").param("revision", revision(path)))
+                .andExpect(redirectedUrl(path));
+
+        var articlePage = Jsoup.parse(mvc.perform(get("/blog/{id}", id).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        Element renderedImage = requireNonNull(articlePage.selectFirst(".rich-text-figure img"));
+        assertThat(renderedImage.attr("alt")).isEqualTo("A mountain at sunrise");
+        assertThat(renderedImage.attr("srcset")).contains("640w");
+        assertThat(articlePage.selectFirst(".rich-text-figure figcaption").text()).isEqualTo("Mountain view");
+        String imageUrl = renderedImage.attr("src");
+        var imageResponse = mvc.perform(get(imageUrl)).andExpect(status().isOk())
+                .andExpect(content().contentType("image/jpeg"));
+        String etag = imageResponse.andReturn().getResponse().getHeader("ETag");
+        var notModified = mvc.perform(get(imageUrl).header("If-None-Match", etag))
+                .andExpect(status().isNotModified()).andReturn().getResponse();
+        assertThat(notModified.getContentAsByteArray()).isEmpty();
+        mvc.perform(submit(path + "/withdraw").param("revision", revision(path)))
+                .andExpect(redirectedUrl(path));
+        mvc.perform(get(imageUrl).header("If-None-Match", etag)).andExpect(status().isNotFound())
+                .andExpect(header().string("Cache-Control", "no-store"));
     }
 
     @Test

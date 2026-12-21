@@ -41,17 +41,36 @@ public class MediaPreviewConfirmation {
 
         String payload = EditorRevision.revision(editor, owner, revision, formValues, cover.sourceDigest(),
                 cover.crop(), cover.variants().stream().map(MediaUpload.Variant::digest).toList());
-        return resolve(submitted, editor, previewRequested, cover, payload);
+        return resolve(submitted, editor, previewRequested, cover, cover.detail(), payload);
+    }
+
+    public Review reviewInline(MultipartFile file, String submitted, String editor, Long owner,
+                               String revision, Object formValues, boolean previewRequested) {
+        var image = uploads.prepareInline(file);
+        if (image == null) {
+            if (previewRequested || (submitted != null && !submitted.isBlank())) {
+                throw new ImageUpload.InvalidImage("reselect");
+            }
+            return new Review(null, null, null);
+        }
+        var variants = image.variants().stream()
+                .map(variant -> List.of(variant.kind(), variant.width(), variant.height(), variant.quality(),
+                        variant.digest()))
+                .toList();
+        String payload = EditorRevision.revision(editor, owner, revision, formValues, image.sourceDigest(), variants);
+        var preview = image.variants().stream()
+                .filter(variant -> variant.kind() == MediaVariantKind.INLINE_SMALL).findFirst().orElseThrow();
+        return resolve(submitted, editor, previewRequested, image, preview, payload);
     }
 
     private synchronized Review resolve(String submitted, String editor, boolean previewRequested,
-                                        MediaUpload.PreparedImage cover, String payload) {
+                                        MediaUpload.PreparedImage image, MediaUpload.Variant preview, String payload) {
         expirePreviews();
         Preview previous = previews.get(submitted);
         if (previous != null && previous.editor().equals(editor)) {
             previews.remove(submitted);
             if (!previewRequested && EditorRevision.matches(submitted, issue(payload, previous.nonce()))) {
-                return new Review(cover, null, null);
+                return new Review(image, null, null);
             }
         }
         UUID nonce = UUID.randomUUID();
@@ -59,7 +78,7 @@ public class MediaPreviewConfirmation {
         if (previews.size() == CAPACITY) {
             previews.remove(previews.keySet().iterator().next());
         }
-        previews.put(token, new Preview(editor, cover.detail().bytes(), Instant.now().plus(LIFETIME), nonce));
+        previews.put(token, new Preview(editor, preview.bytes(), Instant.now().plus(LIFETIME), nonce));
         return new Review(null, token, MediaUrls.pendingPreview(token));
     }
 

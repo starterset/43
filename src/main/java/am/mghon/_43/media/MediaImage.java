@@ -29,6 +29,14 @@ class MediaImage {
         this(MediaService.CoverOwner.ARTICLE, articleId, cover, now);
     }
 
+    MediaImage(long articleId, int order, MediaUpload.PreparedImage body, Instant now) {
+        blogArticleId = articleId;
+        role = Role.BODY;
+        displayOrder = order;
+        createdAt = now;
+        recordUpload(body, now);
+    }
+
     MediaImage(MediaService.CoverOwner owner, long ownerId, MediaUpload.PreparedImage cover, Instant now) {
         switch (owner) {
             case ARTICLE -> blogArticleId = ownerId;

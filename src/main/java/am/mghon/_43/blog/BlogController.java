@@ -1,6 +1,6 @@
 package am.mghon._43.blog;
 
-import am.mghon._43.foundation.RichText;
+import am.mghon._43.media.InlineImageService;
 import am.mghon._43.media.MediaService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
@@ -16,12 +16,13 @@ import java.util.Locale;
 @RequestMapping("/blog")
 class BlogController {
     private final BlogService blog;
-
     private final MediaService media;
+    private final InlineImageService inlineImages;
 
-    BlogController(BlogService blog, MediaService media) {
+    BlogController(BlogService blog, MediaService media, InlineImageService inlineImages) {
         this.blog = blog;
         this.media = media;
+        this.inlineImages = inlineImages;
     }
 
     @GetMapping
@@ -39,7 +40,7 @@ class BlogController {
             model.addAttribute("cover", cover);
             model.addAttribute("coverAlt", media.altText(cover.imageId(), article.language()));
         });
-        model.addAttribute("bodyHtml", RichText.sanitizeForRender(article.body()));
+        model.addAttribute("bodyHtml", inlineImages.renderArticleBody(id, article.language(), article.body()));
         return "blog-detail";
     }
 }

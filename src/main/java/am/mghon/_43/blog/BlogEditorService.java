@@ -5,6 +5,8 @@ import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.catalog.TranslationStatus;
 import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.RichText;
+import am.mghon._43.media.ImageMarkers;
+import am.mghon._43.media.InlineImageService;
 import am.mghon._43.media.MediaService;
 import am.mghon._43.media.MediaService.CoverChange;
 import am.mghon._43.media.MediaService.CoverState;
@@ -35,27 +37,30 @@ public class BlogEditorService {
     private final StaffAccountRepository staffAccounts;
     private final TransactionOperations writeTx;
     private final MediaService media;
+    private final InlineImageService inlineImages;
 
     BlogEditorService(BlogArticleRepository articles, BlogTranslationRepository translations) {
-        this(articles, translations, null, null, TransactionOperations.withoutTransaction());
+        this(articles, translations, null, null, null, TransactionOperations.withoutTransaction());
     }
 
     @Autowired
     BlogEditorService(BlogArticleRepository articles, BlogTranslationRepository translations,
-                      StaffAccountRepository staffAccounts, MediaService media,
+                      StaffAccountRepository staffAccounts, MediaService media, InlineImageService inlineImages,
                       ObjectProvider<PlatformTransactionManager> transactionManager) {
-        this(articles, translations, staffAccounts, media, transactionManager.getIfAvailable() == null
+        this(articles, translations, staffAccounts, media, inlineImages, transactionManager.getIfAvailable() == null
                 ? TransactionOperations.withoutTransaction()
                 : new TransactionTemplate(transactionManager.getIfAvailable()));
     }
 
     private BlogEditorService(BlogArticleRepository articles, BlogTranslationRepository translations,
-                              StaffAccountRepository staffAccounts, MediaService media, TransactionOperations writeTx) {
+                              StaffAccountRepository staffAccounts, MediaService media, InlineImageService inlineImages,
+                              TransactionOperations writeTx) {
         this.articles = articles;
         this.translations = translations;
         this.staffAccounts = staffAccounts;
         this.writeTx = writeTx;
         this.media = media;
+        this.inlineImages = inlineImages;
     }
 
     private static List<TourLanguage> publishedLanguages(List<BlogTranslation> allTranslations) {
@@ -63,8 +68,8 @@ public class BlogEditorService {
                 .map(BlogTranslation::language).toList();
     }
 
-    private static String wholeObjectRevision(BlogArticle article, List<BlogTranslation> allTranslations,
-                                              CoverState cover) {
+    private String wholeObjectRevision(BlogArticle article, List<BlogTranslation> allTranslations,
+                                       CoverState cover) {
         List<Object> translationSnapshots = allTranslations.stream()
                 .sorted(Comparator.comparing(translation -> translation.language().name()))
                 .map(translation -> (Object) Arrays.asList(
@@ -78,7 +83,7 @@ public class BlogEditorService {
                 article.id(),
                 article.articleDate(),
                 article.createdBy() == null ? null : article.createdBy().id(),
-                translationSnapshots, cover.revision());
+                translationSnapshots, cover.revision(), bodyRevision(article.id()));
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -94,7 +99,7 @@ public class BlogEditorService {
             Copy copy = value.copy();
             return revision(value.status(), Optional.ofNullable(copy.title()), Optional.ofNullable(copy.summary()),
                     Optional.ofNullable(copy.body()));
-        }).orElseGet(() -> revision());
+        }).orElseGet(EditorRevision::revision);
     }
 
     private CoverState coverState(long id, List<TourLanguage> published) {
@@ -104,7 +109,16 @@ public class BlogEditorService {
 
     private String translationRevision(long articleId, Optional<TranslationValues> values) {
         String copyRevision = translationRevision(values);
-        return coverRevision(articleId).map(cover -> revision(copyRevision, cover)).orElse(copyRevision);
+        var cover = coverRevision(articleId);
+        String bodyRevision = bodyRevision(articleId);
+        if (cover.isEmpty() && bodyRevision == null) {
+            return copyRevision;
+        }
+        return revision(copyRevision, cover.orElse(null), bodyRevision);
+    }
+
+    private String bodyRevision(long articleId) {
+        return inlineImages == null ? null : inlineImages.articleRevision(articleId);
     }
 
     private static void requireOriginal(String original, String current) {
@@ -113,7 +127,7 @@ public class BlogEditorService {
         }
     }
 
-    private static void validatePublication(BlogArticle article, Copy copy) {
+    private static void validatePublication(BlogArticle article, Copy copy, boolean hasBodyText) {
         List<String> missing = new ArrayList<>();
         if (article.articleDate() == null) {
             missing.add("articleDate");
@@ -124,7 +138,7 @@ public class BlogEditorService {
         if (blank(copy.summary())) {
             missing.add("summary");
         }
-        if (RichText.isBlank(copy.body())) {
+        if (!hasBodyText) {
             missing.add("body");
         }
         if (!missing.isEmpty()) {
@@ -221,21 +235,50 @@ public class BlogEditorService {
 
     @Transactional
     void saveTranslation(long id, TourLanguage language, String original, Copy copy) {
+        saveTranslation(id, language, original, copy, Map.of());
+    }
+
+    @Transactional
+    void saveTranslation(long id, TourLanguage language, String original, Copy copy,
+                         Map<Long, String> submittedAltTexts) {
+        saveTranslation(id, language, original, copy, submittedAltTexts, Map.of());
+    }
+
+    @Transactional
+    void saveTranslation(long id, TourLanguage language, String original, Copy copy,
+                         Map<Long, String> submittedAltTexts, Map<Long, String> submittedCaptions) {
         BlogArticle article = lockArticle(id);
         var current = currentTranslation(id, language);
         requireOriginal(original, translationRevision(id, current.map(TranslationValues::from)));
         Copy canonical = new Copy(copy.title(), copy.summary(), RichText.sanitize(copy.body()));
+        if (ImageMarkers.containsCandidate(canonical.title())) {
+            throw new CatalogEditException(INVALID_VALUE, "title");
+        }
+        if (ImageMarkers.containsCandidate(canonical.summary())) {
+            throw new CatalogEditException(INVALID_VALUE, "summary");
+        }
+        var parsedBody = ImageMarkers.parse(canonical.body(), "body");
+        if (inlineImages != null) {
+            inlineImages.validateArticleBody(id, language, parsedBody.imageIds(), submittedAltTexts, submittedCaptions,
+                    current.map(translation -> translation.status() == PUBLISHED).orElse(false));
+        }
         if (current.isEmpty()) {
             translations.save(new BlogTranslation(article, language, canonical.title(), canonical.summary(),
                     canonical.body()));
+            if (inlineImages != null) {
+                inlineImages.saveArticleText(id, language, submittedAltTexts, submittedCaptions);
+            }
             return;
         }
 
         BlogTranslation translation = current.orElseThrow();
         if (translation.status() == PUBLISHED) {
-            validatePublication(article, canonical);
+            validatePublication(article, canonical, parsedBody.hasActualText());
         }
         translation.changeCopy(canonical.title(), canonical.summary(), canonical.body());
+        if (inlineImages != null) {
+            inlineImages.saveArticleText(id, language, submittedAltTexts, submittedCaptions);
+        }
     }
 
     @Transactional
@@ -247,7 +290,17 @@ public class BlogEditorService {
         TranslationStatus status = translation.status();
         if (target == PUBLISHED && (status == DRAFT || status == WITHDRAWN)) {
             Copy canonical = TranslationValues.from(translation).copy();
-            validatePublication(article, canonical);
+            var parsedBody = ImageMarkers.parse(canonical.body(), "body");
+            if (inlineImages != null) {
+                inlineImages.validateArticleBody(id, language, parsedBody.imageIds(), Map.of(), Map.of(), true);
+            }
+            if (ImageMarkers.containsCandidate(canonical.summary())) {
+                throw new CatalogEditException(INVALID_VALUE, "summary");
+            }
+            if (ImageMarkers.containsCandidate(canonical.title())) {
+                throw new CatalogEditException(INVALID_VALUE, "title");
+            }
+            validatePublication(article, canonical, parsedBody.hasActualText());
             translation.changeCopy(canonical.title(), canonical.summary(), canonical.body());
         } else if (target != WITHDRAWN || status != PUBLISHED) {
             throw new CatalogEditException(INVALID_TRANSITION);
@@ -289,6 +342,18 @@ public class BlogEditorService {
 
     private BlogArticle lockArticle(long id) {
         return articles.findForUpdateById(id).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
+    }
+
+    @Transactional
+    void addArticleBodyImage(long id, TourLanguage language, String original,
+                             PreparedImage prepared, String altText, String caption) {
+        lockArticle(id);
+        var current = currentTranslation(id, language);
+        requireOriginal(original, translationRevision(id, current.map(TranslationValues::from)));
+        if (inlineImages == null) {
+            throw new IllegalStateException("Inline image service is not configured");
+        }
+        inlineImages.addArticleImage(id, language, prepared, altText, caption);
     }
 
     record TranslationPreview(Optional<TranslationValues> values, String revision) {

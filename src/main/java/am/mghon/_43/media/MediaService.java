@@ -9,9 +9,13 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -39,6 +43,109 @@ public class MediaService {
             var image = images.save(new MediaImage(owner, id, cover, Instant.now()));
             storage.store(image, cover);
         }
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long addArticleBodyImage(long articleId, TourLanguage language, MediaUpload.PreparedImage prepared,
+                                    String altText, String captionText) {
+        var current = images.findByBlogArticleIdAndRoleOrderByDisplayOrder(articleId, MediaImage.Role.BODY);
+        if (current.size() >= 12) {
+            throw new CatalogEditException(INVALID_VALUE, "body");
+        }
+        String alt = plainText(altText);
+        if (alt.length() > 250) {
+            throw new CatalogEditException(INVALID_VALUE, "body");
+        }
+        String caption = optionalPlainText(captionText);
+        if (caption != null && caption.length() > 500) {
+            throw new CatalogEditException(INVALID_VALUE, "body");
+        }
+        var image = images.save(new MediaImage(articleId, current.size(), prepared, Instant.now()));
+        storage.store(image, prepared);
+        translations.save(new MediaTranslation(image, language, alt, caption));
+        return image.id;
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void saveArticleBodyText(long articleId, TourLanguage language, Map<Long, String> altTexts,
+                                    Map<Long, String> captions) {
+        Map<Long, String> altChanges = altTexts == null ? Map.of() : altTexts;
+        Map<Long, String> captionChanges = captions == null ? Map.of() : captions;
+        Set<Long> changedIds = new LinkedHashSet<>(altChanges.keySet());
+        changedIds.addAll(captionChanges.keySet());
+        if (changedIds.isEmpty()) {
+            return;
+        }
+        var owned = images.findByBlogArticleIdAndRoleOrderByDisplayOrder(articleId, MediaImage.Role.BODY).stream()
+                .collect(Collectors.toMap(image -> image.id, Function.identity()));
+        Map<MediaImage, LocalizedBodyText> changes = new LinkedHashMap<>();
+        for (long imageId : changedIds) {
+            MediaImage image = owned.get(imageId);
+            if (image == null) {
+                throw new CatalogEditException(INVALID_VALUE, "body");
+            }
+            var id = new MediaTranslation.Id(image.id, language);
+            var previous = translations.findById(id);
+            String alt = altChanges.containsKey(imageId) ? plainText(altChanges.get(imageId))
+                    : previous.map(text -> text.altText).orElse("");
+            String caption = captionChanges.containsKey(imageId) ? optionalPlainText(captionChanges.get(imageId))
+                    : previous.map(text -> text.caption).orElse(null);
+            if (alt.length() > 250 || caption != null && caption.length() > 500) {
+                throw new CatalogEditException(INVALID_VALUE, "body");
+            }
+            changes.put(image, new LocalizedBodyText(alt, caption));
+        }
+        changes.forEach((image, text) -> translations.save(
+                new MediaTranslation(image, language, text.altText(), text.caption())));
+    }
+
+    private static String plainText(String value) {
+        return value == null ? "" : value.replace("\r\n", "\n").replace('\r', '\n');
+    }
+
+    private static String optionalPlainText(String value) {
+        String text = plainText(value);
+        return text.isBlank() ? null : text;
+    }
+
+    public List<BodyImage> articleBodyImages(long articleId, TourLanguage language) {
+        return images.findByBlogArticleIdAndRoleOrderByDisplayOrder(articleId, MediaImage.Role.BODY).stream()
+                .map(image -> bodyImage(image, language)).toList();
+    }
+
+    public Optional<BodyImage> articleBodyImage(long articleId, long imageId, TourLanguage language) {
+        return images.findByIdAndRole(imageId, MediaImage.Role.BODY)
+                .filter(image -> image.blogArticleId != null && image.blogArticleId == articleId)
+                .map(image -> bodyImage(image, language));
+    }
+
+    private BodyImage bodyImage(MediaImage image, TourLanguage language) {
+        var localized = translations.findById(new MediaTranslation.Id(image.id, language));
+        var bodyVariants = variants.findVariants(image.id).stream()
+                .filter(variant -> variant.kind() == MediaVariantKind.INLINE_SMALL
+                        || variant.kind() == MediaVariantKind.INLINE).toList();
+        return new BodyImage(image.id, image.displayOrder, image.sourceSha256, image.modifiedAt,
+                localized.map(text -> text.altText).orElse(""),
+                localized.map(text -> text.caption == null ? "" : text.caption).orElse(""), bodyVariants);
+    }
+
+    public String articleBodyRevision(long articleId) {
+        var snapshot = images.findByBlogArticleIdAndRoleOrderByDisplayOrder(articleId, MediaImage.Role.BODY).stream()
+                .map(image -> Arrays.asList(image.id, image.displayOrder, image.role, image.sourceSha256,
+                        image.modifiedAt, variants.findVariants(image.id),
+                        translations.findByIdImageIdOrderByIdLanguage(image.id).stream()
+                                .map(text -> Arrays.asList(text.id.language(), text.altText, text.caption)).toList()))
+                .toList();
+        return snapshot.isEmpty() ? null : EditorRevision.revision(snapshot);
+    }
+
+    public boolean ownsArticleBodyImage(long articleId, long imageId) {
+        return images.findByIdAndRole(imageId, MediaImage.Role.BODY)
+                .filter(image -> image.blogArticleId != null && image.blogArticleId == articleId).isPresent();
+    }
+
+    public Optional<Long> articleBodyOwner(long imageId) {
+        return images.findByIdAndRole(imageId, MediaImage.Role.BODY).map(image -> image.blogArticleId);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -172,6 +279,10 @@ public class MediaService {
         return variants.findPublic(id, kind, digest, MediaImage.Role.COVER, TranslationStatus.PUBLISHED);
     }
 
+    Optional<VariantMetadata> publicBodyVariant(long id, MediaVariantKind kind, String digest) {
+        return variants.findPublic(id, kind, digest, MediaImage.Role.BODY, TranslationStatus.PUBLISHED);
+    }
+
     Optional<VariantMetadata> preview(long id, MediaVariantKind kind) {
         return variants.findPreview(id, kind);
     }
@@ -192,6 +303,16 @@ public class MediaService {
     }
 
     public record PublicCover(String src, int width, int height) {
+    }
+
+    public record BodyImage(long imageId, int displayOrder, String sourceDigest, Instant modifiedAt,
+                            String altText, String caption, List<VariantMetadata> variants) {
+        public BodyImage {
+            variants = List.copyOf(variants);
+        }
+    }
+
+    private record LocalizedBodyText(String altText, String caption) {
     }
 
     public record CoverCandidate(long ownerId, long imageId, MediaVariantKind kind, long payloadId,

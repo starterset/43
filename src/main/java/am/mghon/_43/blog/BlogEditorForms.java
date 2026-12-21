@@ -34,7 +34,12 @@ final class BlogEditorForms {
     }
 
     record Translation(String title, String summary, String body,
-                       @NotBlank(message = "{editor.validation.required}") String revision) {
+                       @NotBlank(message = "{editor.validation.required}") String revision,
+                       Map<Long, String> inlineAltTexts, Map<Long, String> inlineCaptions) {
+        Translation(String title, String summary, String body, String revision) {
+            this(title, summary, body, revision, Map.of(), Map.of());
+        }
+
         BlogEditorService.Copy copy() {
             return new BlogEditorService.Copy(title, summary, body);
         }

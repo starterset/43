@@ -1,0 +1,39 @@
+package am.mghon._43.media;
+
+import org.jsoup.Jsoup;
+import org.junit.jupiter.api.Test;
+
+import java.time.Instant;
+import java.util.List;
+
+import static am.mghon._43.media.MediaVariantKind.INLINE;
+import static am.mghon._43.media.MediaVariantKind.INLINE_SMALL;
+import static org.assertj.core.api.Assertions.assertThat;
+import static java.util.Objects.requireNonNull;
+
+class InlineImageRendererTests {
+    private final InlineImageRenderer renderer = new InlineImageRenderer();
+
+    @Test
+    void shouldChooseTheSmallerEqualWidthPreviewAndEscapeLocalizedText() {
+        var small = new MediaService.VariantMetadata(42, INLINE_SMALL, 10, "small-digest", 640, 400,
+                18_000, 75, Instant.EPOCH);
+        var large = new MediaService.VariantMetadata(42, INLINE, 11, "large-digest", 640, 400,
+                32_000, 85, Instant.EPOCH);
+        var image = new MediaService.BodyImage(42, 0, "source-digest", Instant.EPOCH,
+                "A \"view\" <script>", "Snow & \"sun\" <script>alert(1)</script>", List.of(small, large));
+
+        var rendered = Jsoup.parseBodyFragment(renderer.render("<p>Story</p><p>[image:42]</p>", List.of(image)));
+        var figure = requireNonNull(rendered.selectFirst("figure"));
+        var link = requireNonNull(figure.selectFirst("a"));
+        var img = requireNonNull(figure.selectFirst("img"));
+
+        assertThat(img.attr("src")).isEqualTo(small.publicUrl());
+        assertThat(img.attr("srcset")).isEqualTo(small.publicUrl() + " 640w");
+        assertThat(link.attr("href")).isEqualTo(large.publicUrl());
+        assertThat(img.attr("alt")).isEqualTo("A \"view\" <script>");
+        assertThat(figure.select("script")).isEmpty();
+        assertThat(requireNonNull(figure.selectFirst("figcaption")).text())
+                .isEqualTo("Snow & \"sun\" <script>alert(1)</script>");
+    }
+}

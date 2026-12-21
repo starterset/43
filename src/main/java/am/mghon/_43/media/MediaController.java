@@ -18,11 +18,14 @@ import java.util.Optional;
 class MediaController {
     private static final String PUBLIC_CACHE = "public, no-cache, must-revalidate, no-transform";
     private final MediaService media;
+    private final InlineImageService inlineImages;
     private final MediaPreviewConfirmation confirmations;
     private final MediaUpload uploads;
 
-    MediaController(MediaService media, MediaPreviewConfirmation confirmations, MediaUpload uploads) {
+    MediaController(MediaService media, InlineImageService inlineImages, MediaPreviewConfirmation confirmations,
+                    MediaUpload uploads) {
         this.media = media;
+        this.inlineImages = inlineImages;
         this.confirmations = confirmations;
         this.uploads = uploads;
     }
@@ -44,7 +47,8 @@ class MediaController {
     @GetMapping(MediaUrls.PUBLIC_ROOT + "/{id}/{kind}/{digest}.jpg")
     ResponseEntity<byte[]> publicMedia(@PathVariable String id, @PathVariable String kind, @PathVariable String digest,
                                        HttpServletRequest request, HttpServletResponse response) {
-        var variant = resolve(id, kind, (imageId, variantKind) -> media.publicVariant(imageId, variantKind, digest));
+        var variant = resolve(id, kind, (imageId, variantKind) -> media.publicVariant(imageId, variantKind, digest)
+                .or(() -> inlineImages.publicVariant(imageId, variantKind, digest)));
         if (variant.isEmpty()) {
             return missing();
         }

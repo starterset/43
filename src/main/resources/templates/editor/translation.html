@@ -10,7 +10,8 @@
     <div th:if="${transition != null}" th:object="${transition}">
         <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
     </div>
-    <form class="space-y-4" method="post" th:action="@{${path}}" th:object="${form}">
+    <form class="space-y-4" method="post" th:action="@{${path}}"
+          th:attr="enctype=${inlineImagePath != null ? 'multipart/form-data' : null}" th:object="${form}">
         <input th:field="*{revision}" type="hidden">
         <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
         <div>
@@ -124,6 +125,8 @@
                                        aria-describedby=${hasFieldErr ? 'editor-error-' + field : (hasDomainErr ? 'editor-domain-error' : 'editor-source-help-' + field)}"
                               th:field="*{__${field}__}"
                               th:unless="${richTextCopy != null}"></textarea>
+                    <p class="text-small" th:if="${inlineImagePath != null and field == 'body'}"
+                       th:text="#{editor.blog.inline.markerHelp}"></p>
                 </div>
             </th:block>
             <textarea class="field" rows="4" th:attr="aria-invalid=${hasFieldErr or hasDomainErr ? true : null},
@@ -132,6 +135,55 @@
                       th:field="*{__${field}__}"></textarea>
             <th:block th:replace="~{editor/layout :: fieldError(${field})}"></th:block>
         </div>
+        <section class="space-y-2" th:if="${inlineImagePath != null}">
+            <h2 class="text-lg font-semibold" th:text="#{editor.blog.inline.title}"></h2>
+            <p class="text-small" th:text="#{editor.blog.inline.help}"></p>
+            <div class="editor-actions" th:each="image : ${inlineImages}">
+                <img class="w-32" loading="lazy" th:alt="${image.altText}" th:height="${image.height}"
+                     th:src="@{${image.previewUrl}}" th:width="${image.width}">
+                <code th:text="${image.marker}"></code>
+                <label th:for="${'inline-alt-' + image.imageId}" th:text="#{editor.blog.inline.altLabel}"></label>
+                <input class="field" maxlength="250" th:id="${'inline-alt-' + image.imageId}"
+                       th:attr="aria-invalid=${domainError == 'editor.error.REQUIRED_FOR_PUBLICATION' and image.altMissing ? true : null},
+                                aria-describedby=${domainError == 'editor.error.REQUIRED_FOR_PUBLICATION' and image.altMissing ? 'editor-domain-error' : null}"
+                       th:name="${'inlineAltTexts[' + image.imageId + ']'}"
+                       th:value="${image.altText}">
+                <p class="text-small" th:if="${image.altMissing}"
+                   th:text="#{editor.blog.inline.altWarning}"></p>
+                <label th:for="${'inline-caption-' + image.imageId}"
+                       th:text="#{editor.blog.inline.captionLabel}"></label>
+                <input class="field" maxlength="500" th:id="${'inline-caption-' + image.imageId}"
+                       th:name="${'inlineCaptions[' + image.imageId + ']'}" th:value="${image.caption}">
+            </div>
+            <div class="space-y-2">
+                <label for="inlineImage" th:text="#{editor.blog.inline.uploadLabel}"></label>
+                <input accept="image/jpeg,image/png" class="field" id="inlineImage" name="inlineImage" type="file">
+                <label for="inlineImageAlt" th:text="#{editor.blog.inline.altLabel}"></label>
+                <input class="field" id="inlineImageAlt" maxlength="250" name="inlineImageAlt"
+                       th:value="${inlineImageAlt}" type="text">
+                <label for="inlineImageCaption" th:text="#{editor.blog.inline.captionLabel}"></label>
+                <input class="field" id="inlineImageCaption" maxlength="500" name="inlineImageCaption"
+                       th:value="${inlineImageCaption}" type="text">
+                <p class="field-error" role="alert" th:if="${inlineImageError != null}"
+                   th:text="#{${inlineImageError}}"></p>
+                <div class="space-y-2" th:if="${inlineImagePreview != null}">
+                    <img class="max-w-full" th:alt="#{editor.blog.inline.preview}" th:src="@{${inlineImagePreview}}">
+                    <p th:text="#{editor.blog.inline.reselect}"></p>
+                </div>
+                <input name="inlineImageConfirmation" th:value="${inlineImageConfirmation}" type="hidden">
+                <div class="editor-actions">
+                    <button class="button-secondary" name="inlineImageAction" th:formaction="@{${inlineImagePath}}"
+                            th:if="${inlineImageConfirmation == null}" th:text="#{editor.blog.inline.previewAction}"
+                            type="submit" value="preview"></button>
+                    <button class="button-primary" name="inlineImageAction" th:formaction="@{${inlineImagePath}}"
+                            th:if="${inlineImageConfirmation != null}" th:text="#{editor.blog.inline.confirm}"
+                            type="submit" value="confirm"></button>
+                    <button class="button-secondary" name="inlineImageAction" th:formaction="@{${inlineImagePath}}"
+                            th:if="${inlineImageConfirmation != null}" th:text="#{editor.blog.inline.cancel}"
+                            type="submit" value="cancel"></button>
+                </div>
+            </div>
+        </section>
         <button class="button-primary"
                 th:text="${translationStatus == null or translationStatus.name() == 'DRAFT'} ? #{editor.draft} : #{editor.save}"></button>
     </form>

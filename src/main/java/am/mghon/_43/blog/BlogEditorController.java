@@ -5,6 +5,9 @@ import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.foundation.DeleteConfirmationForm;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.media.CoverEditor;
+import am.mghon._43.media.ImageUpload;
+import am.mghon._43.media.InlineImageService;
+import am.mghon._43.media.MediaUpload;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -13,6 +16,7 @@ import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.security.Principal;
 import java.util.*;
@@ -32,10 +36,12 @@ class BlogEditorController {
 
     private final BlogEditorService editor;
     private final CoverEditor covers;
+    private final InlineImageService inlineImages;
 
-    BlogEditorController(BlogEditorService editor, CoverEditor covers) {
+    BlogEditorController(BlogEditorService editor, CoverEditor covers, InlineImageService inlineImages) {
         this.editor = editor;
         this.covers = covers;
+        this.inlineImages = inlineImages;
     }
 
     private static void showError(CatalogEditException error, Model model, HttpServletResponse response) {
@@ -175,8 +181,62 @@ class BlogEditorController {
                            Model model, HttpServletResponse response) {
         if (!binding.hasErrors()) {
             try {
-                editor.saveTranslation(id, language, form.revision(), form.copy());
+                editor.saveTranslation(id, language, form.revision(), form.copy(), form.inlineAltTexts(),
+                        form.inlineCaptions());
                 return "redirect:" + translationPath(id, language);
+            } catch (CatalogEditException error) {
+                showError(error, model, response);
+            }
+        }
+        return translationPage(id, language, model);
+    }
+
+    @PostMapping(TRANSLATION_PATH + "/inline-image")
+    String uploadBodyImage(@PathVariable long id, @PathVariable TourLanguage language,
+                           @Valid @ModelAttribute("form") Translation form, BindingResult binding,
+                           @RequestParam(required = false) MultipartFile inlineImage,
+                           @RequestParam(required = false) String inlineImageAlt,
+                           @RequestParam(required = false) String inlineImageCaption,
+                           @RequestParam(required = false) String inlineImageConfirmation,
+                           @RequestParam(required = false) String inlineImageAction,
+                           Principal principal, Model model, HttpServletResponse response) {
+        response.setHeader("Cache-Control", "private, no-store");
+        model.addAttribute("inlineImageAlt", inlineImageAlt == null ? "" : inlineImageAlt);
+        model.addAttribute("inlineImageCaption", inlineImageCaption == null ? "" : inlineImageCaption);
+        model.addAttribute("inlineImageConfirmation", inlineImageConfirmation);
+        if (binding.hasErrors()) {
+            inlineImages.previewUrl(inlineImageConfirmation, principal.getName())
+                    .ifPresent(url -> model.addAttribute("inlineImagePreview", url));
+        } else if ("cancel".equals(inlineImageAction)) {
+            inlineImages.discardPreview(inlineImageConfirmation, principal.getName());
+            model.addAttribute("inlineImageConfirmation", null);
+        } else {
+            try {
+                var review = inlineImages.reviewUpload(inlineImage, inlineImageConfirmation, principal.getName(), id,
+                        form.revision(), Arrays.asList(form.title(), form.summary(), form.body(),
+                                form.inlineAltTexts(), form.inlineCaptions(), inlineImageAlt, inlineImageCaption),
+                        !"confirm".equals(inlineImageAction));
+                if (review.readyToSave() && review.approved() != null) {
+                    editor.addArticleBodyImage(id, language, form.revision(), review.approved(), inlineImageAlt,
+                            inlineImageCaption);
+                    String revision = editor.translationPreview(id, language).revision();
+                    model.addAttribute("form", new Translation(form.title(), form.summary(), form.body(), revision,
+                            form.inlineAltTexts(), form.inlineCaptions()));
+                    model.addAttribute("inlineImageConfirmation", null);
+                } else if (review.previewUrl() != null) {
+                    model.addAttribute("inlineImageConfirmation", review.token());
+                    model.addAttribute("inlineImagePreview", review.previewUrl());
+                }
+            } catch (ImageUpload.InvalidImage error) {
+                model.addAttribute("inlineImageError", "editor.blog.inline." + error.reason());
+                inlineImages.previewUrl(inlineImageConfirmation, principal.getName())
+                        .ifPresent(url -> model.addAttribute("inlineImagePreview", url));
+            } catch (MediaUpload.ProcessingBusy error) {
+                response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
+                response.setHeader("Retry-After", Integer.toString(error.retrySeconds()));
+                model.addAttribute("inlineImageError", "editor.blog.inline.busy");
+                inlineImages.previewUrl(inlineImageConfirmation, principal.getName())
+                        .ifPresent(url -> model.addAttribute("inlineImagePreview", url));
             } catch (CatalogEditException error) {
                 showError(error, model, response);
             }
@@ -241,7 +301,8 @@ class BlogEditorController {
                     RichText.sanitize(copy.body()), revision));
         } else if (model.getAttribute("form") instanceof Translation submitted) {
             model.addAttribute("form", new Translation(submitted.title(), submitted.summary(),
-                    RichText.sanitize(submitted.body()), submitted.revision()));
+                    RichText.sanitize(submitted.body()), submitted.revision(), submitted.inlineAltTexts(),
+                    submitted.inlineCaptions()));
         }
         model.addAttribute("templateId", id);
         model.addAttribute("templatePath", sharedPath(id));
@@ -250,6 +311,10 @@ class BlogEditorController {
         model.addAttribute("richTextFields", Set.of("body"));
         model.addAttribute("language", language);
         model.addAttribute("path", translationPath(id, language));
+        model.addAttribute("inlineImagePath", translationPath(id, language) + "/inline-image");
+        var imageForm = (Translation) model.getAttribute("form");
+        model.addAttribute("inlineImages", inlineImages.editorImages(id, language, imageForm.inlineAltTexts(),
+                imageForm.inlineCaptions()));
         model.addAttribute("translationStatus", current.map(TranslationValues::status).orElse(null));
         model.addAttribute("currentRevision", revision);
         return "editor/translation";

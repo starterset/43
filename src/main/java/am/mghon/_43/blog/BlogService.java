@@ -47,6 +47,11 @@ public class BlogService {
                         translation.article().articleDate(), RichText.sanitizeForRender(translation.body())));
     }
 
+    public List<String> publishedBodies(long articleId) {
+        return translations.findByArticleIdAndStatus(articleId, TranslationStatus.PUBLISHED).stream()
+                .map(BlogTranslation::body).toList();
+    }
+
     public record ArticleCard(long id, String title, String summary, LocalDate date, MediaService.PublicCover cover) {
         public ArticleCard(long id, String title, String summary, LocalDate date) {
             this(id, title, summary, date, null);
