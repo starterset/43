@@ -30,10 +30,13 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import javax.imageio.ImageIO;
+import java.awt.Color;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.ResourceBundle;
@@ -106,6 +109,46 @@ class BlogControllerTests {
         return new MockMultipartFile("inlineImage", "article.png", "image/png", bytes.toByteArray());
     }
 
+    private static MockMultipartFile inlineImageFile(String filename, Color color) throws Exception {
+        var image = new BufferedImage(800, 600, BufferedImage.TYPE_INT_RGB);
+        var graphics = image.createGraphics();
+        try {
+            graphics.setColor(color);
+            graphics.fillRect(0, 0, image.getWidth(), image.getHeight());
+        } finally {
+            graphics.dispose();
+        }
+        var bytes = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", bytes);
+        return new MockMultipartFile("inlineImage", filename, "image/png", bytes.toByteArray());
+    }
+
+    private static MockMultipartFile corruptInlineImageFile() throws Exception {
+        var valid = inlineImageFile("corrupt.png", Color.GREEN);
+        byte[] bytes = valid.getBytes();
+        return new MockMultipartFile("inlineImage", "corrupt.png", "image/png",
+                java.util.Arrays.copyOf(bytes, bytes.length - 12));
+    }
+
+    private static String sourceDigest(MockMultipartFile file) throws Exception {
+        return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest(file.getBytes()));
+    }
+
+    private MockMultipartHttpServletRequestBuilder inlineUploadRequest(String path, String revision,
+                                                                        List<MockMultipartFile> files, String action,
+                                                                        List<String> confirmations) {
+        var request = multipart(path + "/inline-image").param("revision", revision)
+                .param("title", "Article title").param("summary", "Article summary")
+                .param("body", "<p>Unsaved draft text</p>").param("inlineImageAction", action);
+        files.forEach(request::file);
+        if (confirmations != null) {
+            request.param("inlineImageConfirmation", confirmations.toArray(String[]::new));
+        }
+        return request.with(user("editor")).with(csrf()).locale(Locale.ENGLISH)
+                .cookie(new Cookie("language", "en"));
+    }
+
     @Test
     void shouldRejectAnInvalidCoverWithoutCreatingTheArticle() throws Exception {
         long count = articles.count();
@@ -121,14 +164,17 @@ class BlogControllerTests {
 
     @Test
     void shouldRejectOversizedMultipartRequestsBeforeProcessingTheFile() throws Exception {
-        long count = articles.count();
-        mvc.perform(post(EDITOR).contentType("multipart/form-data;boundary=cover")
+        long id = articles.save(new BlogArticle(DATE)).id();
+        String path = EDITOR + "/" + id + "/translations/EN";
+        String original = revision(path);
+        mvc.perform(post(path + "/inline-image").contentType("multipart/form-data;boundary=cover")
                         .content(new byte[30 * 1024 * 1024 + 1])
                         .with(user("editor")).with(csrf()).cookie(new Cookie("language", "ru")))
                 .andExpect(status().is(413))
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(content().string("Размер загрузки превышает допустимый размер запроса."));
-        assertThat(articles.count()).isEqualTo(count);
+        assertThat(media.articleBodyImages(id, EN)).isEmpty();
+        assertThat(revision(path)).isEqualTo(original);
     }
 
     private static String field(org.jsoup.nodes.Document document, String name) {
@@ -1044,6 +1090,170 @@ class BlogControllerTests {
     }
 
     @Test
+    void shouldPreviewAndSaveMixedInlineBatchInSelectionOrder() throws Exception {
+        long id = articles.save(new BlogArticle(DATE)).id();
+        String path = EDITOR + "/" + id + "/translations/EN";
+        String original = revision(path);
+        var first = inlineImageFile("first.png", Color.RED);
+        var duplicate = new MockMultipartFile("inlineImage", "duplicate.png", "image/png", first.getBytes());
+        var corrupt = corruptInlineImageFile();
+        var last = inlineImageFile("last.png", Color.BLUE);
+
+        String previewResponse = mvc.perform(inlineUploadRequest(path, original,
+                        List.of(first, duplicate, corrupt, last), "preview", null))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        var previewPage = Jsoup.parse(previewResponse);
+        var results = previewPage.select("[data-inline-upload-result]");
+        assertThat(results).hasSize(4);
+        assertThat(results.eachAttr("data-inline-upload-status"))
+                .containsExactly("preview", "error", "error", "preview");
+        assertThat(results.eachText()).anySatisfy(text -> assertThat(text).contains("first.png"))
+                .anySatisfy(text -> assertThat(text).contains("duplicate.png"))
+                .anySatisfy(text -> assertThat(text).contains("corrupt.png"))
+                .anySatisfy(text -> assertThat(text).contains("last.png"));
+        List<String> confirmations = previewPage.select("input[name=inlineImageConfirmation]").eachAttr("value");
+        assertThat(confirmations).hasSize(4);
+        assertThat(confirmations.get(0)).isNotBlank();
+        assertThat(confirmations.get(1)).isBlank();
+        assertThat(confirmations.get(2)).isBlank();
+        assertThat(confirmations.get(3)).isNotBlank();
+        assertThat(media.articleBodyImages(id, EN)).isEmpty();
+
+        String confirmedResponse = mvc.perform(inlineUploadRequest(path, original,
+                        List.of(first, duplicate, corrupt, last), "confirm", confirmations))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        var confirmedPage = Jsoup.parse(confirmedResponse);
+        assertThat(confirmedPage.select("[data-inline-upload-result][data-inline-upload-status=saved]")).hasSize(2);
+        assertThat(confirmedPage.select("[data-inline-upload-result][data-inline-upload-status=error]")).hasSize(2);
+        assertThat(media.articleBodyImages(id, EN)).extracting(MediaService.BodyImage::sourceDigest)
+                .containsExactly(sourceDigest(first), sourceDigest(last));
+    }
+
+    @Test
+    void shouldSaveValidFileBesideAnOversizedFileWithinTheRequestLimit() throws Exception {
+        long id = articles.save(new BlogArticle(DATE)).id();
+        String path = EDITOR + "/" + id + "/translations/EN";
+        String original = revision(path);
+        var oversized = new MockMultipartFile("inlineImage", "large.png", "image/png",
+                new byte[5 * 1024 * 1024 + 1]);
+        var valid = inlineImageFile("valid.png", Color.ORANGE);
+
+        String previewResponse = mvc.perform(inlineUploadRequest(path, original, List.of(oversized, valid),
+                        "preview", null))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        var previewPage = Jsoup.parse(previewResponse);
+        assertThat(previewPage.select("[data-inline-upload-result]").eachAttr("data-inline-upload-status"))
+                .containsExactly("error", "preview");
+        assertThat(previewPage.text()).contains("Choose an image no larger than 5 MiB.");
+        List<String> confirmations = previewPage.select("input[name=inlineImageConfirmation]").eachAttr("value");
+
+        var confirmedPage = Jsoup.parse(mvc.perform(inlineUploadRequest(path, original, List.of(oversized, valid),
+                        "confirm", confirmations))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertThat(confirmedPage.select("[data-inline-upload-result]").eachAttr("data-inline-upload-status"))
+                .containsExactly("error", "saved");
+        assertThat(media.articleBodyImages(id, EN)).extracting(MediaService.BodyImage::sourceDigest)
+                .containsExactly(sourceDigest(valid));
+    }
+
+    @Test
+    void shouldRejectBatchesLargerThanFiveWithoutProcessingOrSavingFiles() throws Exception {
+        long id = articles.save(new BlogArticle(DATE)).id();
+        String path = EDITOR + "/" + id + "/translations/EN";
+        String original = revision(path);
+        List<MockMultipartFile> files = List.of(
+                inlineImageFile("one.png", Color.RED),
+                inlineImageFile("two.png", Color.ORANGE),
+                inlineImageFile("three.png", Color.YELLOW),
+                inlineImageFile("four.png", Color.GREEN),
+                inlineImageFile("five.png", Color.BLUE),
+                inlineImageFile("six.png", Color.MAGENTA));
+
+        String response = mvc.perform(inlineUploadRequest(path, original, files, "preview", null))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(Jsoup.parse(response).text()).contains("Select no more than five images at a time.");
+        assertThat(Jsoup.parse(response).select("[data-inline-upload-result]")).isEmpty();
+        assertThat(media.articleBodyImages(id, EN)).isEmpty();
+    }
+
+    @Test
+    void shouldKeepInvalidFilesFromConsumingTheRemainingBatchCapacity() throws Exception {
+        long id = articles.save(new BlogArticle(DATE)).id();
+        String path = EDITOR + "/" + id + "/translations/EN";
+        var validFiles = new ArrayList<MockMultipartFile>();
+        for (int index = 0; index < 11; index++) {
+            validFiles.add(inlineImageFile("image-" + index + ".png",
+                    new Color(index * 17, index * 11, 255 - index * 10)));
+        }
+
+        for (int offset = 0; offset < 10; offset += 5) {
+            String original = revision(path);
+            List<MockMultipartFile> batch = validFiles.subList(offset, offset + 5);
+            var previewPage = Jsoup.parse(mvc.perform(inlineUploadRequest(path, original, batch, "preview", null))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+            assertThat(previewPage.select("[data-inline-upload-result]").eachAttr("data-inline-upload-status"))
+                    .containsOnly("preview").hasSize(batch.size());
+            List<String> confirmations = previewPage.select("input[name=inlineImageConfirmation]").eachAttr("value");
+            var confirmedPage = Jsoup.parse(mvc.perform(inlineUploadRequest(path, original, batch,
+                            "confirm", confirmations))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+            assertThat(confirmedPage.select("[data-inline-upload-result][data-inline-upload-status=saved]"))
+                    .hasSize(batch.size());
+        }
+
+        String eleventhRevision = revision(path);
+        List<MockMultipartFile> eleventhBatch = List.of(validFiles.get(10));
+        var eleventhPreview = Jsoup.parse(mvc.perform(inlineUploadRequest(path, eleventhRevision, eleventhBatch,
+                        "preview", null))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        List<String> eleventhConfirmations = eleventhPreview.select("input[name=inlineImageConfirmation]")
+                .eachAttr("value");
+        mvc.perform(inlineUploadRequest(path, eleventhRevision, eleventhBatch, "confirm", eleventhConfirmations))
+                .andExpect(status().isOk());
+
+        String original = revision(path);
+        List<MockMultipartFile> finalBatch = List.of(corruptInlineImageFile(),
+                inlineImageFile("final-valid.png", Color.CYAN),
+                inlineImageFile("over-capacity.png", Color.MAGENTA));
+        var previewPage = Jsoup.parse(mvc.perform(inlineUploadRequest(path, original, finalBatch, "preview", null))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertThat(previewPage.select("[data-inline-upload-result]").eachAttr("data-inline-upload-status"))
+                .containsExactly("error", "preview", "error");
+        assertThat(previewPage.select("[data-inline-upload-result]").eachText())
+                .anySatisfy(text -> assertThat(text).contains("The gallery is full."));
+        assertThat(media.articleBodyImages(id, EN)).hasSize(11);
+
+        List<String> confirmations = previewPage.select("input[name=inlineImageConfirmation]").eachAttr("value");
+        var confirmedPage = Jsoup.parse(mvc.perform(inlineUploadRequest(path, original, finalBatch,
+                        "confirm", confirmations))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertThat(confirmedPage.select("[data-inline-upload-result]").eachAttr("data-inline-upload-status"))
+                .containsExactly("error", "saved", "error");
+        assertThat(media.articleBodyImages(id, EN)).hasSize(12);
+    }
+
+    @Test
+    void shouldRejectTheWholeBatchWhenItsRevisionChangesAfterPreview() throws Exception {
+        long id = articles.save(new BlogArticle(DATE)).id();
+        String path = EDITOR + "/" + id + "/translations/EN";
+        String original = revision(path);
+        List<MockMultipartFile> files = List.of(inlineImageFile("first.png", Color.RED),
+                inlineImageFile("second.png", Color.BLUE));
+        var previewPage = Jsoup.parse(mvc.perform(inlineUploadRequest(path, original, files, "preview", null))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        List<String> confirmations = previewPage.select("input[name=inlineImageConfirmation]").eachAttr("value");
+
+        mvc.perform(submit(path).param("revision", original).param("title", "Updated article")
+                        .param("summary", "Article summary").param("body", "<p>Updated draft</p>"))
+                .andExpect(redirectedUrl(path));
+        mvc.perform(inlineUploadRequest(path, original, files, "confirm", confirmations))
+                .andExpect(status().isConflict());
+        assertThat(media.articleBodyImages(id, EN)).isEmpty();
+    }
+
+    @Test
     void shouldPreviewInlineUploadAndPublishOnlyTheReferencedImageWithLocalizedText() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
         String path = EDITOR + "/" + id + "/translations/EN";
@@ -1059,6 +1269,13 @@ class BlogControllerTests {
         var previewPage = Jsoup.parse(previewResponse);
         String confirmation = requireNonNull(previewPage.selectFirst("input[name=inlineImageConfirmation]")).val();
         assertThat(previewPage.selectFirst("img[src*=/pending/]")).isNotNull();
+        assertThat(previewPage.selectFirst("input#inlineImages[multiple]")).isNotNull();
+        assertThat(previewPage.selectFirst("[data-gallery-reselect]")).isNotNull();
+        byte[] previewBytes = mvc.perform(get(requireNonNull(previewPage.selectFirst("img[src*=/pending/]"))
+                        .attr("src")).with(user("editor")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        assertThat(ImageIO.read(new ByteArrayInputStream(previewBytes)).getRGB(0, 0) & 0x00ffffff)
+                .isEqualTo(0x00ffffff);
         assertThat(requireNonNull(previewPage.selectFirst("input[name=title]")).val()).isEqualTo("Article title");
         assertThat(requireNonNull(previewPage.selectFirst("textarea[name=body]")).text())
                 .isEqualTo("<p>Unsaved draft text</p>");

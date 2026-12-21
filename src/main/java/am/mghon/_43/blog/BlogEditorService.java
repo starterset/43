@@ -348,15 +348,17 @@ public class BlogEditorService {
     }
 
     @Transactional
-    String addArticleBodyImage(long id, TourLanguage language, String original,
-                               PreparedImage prepared, String altText, String caption) {
+    String addArticleBodyImages(long id, TourLanguage language, String original,
+                                List<PreparedImage> preparedImages, String altText, String caption) {
         lockArticle(id);
         var current = currentTranslation(id, language);
         requireOriginal(original, translationRevision(id, current.map(TranslationValues::from)));
         if (inlineImages == null) {
             throw new IllegalStateException("Inline image service is not configured");
         }
-        inlineImages.addArticleImage(id, language, prepared, altText, caption);
+        for (PreparedImage prepared : preparedImages) {
+            inlineImages.addArticleImage(id, language, prepared, altText, caption);
+        }
         return translationRevision(id, current.map(TranslationValues::from));
     }
 

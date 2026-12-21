@@ -532,10 +532,10 @@
     document.addEventListener("htmx:afterSettle", (event) => {
         const {elt} = event.detail;
         if (elt.id === "inline-gallery") {
-            const reselect = elt.querySelector("[data-gallery-reselect]");
-            if (reselect) {
-                reselect.hidden = elt.querySelector("#inlineImage").files.length > 0;
-            }
+            const hasFiles = (elt.querySelector("#inlineImages")?.files.length ?? 0) > 0;
+            elt.querySelectorAll("[data-gallery-reselect]").forEach((reselect) => {
+                reselect.hidden = hasFiles;
+            });
         }
     });
 

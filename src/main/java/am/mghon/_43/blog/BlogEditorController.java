@@ -193,63 +193,63 @@ class BlogEditorController {
     @PostMapping(TRANSLATION_PATH + "/inline-image")
     String uploadBodyImage(@PathVariable long id, @PathVariable TourLanguage language,
                            @Valid @ModelAttribute("form") Translation form, BindingResult binding,
-                           @RequestParam(required = false) MultipartFile inlineImage,
+                           @RequestParam(name = "inlineImage", required = false) List<MultipartFile> inlineImageFiles,
                            @RequestParam(required = false) String inlineImageAlt,
                            @RequestParam(required = false) String inlineImageCaption,
-                           @RequestParam(required = false) String inlineImageConfirmation,
+                           @RequestParam(name = "inlineImageConfirmation", required = false)
+                           List<String> inlineImageConfirmations,
+                           @RequestParam(required = false) List<String> inlineImageFilenames,
                            @RequestParam(required = false) String inlineImageAction,
                            @RequestHeader(name = "HX-Request", defaultValue = "false") boolean htmx,
                            Principal principal, Model model, HttpServletResponse response) {
         response.setHeader("Cache-Control", "private, no-store");
         model.addAttribute("inlineImageAlt", inlineImageAlt == null ? "" : inlineImageAlt);
         model.addAttribute("inlineImageCaption", inlineImageCaption == null ? "" : inlineImageCaption);
-        model.addAttribute("inlineImageConfirmation", inlineImageConfirmation);
+        List<MultipartFile> files = inlineImageFiles == null ? List.of() : inlineImageFiles;
+        List<String> confirmations = inlineImageConfirmations == null ? List.of() : inlineImageConfirmations;
+        List<String> filenames = inlineImageFilenames == null ? List.of() : inlineImageFilenames;
         if (binding.hasErrors()) {
-            inlineImages.previewUrl(inlineImageConfirmation, principal.getName())
-                    .ifPresent(url -> model.addAttribute("inlineImagePreview", url));
+            addUploadResults(model, inlineImages.restoreUploads(confirmations, filenames, principal.getName()));
         } else if ("cancel".equals(inlineImageAction)) {
-            inlineImages.discardPreview(inlineImageConfirmation, principal.getName());
-            model.addAttribute("inlineImageConfirmation", null);
+            confirmations.forEach(token -> inlineImages.discardPreview(token, principal.getName()));
         } else {
             try {
                 if (!EditorRevision.matches(form.revision(), editor.translationPreview(id, language).revision())) {
                     throw new CatalogEditException(STALE_EDIT);
                 }
-                var review = inlineImages.reviewUpload(inlineImage, inlineImageConfirmation, principal.getName(), id,
-                        form.revision(), Arrays.asList(form.title(), form.summary(), form.body(),
-                                form.inlineAltTexts(), form.inlineCaptions(), inlineImageAlt, inlineImageCaption),
-                        !"confirm".equals(inlineImageAction));
-                if (review.readyToSave() && review.approved() != null) {
-                    String revision = editor.addArticleBodyImage(id, language, form.revision(), review.approved(),
-                            inlineImageAlt, inlineImageCaption);
-                    model.addAttribute("form", new Translation(form.title(), form.summary(), form.body(), revision,
-                            form.inlineAltTexts(), form.inlineCaptions()));
-                    model.addAttribute("inlineImageConfirmation", null);
-                } else if (review.previewUrl() != null) {
-                    model.addAttribute("inlineImageConfirmation", review.token());
-                    model.addAttribute("inlineImagePreview", review.previewUrl());
-                }
-            } catch (MediaService.DuplicateBodyImage error) {
-                if (EditorRevision.matches(form.revision(), editor.translationPreview(id, language).revision())) {
-                    model.addAttribute("inlineImageError", "editor.blog.inline.duplicate");
-                    model.addAttribute("duplicateImageId", error.imageId());
-                    inlineImages.discardPreview(inlineImageConfirmation, principal.getName());
-                    model.addAttribute("inlineImageConfirmation", null);
+                if ("confirm".equals(inlineImageAction) && !confirmations.isEmpty()
+                        && files.size() != confirmations.size()) {
+                    addUploadResults(model, inlineImages.restoreUploads(confirmations, filenames, principal.getName()));
+                    model.addAttribute("inlineBatchError", "editor.blog.inline.reselectRequired");
                 } else {
-                    showError(new CatalogEditException(STALE_EDIT), model, response);
+                    var review = inlineImages.reviewUploads(files, confirmations, principal.getName(), id,
+                            form.revision(), Arrays.asList(form.title(), form.summary(), form.body(),
+                                    form.inlineAltTexts(), form.inlineCaptions(), inlineImageAlt, inlineImageCaption),
+                            !"confirm".equals(inlineImageAction));
+                    List<MediaUpload.PreparedImage> approvedImages = review.approvedImages();
+                    if (approvedImages.isEmpty()) {
+                        addUploadResults(model, review);
+                    } else {
+                        String revision = editor.addArticleBodyImages(id, language, form.revision(),
+                                approvedImages, inlineImageAlt, inlineImageCaption);
+                        model.addAttribute("form", new Translation(form.title(), form.summary(), form.body(), revision,
+                                form.inlineAltTexts(), form.inlineCaptions()));
+                        addUploadResults(model, review.saved());
+                    }
+                    if (review.errorKey() != null) {
+                        model.addAttribute("inlineBatchError", review.errorKey());
+                    }
                 }
-            } catch (ImageUpload.InvalidImage error) {
-                model.addAttribute("inlineImageError", "editor.blog.inline." + error.reason());
-                inlineImages.previewUrl(inlineImageConfirmation, principal.getName())
-                        .ifPresent(url -> model.addAttribute("inlineImagePreview", url));
             } catch (MediaUpload.ProcessingBusy error) {
                 response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
                 response.setHeader("Retry-After", Integer.toString(error.retrySeconds()));
                 model.addAttribute("inlineImageError", "editor.blog.inline.busy");
-                inlineImages.previewUrl(inlineImageConfirmation, principal.getName())
-                        .ifPresent(url -> model.addAttribute("inlineImagePreview", url));
+                addUploadResults(model, inlineImages.restoreUploads(confirmations, filenames, principal.getName()));
             } catch (CatalogEditException error) {
                 showError(error, model, response);
+                if (!confirmations.isEmpty() || !filenames.isEmpty()) {
+                    addUploadResults(model, inlineImages.restoreUploads(confirmations, filenames, principal.getName()));
+                }
                 if (htmx && error.code() == CatalogEditException.Code.INVALID_VALUE) {
                     model.addAttribute("inlineImageError", "editor.gallery.invalid");
                 }
@@ -258,6 +258,15 @@ class BlogEditorController {
         model.addAttribute("galleryRequest", htmx);
         String page = translationPage(id, language, model);
         return htmx ? page + " :: gallery" : page;
+    }
+
+    private static void addUploadResults(Model model, InlineImageService.BatchReview review) {
+        model.addAttribute("inlineUploadResults", review.outcomes());
+        model.addAttribute("inlineBatchHasConfirmation", review.outcomes().stream()
+                .anyMatch(outcome -> outcome.confirmation() != null));
+        if (review.errorKey() != null) {
+            model.addAttribute("inlineBatchError", review.errorKey());
+        }
     }
 
     @PostMapping(TRANSLATION_PATH + "/gallery/{imageId}/{action}")

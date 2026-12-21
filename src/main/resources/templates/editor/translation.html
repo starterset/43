@@ -218,8 +218,9 @@
                 </div>
             </div>
             <div class="space-y-2" th:if="${inlineImagePath != null}">
-                <label for="inlineImage" th:text="#{editor.blog.inline.uploadLabel}"></label>
-                <input accept="image/jpeg,image/png" class="field" id="inlineImage" name="inlineImage" th:attr="hx-preserve=${galleryActionRequest == true or inlineImagePreview != null ? 'true' : null}"
+                <label for="inlineImages" th:text="#{editor.blog.inline.uploadLabel}"></label>
+                <input accept="image/jpeg,image/png" class="field" id="inlineImages" multiple name="inlineImage"
+                       th:attr="hx-preserve=${galleryActionRequest == true or inlineBatchHasConfirmation == true ? 'true' : null}"
                        type="file">
                 <label for="inlineImageAlt" th:text="#{editor.blog.inline.altLabel}"></label>
                 <input class="field" id="inlineImageAlt" maxlength="250" name="inlineImageAlt"
@@ -227,32 +228,45 @@
                 <label for="inlineImageCaption" th:text="#{editor.blog.inline.captionLabel}"></label>
                 <input class="field" id="inlineImageCaption" maxlength="500" name="inlineImageCaption"
                        th:value="${inlineImageCaption}" type="text">
+                <p class="text-small" th:text="#{editor.blog.inline.batchText}"></p>
                 <p class="field-error" role="alert" th:if="${inlineImageError != null}"
                    th:text="#{${inlineImageError}}"></p>
-                <div class="editor-actions" id="gallery-duplicate" th:each="image : ${inlineImages}"
-                     th:if="${duplicateImageId != null and duplicateImageId == image.imageId}">
-                    <img class="w-32" th:alt="${image.altText}" th:src="@{${image.previewUrl}}">
-                    <code th:text="${image.marker}"></code>
-                </div>
-                <div class="space-y-2" th:if="${inlineImagePreview != null}">
-                    <img class="max-w-full" th:alt="#{editor.blog.inline.preview}" th:src="@{${inlineImagePreview}}">
-                    <p data-gallery-reselect th:text="#{editor.blog.inline.reselect}"></p>
-                </div>
-                <input name="inlineImageConfirmation" th:value="${inlineImageConfirmation}" type="hidden">
+                <p class="field-error" role="alert" th:if="${inlineBatchError != null}"
+                   th:text="#{${inlineBatchError}}"></p>
+                <ol class="space-y-2" th:if="${inlineUploadResults != null}">
+                    <li th:each="result : ${inlineUploadResults}" data-inline-upload-result
+                        th:attr="data-inline-upload-status=${result.status}">
+                        <p><span th:text="${result.position}"></span>.
+                            <span th:text="${result.filename}"></span>:
+                            <span th:text="#{${result.messageKey}}"></span>
+                        </p>
+                        <img class="max-w-full" th:alt="#{editor.blog.inline.preview}"
+                             th:if="${result.previewUrl != null}" th:src="@{${result.previewUrl}}">
+                        <p data-gallery-reselect th:if="${result.previewUrl != null}"
+                           th:text="#{editor.blog.inline.reselect}"></p>
+                        <div class="editor-actions" id="gallery-duplicate" th:each="image : ${inlineImages}"
+                             th:if="${result.duplicateImageId != null and result.duplicateImageId == image.imageId}">
+                            <img class="w-32" th:alt="${image.altText}" th:src="@{${image.previewUrl}}">
+                            <code th:text="${image.marker}"></code>
+                        </div>
+                        <input name="inlineImageConfirmation" th:value="${result.confirmation}" type="hidden">
+                        <input name="inlineImageFilenames" th:value="${result.filename}" type="hidden">
+                    </li>
+                </ol>
                 <div class="editor-actions">
                     <button class="button-secondary" name="inlineImageAction" th:formaction="@{${inlineImagePath}}"
                             formnovalidate hx-vals='{"inlineImageAction":"preview"}'
-                            th:if="${inlineImageConfirmation == null}" th:text="#{editor.blog.inline.previewAction}"
+                            th:if="${inlineBatchHasConfirmation != true}" th:text="#{editor.blog.inline.previewAction}"
                             th:attr="hx-post=@{${inlineImagePath}}" th:disabled="${reloadRequired == true or #lists.size(inlineImages) >= 12}"
                             type="submit" value="preview"></button>
                     <button class="button-primary" name="inlineImageAction" th:formaction="@{${inlineImagePath}}"
                             formnovalidate hx-vals='{"inlineImageAction":"confirm"}'
-                            th:if="${inlineImageConfirmation != null}" th:text="#{editor.blog.inline.confirm}"
+                            th:if="${inlineBatchHasConfirmation == true}" th:text="#{editor.blog.inline.confirm}"
                             th:attr="hx-post=@{${inlineImagePath}}" th:disabled="${reloadRequired == true}" type="submit"
                             value="confirm"></button>
                     <button class="button-secondary" name="inlineImageAction" th:formaction="@{${inlineImagePath}}"
                             formnovalidate hx-vals='{"inlineImageAction":"cancel"}'
-                            th:if="${inlineImageConfirmation != null}" th:text="#{editor.blog.inline.cancel}"
+                            th:if="${inlineBatchHasConfirmation == true}" th:text="#{editor.blog.inline.cancel}"
                             th:attr="hx-post=@{${inlineImagePath}}" type="submit" value="cancel"></button>
                 </div>
             </div>

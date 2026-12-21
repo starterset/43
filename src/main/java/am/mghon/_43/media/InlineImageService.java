@@ -21,6 +21,7 @@ import static am.mghon._43.catalog.CatalogEditException.Code.REQUIRED_FOR_PUBLIC
 
 @Service
 public class InlineImageService {
+    private static final int MAX_UPLOAD_BATCH_SIZE = 5;
     private final MediaService media;
     private final MediaPreviewConfirmation confirmations;
     private final BlogService blog;
@@ -74,13 +75,96 @@ public class InlineImageService {
         }).toList();
     }
 
-    public Review reviewUpload(MultipartFile file, String token, String editor, long articleId, String revision,
-                               Object formValues, boolean previewRequested) {
-        if (!ImageUpload.missing(file)) {
-            media.checkArticleBodyCapacity(articleId);
+    public BatchReview reviewUploads(List<MultipartFile> files, List<String> tokens, String editor, long articleId,
+                                     String revision, Object formValues, boolean previewRequested) {
+        List<MultipartFile> batch = files == null ? List.of() : files;
+        if (batch.size() > MAX_UPLOAD_BATCH_SIZE) {
+            return new BatchReview(List.of(), "editor.blog.inline.batchLimit");
         }
-        return confirmations.reviewInline(file, token, editor, articleId, revision, formValues, previewRequested,
-                digest -> media.checkArticleBodyDuplicate(articleId, digest));
+        List<String> submittedTokens = tokens == null ? List.of() : tokens;
+        var existingImages = media.bodyImages(MediaService.CoverOwner.ARTICLE, articleId, TourLanguage.HY);
+        int remaining = Math.max(0, 12 - existingImages.size());
+        Set<String> acceptedDigests = new HashSet<>();
+        var results = new ArrayList<UploadOutcome>();
+        int accepted = 0;
+        for (int index = 0; index < batch.size(); index++) {
+            MultipartFile file = batch.get(index);
+            if (ImageUpload.missing(file)) {
+                continue;
+            }
+            int position = index + 1;
+            String filename = Objects.toString(file.getOriginalFilename(), "");
+            String token = index < submittedTokens.size() ? submittedTokens.get(index) : null;
+            if (accepted >= remaining) {
+                discardSubmitted(token, editor);
+                results.add(error(position, filename, "editor.blog.inline.capacity", null));
+                continue;
+            }
+            boolean confirmThisFile = !previewRequested && token != null && !token.isBlank();
+            try {
+                Review review = confirmations.reviewInline(file, token, editor, articleId, revision,
+                        Arrays.asList(formValues, position), !confirmThisFile, digest -> {
+                            if (acceptedDigests.contains(digest)) {
+                                throw new DuplicateBatchImage();
+                            }
+                            media.checkArticleBodyDuplicate(articleId, digest);
+                        });
+                if (review.sourceDigest() != null) {
+                    acceptedDigests.add(review.sourceDigest());
+                }
+                if (review.previewUrl() != null) {
+                    results.add(new UploadOutcome(position, filename, "preview", "editor.blog.inline.previewReady",
+                            review.previewUrl(), review.token(), null, null));
+                    accepted++;
+                } else if (review.approved() != null) {
+                    results.add(new UploadOutcome(position, filename, "ready", "editor.blog.inline.saved", null,
+                            null, null, review.approved()));
+                    accepted++;
+                }
+            } catch (DuplicateBatchImage error) {
+                discardSubmitted(token, editor);
+                results.add(error(position, filename, "editor.blog.inline.duplicate", null));
+            } catch (MediaService.DuplicateBodyImage error) {
+                discardSubmitted(token, editor);
+                results.add(error(position, filename, "editor.blog.inline.duplicate", error.imageId()));
+            } catch (ImageUpload.InvalidImage error) {
+                discardSubmitted(token, editor);
+                results.add(error(position, filename, "editor.blog.inline." + error.reason(), null));
+            }
+        }
+        return new BatchReview(results, null);
+    }
+
+    public BatchReview restoreUploads(List<String> tokens, List<String> filenames, String editor) {
+        List<String> submittedTokens = tokens == null ? List.of() : tokens;
+        List<String> submittedNames = filenames == null ? List.of() : filenames;
+        int count = Math.max(submittedTokens.size(), submittedNames.size());
+        var results = new ArrayList<UploadOutcome>();
+        for (int index = 0; index < count; index++) {
+            String token = index < submittedTokens.size() ? submittedTokens.get(index) : null;
+            String filename = index < submittedNames.size() ? submittedNames.get(index) : "";
+            Optional<String> preview = previewUrl(token, editor);
+            if (preview.isPresent()) {
+                results.add(new UploadOutcome(index + 1, filename, "preview", "editor.blog.inline.previewReady",
+                        preview.orElseThrow(), token, null, null));
+            } else if (!filename.isBlank()) {
+                results.add(error(index + 1, filename, "editor.blog.inline.reselectRequired", null));
+            }
+        }
+        return new BatchReview(results, null);
+    }
+
+    private static UploadOutcome error(int position, String filename, String messageKey, Long duplicateImageId) {
+        return new UploadOutcome(position, filename, "error", messageKey, null, null, duplicateImageId, null);
+    }
+
+    private void discardSubmitted(String token, String editor) {
+        if (token != null && !token.isBlank()) {
+            confirmations.discard(token, editor);
+        }
+    }
+
+    private static final class DuplicateBatchImage extends RuntimeException {
     }
 
     public String bodyRevision(MediaService.CoverOwner owner, long ownerId) {
@@ -161,6 +245,28 @@ public class InlineImageService {
     }
 
     public record GalleryField(TourLanguage language, String name, String html) {
+    }
+
+    public record BatchReview(List<UploadOutcome> outcomes, String errorKey) {
+        public BatchReview {
+            outcomes = List.copyOf(outcomes);
+        }
+
+        public List<MediaUpload.PreparedImage> approvedImages() {
+            return outcomes.stream().map(UploadOutcome::approved).filter(Objects::nonNull).toList();
+        }
+
+        public BatchReview saved() {
+            return new BatchReview(outcomes.stream().map(UploadOutcome::saved).toList(), errorKey);
+        }
+    }
+
+    public record UploadOutcome(int position, String filename, String status, String messageKey, String previewUrl,
+                                String confirmation, Long duplicateImageId, MediaUpload.PreparedImage approved) {
+        private UploadOutcome saved() {
+            return approved == null ? this : new UploadOutcome(position, filename, "saved",
+                    "editor.blog.inline.saved", null, null, duplicateImageId, null);
+        }
     }
 
     public record GalleryReference(TourLanguage language, String name, boolean submitted) {
