@@ -6,7 +6,8 @@ import am.mghon._43.catalog.TranslationStatus;
 import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.media.MediaService;
-import am.mghon._43.media.MediaService.CoverText;
+import am.mghon._43.media.MediaService.CoverChange;
+import am.mghon._43.media.MediaService.CoverState;
 import am.mghon._43.media.MediaUpload.PreparedImage;
 import am.mghon._43.staff.StaffAccount;
 import am.mghon._43.staff.StaffAccountRepository;
@@ -25,6 +26,7 @@ import java.util.*;
 import static am.mghon._43.catalog.CatalogEditException.Code.*;
 import static am.mghon._43.catalog.TranslationStatus.*;
 import static am.mghon._43.foundation.EditorRevision.revision;
+import static am.mghon._43.media.MediaService.CoverOwner.ARTICLE;
 
 @Service
 public class BlogEditorService {
@@ -61,24 +63,30 @@ public class BlogEditorService {
                 .map(BlogTranslation::language).toList();
     }
 
+    private static String wholeObjectRevision(BlogArticle article, List<BlogTranslation> allTranslations,
+                                              CoverState cover) {
+        List<Object> translationSnapshots = allTranslations.stream()
+                .sorted(Comparator.comparing(translation -> translation.language().name()))
+                .map(translation -> (Object) Arrays.asList(
+                        translation.language(),
+                        translation.status(),
+                        translation.title(),
+                        translation.summary(),
+                        RichText.sanitize(translation.body())))
+                .toList();
+        return revision(
+                article.id(),
+                article.articleDate(),
+                article.createdBy() == null ? null : article.createdBy().id(),
+                translationSnapshots, cover.revision());
+    }
+
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     SharedPreview sharedPreview(long id) {
         BlogArticle article = article(id);
-        var cover = cover(id);
         var allTranslations = translations.findByArticleIdOrderByLanguageAsc(id);
-        var review = cover.isPresent() ? publishedCoverText(id, allTranslations) : List.<CoverText>of();
-        return new SharedPreview(article, wholeObjectRevision(article, allTranslations), cover, review);
-    }
-
-    private List<CoverText> publishedCoverText(long id, List<BlogTranslation> allTranslations) {
-        var stored = media.articleCoverText(id);
-        return publishedLanguages(allTranslations).stream()
-                .map(language -> stored.getOrDefault(language, new CoverText(language, "", "")))
-                .toList();
-    }
-
-    Optional<MediaService.VariantMetadata> cover(Long id) {
-        return media == null ? Optional.empty() : media.articleCover(id);
+        var cover = coverState(id, publishedLanguages(allTranslations));
+        return new SharedPreview(article, wholeObjectRevision(article, allTranslations, cover), cover);
     }
 
     static String translationRevision(Optional<TranslationValues> values) {
@@ -89,8 +97,9 @@ public class BlogEditorService {
         }).orElseGet(() -> revision());
     }
 
-    private Optional<String> coverRevision(Long articleId) {
-        return media == null ? Optional.empty() : media.articleCoverRevision(articleId);
+    private CoverState coverState(long id, List<TourLanguage> published) {
+        return media == null ? new CoverState(Optional.empty(), List.of(), Optional.empty())
+                : media.coverState(ARTICLE, id, published);
     }
 
     private String translationRevision(long articleId, Optional<TranslationValues> values) {
@@ -146,21 +155,12 @@ public class BlogEditorService {
                         .orElse(article.articleDate().toString()));
     }
 
+    private Optional<String> coverRevision(Long articleId) {
+        return coverState(articleId, List.of()).revision();
+    }
+
     private String wholeObjectRevision(BlogArticle article, List<BlogTranslation> allTranslations) {
-        List<Object> translationSnapshots = allTranslations.stream()
-                .sorted(Comparator.comparing(translation -> translation.language().name()))
-                .map(translation -> (Object) Arrays.asList(
-                        translation.language(),
-                        translation.status(),
-                        translation.title(),
-                        translation.summary(),
-                        RichText.sanitize(translation.body())))
-                .toList();
-        return revision(
-                article.id(),
-                article.articleDate(),
-                article.createdBy() == null ? null : article.createdBy().id(),
-                translationSnapshots, coverRevision(article.id()));
+        return wholeObjectRevision(article, allTranslations, coverState(article.id(), List.of()));
     }
 
     @Transactional(readOnly = true)
@@ -188,12 +188,7 @@ public class BlogEditorService {
 
     @Transactional
     long create(LocalDate date) {
-        return create(date, null);
-    }
-
-    @Transactional
-    long create(LocalDate date, String creatorLogin) {
-        return create(date, creatorLogin, null);
+        return create(date, null, null);
     }
 
     @Transactional
@@ -201,39 +196,25 @@ public class BlogEditorService {
         requireDate(date);
         long id = articles.save(new BlogArticle(date, resolveCreator(creatorLogin))).id();
         if (cover != null) {
-            media.addArticleCover(id, cover);
+            media.addCover(ARTICLE, id, cover);
         }
         return id;
     }
 
     @Transactional
     void updateShared(long id, String original, LocalDate date) {
-        updateShared(id, original, date, null, new CoverReview(List.of(), false), false);
+        updateShared(id, original, date, new CoverChange(null, List.of(), false, false));
     }
 
     @Transactional
-    void updateShared(long id, String original, LocalDate date, PreparedImage cover,
-                      CoverReview review, boolean removeCover) {
+    void updateShared(long id, String original, LocalDate date, CoverChange change) {
         BlogArticle article = lockArticle(id);
         var allTranslations = translations.findByArticleIdOrderByLanguageAsc(id);
-        requireOriginal(original, wholeObjectRevision(article, allTranslations));
+        var published = publishedLanguages(allTranslations);
+        requireOriginal(original, wholeObjectRevision(article, allTranslations, coverState(id, published)));
         requireDate(date);
-        if (removeCover) {
-            if (cover != null || !media.removeArticleCover(id)) {
-                throw new CatalogEditException(INVALID_VALUE, "cover");
-            }
-        } else if (cover != null) {
-            if (cover(id).isEmpty()) {
-                media.addArticleCover(id, cover);
-            } else {
-                if (!publishedLanguages(allTranslations).equals(review.text().stream().map(CoverText::language).toList())) {
-                    throw new CatalogEditException(STALE_EDIT);
-                }
-                if (review.needsAcknowledgment()) {
-                    throw new CatalogEditException(INVALID_VALUE, "cover");
-                }
-                media.replaceArticleCover(id, cover, review.text());
-            }
+        if (media != null) {
+            media.changeCover(ARTICLE, id, published, change);
         }
         article.changeDate(date);
     }
@@ -313,14 +294,7 @@ public class BlogEditorService {
     record TranslationPreview(Optional<TranslationValues> values, String revision) {
     }
 
-    record SharedPreview(BlogArticle article, String revision, Optional<MediaService.VariantMetadata> cover,
-                         List<CoverText> publishedCoverText) {
-    }
-
-    record CoverReview(List<CoverText> text, boolean acknowledged) {
-        boolean needsAcknowledgment() {
-            return !text.isEmpty() && !acknowledged;
-        }
+    record SharedPreview(BlogArticle article, String revision, CoverState cover) {
     }
 
     record DeletePreview(long id, String title, String creatorLogin, String revision) {

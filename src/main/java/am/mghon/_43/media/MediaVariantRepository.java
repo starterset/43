@@ -25,17 +25,15 @@ interface MediaVariantRepository extends JpaRepository<MediaVariant, Long> {
             """)
     Optional<MediaService.VariantMetadata> findArticleCover(long articleId, MediaImage.Role role, MediaVariantKind kind);
 
-    @Query(METADATA + """
-            where image.blogArticleId = :articleId and image.role = :role order by variant.kind
-            """)
-    List<MediaService.VariantMetadata> findArticleVariants(long articleId, MediaImage.Role role);
-
     @Query("""
             select payload.bytes from MediaVariant variant join variant.payload payload
             where variant.image.id = :imageId and variant.kind = :kind
               and payload.id = :payloadId and payload.sha256 = :digest
             """)
     Optional<byte[]> findBytes(long imageId, MediaVariantKind kind, long payloadId, String digest);
+
+    @Query(METADATA + "where image.id = :id order by variant.kind")
+    List<MediaService.VariantMetadata> findVariants(long id);
 
     @Query(METADATA + "where image.id = :id and variant.kind = :kind")
     Optional<MediaService.VariantMetadata> findPreview(long id, MediaVariantKind kind);

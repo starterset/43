@@ -3,12 +3,17 @@ package am.mghon._43.catalog;
 import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.inquiry.InquiryRepository;
+import am.mghon._43.media.MediaService;
+import am.mghon._43.media.MediaService.CoverChange;
+import am.mghon._43.media.MediaService.CoverState;
+import am.mghon._43.media.MediaUpload.PreparedImage;
 import am.mghon._43.staff.StaffAccount;
 import am.mghon._43.staff.StaffAccountRepository;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -19,6 +24,7 @@ import java.util.stream.Collectors;
 import static am.mghon._43.catalog.CatalogEditException.Code.*;
 import static am.mghon._43.catalog.TranslationStatus.*;
 import static am.mghon._43.foundation.EditorRevision.revision;
+import static am.mghon._43.media.MediaService.CoverOwner.TOUR;
 
 @Service
 public class TourEditorService {
@@ -29,13 +35,14 @@ public class TourEditorService {
     private final TourOptionRepository options;
     private final InquiryRepository inquiries;
     private final StaffAccountRepository staffAccounts;
+    private final MediaService media;
     private final TransactionOperations writeTx;
 
     public TourEditorService(TourTemplateRepository templates, TourTranslationRepository translations,
                              TagRepository tags, SeasonalRateRepository rates,
                              TourOptionRepository options, InquiryRepository inquiries,
                              StaffAccountRepository staffAccounts,
-                             ObjectProvider<PlatformTransactionManager> transactionManager) {
+                             MediaService media, ObjectProvider<PlatformTransactionManager> transactionManager) {
         this.templates = templates;
         this.translations = translations;
         this.tags = tags;
@@ -43,6 +50,7 @@ public class TourEditorService {
         this.options = options;
         this.inquiries = inquiries;
         this.staffAccounts = staffAccounts;
+        this.media = media;
         PlatformTransactionManager manager = transactionManager.getIfAvailable();
         this.writeTx = manager == null ? TransactionOperations.withoutTransaction() : new TransactionTemplate(manager);
     }
@@ -118,22 +126,41 @@ public class TourEditorService {
         return createTemplate(details, tagIds, null);
     }
 
+    private static List<TourLanguage> publishedLanguages(List<TourTranslation> allTranslations) {
+        return allTranslations.stream().filter(translation -> translation.status() == PUBLISHED)
+                .map(TourTranslation::language).toList();
+    }
+
     @Transactional
     public long createTemplate(TemplateDetails details, Set<Long> tagIds, String creatorLogin) {
+        return createTemplate(details, tagIds, creatorLogin, null);
+    }
+
+    @Transactional
+    public long createTemplate(TemplateDetails details, Set<Long> tagIds, String creatorLogin, PreparedImage cover) {
         validateMonths(details);
-        return templates.save(new TourTemplate(details.pace(), resolveTags(tagIds), details.suitableMonths(),
+        long id = templates.save(new TourTemplate(details.pace(), resolveTags(tagIds), details.suitableMonths(),
                 resolveCreator(creatorLogin), details.featured())).id();
+        media.addCover(TOUR, id, cover);
+        return id;
     }
 
     @Transactional
     public void updateTemplate(long templateId, TemplateValues original, TemplateValues values) {
-        TourTemplate template = lockCurrentTemplate(templateId, original);
-        TemplateDetails details = values.details();
-        validateMonths(details);
-        Set<Tag> assigned = resolveTags(values.tagIds());
-        validateSharedEdit(template, details, assigned);
-        template.changeDetails(details.pace(), details.suitableMonths(), details.featured());
-        template.assignTags(assigned);
+        updateTemplate(lockCurrentTemplate(templateId, original), values);
+    }
+
+    @Transactional
+    public void updateTemplate(long templateId, String original, TemplateValues values, CoverChange change) {
+        var template = lockTemplate(templateId);
+        var allTranslations = translations.findByTemplateIdOrderByLanguage(templateId);
+        var published = publishedLanguages(allTranslations);
+        var cover = media.coverState(TOUR, templateId, published);
+        if (!EditorRevision.matches(original, wholeObjectRevision(template, allTranslations, cover))) {
+            throw new CatalogEditException(STALE_EDIT);
+        }
+        updateTemplate(template, values);
+        media.changeCover(TOUR, templateId, published, change);
     }
 
     @Transactional
@@ -224,18 +251,32 @@ public class TourEditorService {
         return TranslationValues.from(translation);
     }
 
+    private void updateTemplate(TourTemplate template, TemplateValues values) {
+        TemplateDetails details = values.details();
+        validateMonths(details);
+        Set<Tag> assigned = resolveTags(values.tagIds());
+        validateSharedEdit(template, details, assigned);
+        template.changeDetails(details.pace(), details.suitableMonths(), details.featured());
+        template.assignTags(assigned);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public SharedPreview sharedPreview(long id) {
+        var template = templates.findById(id).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
+        var allTranslations = translations.findByTemplateIdOrderByLanguage(id);
+        var cover = media.coverState(TOUR, id, publishedLanguages(allTranslations));
+        return new SharedPreview(TemplateValues.from(template), wholeObjectRevision(template, allTranslations, cover), cover);
+    }
+
     @Transactional(readOnly = true)
     public DeletePreview deletePreview(long templateId, TourLanguage language) {
         TourTemplate template = templates.findById(templateId).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
         List<TourTranslation> allTranslations = translations.findByTemplateIdOrderByLanguage(templateId);
         String creatorLogin = template.createdBy() == null ? null : template.createdBy().login();
         List<String> dependencies = inquiries.existsByTourTemplateId(templateId) ? List.of("inquiries") : List.of();
-        List<TourLanguage> published = allTranslations.stream()
-                .filter(translation -> translation.status() == PUBLISHED)
-                .map(TourTranslation::language)
-                .toList();
+        var published = publishedLanguages(allTranslations);
         return new DeletePreview(templateId, resolveTitle(allTranslations, language), creatorLogin,
-                wholeObjectRevision(template, allTranslations), dependencies, published);
+                wholeObjectRevision(template, allTranslations, media.coverState(TOUR, templateId, List.of())), dependencies, published);
     }
 
     public void deleteTemplate(long templateId, String submittedRevision) {
@@ -243,7 +284,7 @@ public class TourEditorService {
             writeTx.executeWithoutResult(status -> {
                 TourTemplate template = lockTemplate(templateId);
                 List<TourTranslation> allTranslations = translations.findByTemplateIdOrderByLanguage(templateId);
-                if (!EditorRevision.matches(submittedRevision, wholeObjectRevision(template, allTranslations))) {
+                if (!EditorRevision.matches(submittedRevision, wholeObjectRevision(template, allTranslations, media.coverState(TOUR, templateId, List.of())))) {
                     throw new CatalogEditException(STALE_EDIT);
                 }
                 if (inquiries.existsByTourTemplateId(templateId)) {
@@ -265,7 +306,7 @@ public class TourEditorService {
         }
     }
 
-    private String wholeObjectRevision(TourTemplate template, List<TourTranslation> allTranslations) {
+    private String wholeObjectRevision(TourTemplate template, List<TourTranslation> allTranslations, CoverState cover) {
         long templateId = template.id();
         List<Object> translationSnapshots = allTranslations.stream()
                 .sorted(Comparator.comparing(translation -> translation.language().name()))
@@ -311,7 +352,10 @@ public class TourEditorService {
                 template.subregions().stream().map(Subregion::id).sorted().toList(),
                 translationSnapshots,
                 rateSnapshots,
-                optionSnapshots);
+                optionSnapshots, cover.revision());
+    }
+
+    public record SharedPreview(TemplateValues values, String revision, CoverState cover) {
     }
 
     private StaffAccount resolveCreator(String creatorLogin) {

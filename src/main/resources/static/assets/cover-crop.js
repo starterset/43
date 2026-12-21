@@ -136,7 +136,8 @@
             loadGuide(!preview || needsPreview || Boolean(guide));
         });
         controls.querySelector("[data-crop-reset]").addEventListener("click", reset);
-        for (const input of [x, y, width, form.elements.articleDate]) {
+        const sharedFields = form.querySelectorAll("input:not([type=hidden]):not([type=file]), select");
+        for (const input of [...sharedFields].filter(input => !input.closest("[data-cover-review]"))) {
             input.addEventListener("input", () => {
                 invalidatePreview();
                 draw();

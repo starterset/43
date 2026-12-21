@@ -1,10 +1,17 @@
 package am.mghon._43.catalog;
 
+import am.mghon._43.media.CoverCrop;
+import am.mghon._43.media.CoverEditor;
+import am.mghon._43.media.CoverEditor.CoverLanguage;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDate;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 import static am.mghon._43.catalog.SeasonalRateEditorService.RateValues;
 import static am.mghon._43.catalog.TagEditorService.TagLabels;
@@ -78,7 +85,9 @@ final class CatalogEditorForms {
             Set<@NotNull(message = "{editor.validation.invalid}")
             @Positive(message = "{editor.validation.invalid}") Long> tagIds,
             Boolean featured,
-            @NotBlank(groups = Edit.class, message = "{editor.error.STALE_EDIT}") String revision) {
+            @NotBlank(groups = Edit.class, message = "{editor.error.STALE_EDIT}") String revision,
+            MultipartFile cover, String coverConfirmation, @Valid CoverCrop crop, UUID coverFormId,
+            Map<TourLanguage, @Valid CoverLanguage> coverReview) implements CoverEditor.Form {
         TemplateValues values() {
             return new TemplateValues(new TemplateDetails(pace, orEmpty(suitableMonths), Boolean.TRUE.equals(featured)),
                     orEmpty(tagIds));

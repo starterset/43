@@ -1,6 +1,7 @@
 package am.mghon._43.catalog;
 
 import am.mghon._43.foundation.DeleteConfirmationForm;
+import am.mghon._43.media.CoverEditor;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.groups.Default;
@@ -14,10 +15,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.security.Principal;
 import java.time.Month;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Optional;
+import java.util.*;
 
 import static am.mghon._43.catalog.CatalogEditException.Code.*;
 import static am.mghon._43.catalog.CatalogEditorForms.*;
@@ -37,15 +35,17 @@ class CatalogEditorController {
     private final TourEditorService tours;
     private final SeasonalRateEditorService rates;
     private final TourOptionEditorService options;
+    private final CoverEditor covers;
 
     CatalogEditorController(CatalogEditorQueries queries, TagEditorService tags,
                             TourEditorService tours, SeasonalRateEditorService rates,
-                            TourOptionEditorService options) {
+                            TourOptionEditorService options, CoverEditor covers) {
         this.queries = queries;
         this.tags = tags;
         this.tours = tours;
         this.rates = rates;
         this.options = options;
+        this.covers = covers;
     }
 
     private static TranslationForm translationForm(Optional<TranslationValues> current) {
@@ -92,11 +92,6 @@ class CatalogEditorController {
         if (!current.equals(submitted)) {
             throw new CatalogEditException(STALE_EDIT);
         }
-    }
-
-    private static String templateRevision(TemplateValues values) {
-        return revision(values.details().pace(), values.details().suitableMonths().stream().sorted().toList(),
-                values.details().featured(), values.tagIds().stream().sorted().toList());
     }
 
     private static String translationRevision(Optional<TranslationValues> values) {
@@ -282,49 +277,75 @@ class CatalogEditorController {
         return "editor/tours";
     }
 
+    private static List<?> coverValues(TemplateForm form) {
+        return List.of(Optional.ofNullable(form.pace()),
+                form.suitableMonths() == null ? List.of() : form.suitableMonths().stream().filter(Objects::nonNull).sorted().toList(),
+                form.tagIds() == null ? List.of() : form.tagIds().stream().filter(Objects::nonNull).sorted().toList(),
+                Boolean.TRUE.equals(form.featured()));
+    }
+
     @GetMapping("/tours/new")
     String newTour(Locale locale, Model model) {
-        model.addAttribute("form", new TemplateForm(null, null, null, false, null));
+        UUID formId = UUID.randomUUID();
+        model.addAttribute("coverFormId", formId);
+        model.addAttribute("form", new TemplateForm(null, null, null, false, null, null, null, null, formId, null));
         return tourPage(null, locale, model);
     }
 
     @PostMapping("/tours/new")
     String createTour(@Valid @ModelAttribute("form") TemplateForm form, BindingResult binding,
-                      Principal principal, Locale locale, Model model) {
-        if (!binding.hasErrors()) {
-            try {
-                TemplateValues values = form.values();
-                String creator = principal == null ? null : principal.getName();
-                return redirect(tourPath(tours.createTemplate(values.details(), values.tagIds(), creator)));
-            } catch (CatalogEditException error) {
-                showError(error, model);
+                      @RequestParam(required = false) String coverAction, Principal principal,
+                      Locale locale, Model model, HttpServletResponse response) {
+        String creator = principal.getName();
+        try {
+            var review = covers.reviewCreation(TOUR_URL, form, binding, coverValues(form),
+                    coverAction, creator, model, response);
+            if (review.isPresent()) {
+                var values = form.values();
+                return redirect(tourPath(tours.createTemplate(values.details(), values.tagIds(), creator,
+                        review.orElseThrow().approved())));
             }
+        } catch (CatalogEditException error) {
+            showError(error, model);
         }
         return tourPage(null, locale, model);
     }
 
     @GetMapping("/tours/{id}")
     String editTour(@PathVariable long id, Locale locale, Model model) {
-        TemplateValues values = queries.template(id);
+        var current = tours.sharedPreview(id);
+        var values = current.values();
         model.addAttribute("form", new TemplateForm(values.details().pace(), values.details().suitableMonths(),
-                values.tagIds(), values.details().featured(), templateRevision(values)));
+                values.tagIds(), values.details().featured(), current.revision(), null, null, null, null, null));
+        covers.showCurrent(current.cover(), model);
         return tourPage(id, locale, model);
     }
 
-    @PostMapping("/tours/{id}")
-    String updateTour(@PathVariable long id,
+    @PostMapping({"/tours/{id}", "/tours/{id}/media/cover", "/tours/{id}/media/cover/{operation:remove}"})
+    String updateTour(@PathVariable long id, @PathVariable(required = false) String operation,
                       @Validated({Default.class, Edit.class}) @ModelAttribute("form") TemplateForm form,
-                      BindingResult binding, Locale locale, Model model) {
-        TemplateValues original = queries.template(id);
-        if (!binding.hasErrors()) {
-            try {
-                requireRevision(form.revision(), templateRevision(original));
-                tours.updateTemplate(id, original, form.values());
+                      BindingResult binding, @RequestParam(required = false) String coverAction,
+                      Principal principal, Locale locale, Model model, HttpServletResponse response) {
+        String creator = principal.getName();
+        SharedPreview current;
+        try {
+            current = tours.sharedPreview(id);
+            var change = covers.reviewUpdate(TOUR_URL, id, form, binding, coverValues(form),
+                    operation == null ? coverAction : operation, creator, current.revision(), current.cover(),
+                    model, response);
+            if (change.isPresent()) {
+                tours.updateTemplate(id, form.revision(), form.values(), change.orElseThrow());
                 return redirect(tourPath(id));
-            } catch (CatalogEditException error) {
-                showError(error, model);
             }
+        } catch (CatalogEditException error) {
+            covers.failed(form, creator, error, model);
+            if (error.code() == STALE_EDIT) {
+                response.setStatus(HttpStatus.CONFLICT.value());
+            }
+            showError(error, model);
+            current = tours.sharedPreview(id);
         }
+        covers.showCurrent(current.cover(), model);
         return tourPage(id, locale, model);
     }
 
@@ -387,6 +408,8 @@ class CatalogEditorController {
     private String tourPage(Long id, Locale locale, Model model) {
         model.addAttribute("templateId", id);
         model.addAttribute("path", id == null ? TOUR_URL + "/new" : tourPath(id));
+        model.addAttribute("coverActionPath", model.getAttribute("path"));
+        model.addAttribute("coverSourcePath", TOUR_URL + "/cover-source");
         if (id != null) {
             model.addAttribute("creatorLogin", queries.creatorLogin(id));
             model.addAttribute("deletePath", tourPath(id) + "/delete");

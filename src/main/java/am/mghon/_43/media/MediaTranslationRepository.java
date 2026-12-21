@@ -8,12 +8,7 @@ import java.util.List;
 import java.util.Optional;
 
 interface MediaTranslationRepository extends JpaRepository<MediaTranslation, MediaTranslation.Id> {
-    @Query("""
-            select translation from MediaTranslation translation
-            where translation.image.blogArticleId = :articleId and translation.image.role = :role
-            order by translation.id.imageId, translation.id.language
-            """)
-    List<MediaTranslation> findArticleMetadata(long articleId, MediaImage.Role role);
+    List<MediaTranslation> findByIdImageIdOrderByIdLanguage(long imageId);
 
     @Query("""
             select translation.altText from MediaTranslation translation

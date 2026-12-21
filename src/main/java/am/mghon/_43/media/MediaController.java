@@ -2,12 +2,13 @@ package am.mghon._43.media;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 import org.springframework.web.context.request.ServletWebRequest;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.security.Principal;
 import java.util.Arrays;
@@ -18,10 +19,12 @@ class MediaController {
     private static final String PUBLIC_CACHE = "public, no-cache, must-revalidate, no-transform";
     private final MediaService media;
     private final MediaPreviewConfirmation confirmations;
+    private final MediaUpload uploads;
 
-    MediaController(MediaService media, MediaPreviewConfirmation confirmations) {
+    MediaController(MediaService media, MediaPreviewConfirmation confirmations, MediaUpload uploads) {
         this.media = media;
         this.confirmations = confirmations;
+        this.uploads = uploads;
     }
 
     private static Optional<MediaService.VariantMetadata> resolve(String id, String kind, VariantLookup lookup) {
@@ -69,6 +72,26 @@ class MediaController {
                     .header(HttpHeaders.CONTENT_TYPE, "image/jpeg").contentLength(bytes.length);
             return "HEAD".equals(request.getMethod()) ? result.<byte[]>build() : result.body(bytes);
         }).orElseGet(MediaController::missing);
+    }
+
+    @PostMapping("/staff/editor/{section:blog|services|tours}/cover-source")
+    ResponseEntity<byte[]> coverSource(@RequestParam("cover") MultipartFile file) {
+        try {
+            var guide = uploads.coverGuide(file);
+            if (guide == null) {
+                return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).build();
+            }
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore().cachePrivate())
+                    .contentType(MediaType.IMAGE_JPEG)
+                    .header("Cover-Width", Integer.toString(guide.width()))
+                    .header("Cover-Height", Integer.toString(guide.height()))
+                    .body(guide.jpeg());
+        } catch (ImageUpload.InvalidImage error) {
+            return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).build();
+        } catch (MediaUpload.ProcessingBusy error) {
+            return ResponseEntity.status(503).cacheControl(CacheControl.noStore())
+                    .header("Retry-After", Integer.toString(error.retrySeconds())).build();
+        }
     }
 
     private ResponseEntity<byte[]> jpeg(HttpServletRequest request, MediaService.VariantMetadata variant, String cache) {

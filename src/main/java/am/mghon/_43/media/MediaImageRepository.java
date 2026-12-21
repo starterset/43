@@ -9,7 +9,11 @@ import java.util.Optional;
 interface MediaImageRepository extends JpaRepository<MediaImage, Long> {
     Optional<MediaImage> findByBlogArticleIdAndRole(long articleId, MediaImage.Role role);
 
+    Optional<MediaImage> findByServiceTemplateIdAndRole(long serviceId, MediaImage.Role role);
+
+    Optional<MediaImage> findByTourTemplateIdAndRole(long tourId, MediaImage.Role role);
+
     @Modifying(flushAutomatically = true)
-    @Query("delete from MediaImage image where image.blogArticleId = :articleId and image.role = :role")
-    int deleteByBlogArticleIdAndRole(long articleId, MediaImage.Role role);
+    @Query("delete from MediaImage image where image.id = :id")
+    int deleteCoverById(long id);
 }

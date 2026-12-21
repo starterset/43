@@ -103,10 +103,10 @@ class MediaMigrationTests {
         var ownerless = new MediaImage(article, cover, Instant.now());
         ownerless.blogArticleId = null;
         assertThatThrownBy(() -> images.saveAndFlush(ownerless)).isInstanceOf(DataIntegrityViolationException.class);
-        assertThatThrownBy(() -> tx.executeWithoutResult(_ -> media.addArticleCover(Long.MAX_VALUE, cover)))
+        assertThatThrownBy(() -> tx.executeWithoutResult(_ -> media.addCover(MediaService.CoverOwner.ARTICLE, Long.MAX_VALUE, cover)))
                 .isInstanceOf(DataIntegrityViolationException.class);
-        tx.executeWithoutResult(_ -> media.addArticleCover(article, cover));
-        assertThatThrownBy(() -> tx.executeWithoutResult(_ -> media.addArticleCover(article, cover)))
+        tx.executeWithoutResult(_ -> media.addCover(MediaService.CoverOwner.ARTICLE, article, cover));
+        assertThatThrownBy(() -> tx.executeWithoutResult(_ -> media.addCover(MediaService.CoverOwner.ARTICLE, article, cover)))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 

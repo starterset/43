@@ -7,6 +7,8 @@ import am.mghon._43.inquiry.InquiryDetailsRepository;
 import am.mghon._43.inquiry.InquiryRepository;
 import am.mghon._43.inquiry.InquiryWorkflowRepository;
 import am.mghon._43.inquiry.LeadNotificationRepository;
+import am.mghon._43.media.MediaService.CoverChange;
+import am.mghon._43.media.MediaService.CoverState;
 import am.mghon._43.media.MockMedia;
 import am.mghon._43.pages.SitePageEditorService;
 import am.mghon._43.pages.SitePageService;
@@ -70,6 +72,8 @@ class CatalogEditorControllerTests {
     private static final String OPTIONS = TOURS + "/3/options";
     private static final TourOption.Values EXTRA = new TourOption.Values(TourOption.Kind.EXTRA, null,
             "Լճի էքսկուրսիա", "Lake excursion", "Экскурсия к озеру", 7002L);
+    private static final String TEMPLATE_REVISION = "b".repeat(64);
+    private static final CoverChange NO_COVER_CHANGE = new CoverChange(null, List.of(), false, false);
     private static final TemplateValues TEMPLATE =
             new TemplateValues(new TemplateDetails(TourPace.RELAXED, Set.of(5)), Set.of(7L));
 
@@ -162,6 +166,10 @@ class CatalogEditorControllerTests {
                 .param("hy", EXTRA.hy()).param("en", EXTRA.en()).param("ru", EXTRA.ru()).param("deltaAmd", delta);
     }
 
+    private static SharedPreview sharedPreview(TemplateValues values) {
+        return new SharedPreview(values, TEMPLATE_REVISION, new CoverState(Optional.empty(), List.of(), Optional.empty()));
+    }
+
     @BeforeEach
     void setUp() {
         var tag = new Tag("walk", TagCategory.INTEREST, "Քայլք", "Walking", "Прогулки");
@@ -172,7 +180,7 @@ class CatalogEditorControllerTests {
         when(tags.deletePreview(eq(7L), any())).thenReturn(new TagEditorService.TagDeletePreview(
                 7L, "walk", "Walking", false, "a".repeat(64), List.of()));
         when(queries.templates(TourLanguage.HY)).thenReturn(List.of(new CatalogEditorQueries.TemplateRow(3L, "Քայլարշավ")));
-        when(queries.template(3)).thenReturn(TEMPLATE);
+        when(tours.sharedPreview(3)).thenReturn(sharedPreview(TEMPLATE));
         var rate = new SeasonalRate(new TourTemplate(TourPace.RELAXED, Set.of(), Set.of(5)),
                 LocalDate.of(2027, 5, 1), LocalDate.of(2027, 5, 31), 1500L);
         ReflectionTestUtils.setField(rate, "id", 11L);
@@ -457,19 +465,19 @@ class CatalogEditorControllerTests {
     void shouldSaveTemplateFieldsAndTagsTogetherAndRejectInvalidMonthsOrForgedTags() throws Exception {
         formHtml(TOURS + "/new");
         var values = new TemplateValues(new TemplateDetails(TourPace.ACTIVE, Set.of(5, 6)), Set.of(7L));
-        when(tours.createTemplate(values.details(), values.tagIds(), "editor")).thenReturn(3L);
+        when(tours.createTemplate(values.details(), values.tagIds(), "editor", null)).thenReturn(3L);
         mvc.perform(submit(TOURS + "/new").param("pace", "ACTIVE").param("suitableMonths", "5", "6")
                         .param("tagIds", "7"))
                 .andExpect(redirectedUrl(TOURS + "/3"));
         mvc.perform(submit(TOURS + "/3").param("revision", revision(TOURS + "/3"))
                         .param("pace", "ACTIVE").param("suitableMonths", "5", "6").param("tagIds", "7"))
                 .andExpect(redirectedUrl(TOURS + "/3"));
-        verify(tours).updateTemplate(3, TEMPLATE, values);
+        verify(tours).updateTemplate(3, TEMPLATE_REVISION, values, NO_COVER_CHANGE);
         mvc.perform(submit(TOURS + "/new").param("suitableMonths", "13"))
                 .andExpect(status().isOk()).andExpect(content().string(containsString("Choose a valid option.")));
 
         var forgedValues = new TemplateValues(new TemplateDetails(TourPace.RELAXED, Set.of(5)), Set.of(999L));
-        when(tours.createTemplate(forgedValues.details(), forgedValues.tagIds(), "editor"))
+        when(tours.createTemplate(forgedValues.details(), forgedValues.tagIds(), "editor", null))
                 .thenThrow(new CatalogEditException(CatalogEditException.Code.INVALID_VALUE, "tagIds"));
         mvc.perform(submit(TOURS + "/new").param("pace", "RELAXED").param("suitableMonths", "5")
                         .param("tagIds", "999"))
@@ -492,25 +500,25 @@ class CatalogEditorControllerTests {
                 .andExpect(content().string(containsString("Показывать на главной странице")));
 
         var featuredValues = new TemplateValues(new TemplateDetails(TourPace.RELAXED, Set.of(5), true), Set.of(7L));
-        when(queries.template(3)).thenReturn(featuredValues);
+        when(tours.sharedPreview(3)).thenReturn(sharedPreview(featuredValues));
         String checkedHtml = mvc.perform(get(TOURS + "/3").with(user("editor")).cookie(new Cookie("language", "en")))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertTrue(Pattern.compile("<input[^>]*id=\"featured\"[^>]*checked=\"checked\"").matcher(checkedHtml).find());
 
-        when(queries.template(3)).thenReturn(TEMPLATE);
+        when(tours.sharedPreview(3)).thenReturn(sharedPreview(TEMPLATE));
         mvc.perform(submit(TOURS + "/3").param("revision", revision(TOURS + "/3"))
                         .param("pace", "RELAXED").param("suitableMonths", "5").param("tagIds", "7")
                         .param("featured", "on"))
                 .andExpect(redirectedUrl(TOURS + "/3"));
-        verify(tours).updateTemplate(3, TEMPLATE, featuredValues);
+        verify(tours).updateTemplate(3, TEMPLATE_REVISION, featuredValues, NO_COVER_CHANGE);
 
-        when(queries.template(3)).thenReturn(featuredValues);
+        when(tours.sharedPreview(3)).thenReturn(sharedPreview(featuredValues));
         mvc.perform(submit(TOURS + "/3").param("revision", revision(TOURS + "/3"))
                         .param("pace", "RELAXED").param("suitableMonths", "5").param("tagIds", "7")
                         .param("_featured", "on"))
                 .andExpect(redirectedUrl(TOURS + "/3"));
-        verify(tours).updateTemplate(3, featuredValues, TEMPLATE);
+        verify(tours).updateTemplate(3, TEMPLATE_REVISION, TEMPLATE, NO_COVER_CHANGE);
 
         mvc.perform(post(TOURS + "/3").with(user("agent")).with(csrf()).param("featured", "on"))
                 .andExpect(status().isForbidden());

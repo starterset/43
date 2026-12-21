@@ -6,6 +6,10 @@ import am.mghon._43.catalog.TranslationStatus;
 import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.inquiry.InquiryRepository;
+import am.mghon._43.media.MediaService;
+import am.mghon._43.media.MediaService.CoverChange;
+import am.mghon._43.media.MediaService.CoverState;
+import am.mghon._43.media.MediaUpload.PreparedImage;
 import am.mghon._43.staff.StaffAccount;
 import am.mghon._43.staff.StaffAccountRepository;
 import org.hibernate.exception.ConstraintViolationException;
@@ -13,6 +17,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -22,6 +27,7 @@ import java.util.*;
 import static am.mghon._43.catalog.CatalogEditException.Code.*;
 import static am.mghon._43.catalog.TranslationStatus.*;
 import static am.mghon._43.foundation.EditorRevision.revision;
+import static am.mghon._43.media.MediaService.CoverOwner.SERVICE;
 
 @Service
 public class ServiceEditorService {
@@ -29,21 +35,19 @@ public class ServiceEditorService {
     private final ServiceTranslationRepository translations;
     private final InquiryRepository inquiries;
     private final StaffAccountRepository staffAccounts;
+    private final MediaService media;
     private final TransactionOperations writeTx;
 
     ServiceEditorService(ServiceTemplateRepository templates, ServiceTranslationRepository translations,
                          InquiryRepository inquiries, StaffAccountRepository staffAccounts,
-                         ObjectProvider<PlatformTransactionManager> transactionManager) {
+                         MediaService media, ObjectProvider<PlatformTransactionManager> transactionManager) {
         this.templates = templates;
         this.translations = translations;
         this.inquiries = inquiries;
         this.staffAccounts = staffAccounts;
+        this.media = media;
         PlatformTransactionManager manager = transactionManager.getIfAvailable();
         this.writeTx = manager == null ? TransactionOperations.withoutTransaction() : new TransactionTemplate(manager);
-    }
-
-    static String sharedRevision(ServiceTemplate template) {
-        return revision(template.serviceKey(), template.displayOrder());
     }
 
     static String translationRevision(Optional<TranslationValues> values) {
@@ -99,7 +103,8 @@ public class ServiceEditorService {
                         .orElse(template.serviceKey()));
     }
 
-    private static String wholeObjectRevision(ServiceTemplate template, List<ServiceTranslation> allTranslations) {
+    private static String wholeObjectRevision(ServiceTemplate template, List<ServiceTranslation> allTranslations,
+                                              CoverState cover) {
         List<Object> translationSnapshots = allTranslations.stream()
                 .sorted(Comparator.comparing(translation -> translation.language().name()))
                 .map(translation -> (Object) Arrays.asList(
@@ -115,7 +120,7 @@ public class ServiceEditorService {
                 template.serviceKey(),
                 template.displayOrder(),
                 template.createdBy() == null ? null : template.createdBy().id(),
-                translationSnapshots);
+                translationSnapshots, cover.revision());
     }
 
     @Transactional(readOnly = true)
@@ -140,18 +145,33 @@ public class ServiceEditorService {
         return currentTranslation(id, language).map(TranslationValues::from);
     }
 
-    @Transactional
-    long create(String key, int order) {
-        return create(key, order, null);
+    private static List<TourLanguage> publishedLanguages(List<ServiceTranslation> allTranslations) {
+        return allTranslations.stream().filter(translation -> translation.status() == PUBLISHED)
+                .map(ServiceTranslation::language).toList();
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    SharedPreview sharedPreview(long id) {
+        var template = template(id);
+        var allTranslations = translations.findByTemplateIdOrderByLanguageAsc(id);
+        var cover = media.coverState(SERVICE, id, publishedLanguages(allTranslations));
+        return new SharedPreview(template, wholeObjectRevision(template, allTranslations, cover), cover);
     }
 
     @Transactional
-    long create(String key, int order, String creatorLogin) {
+    long create(String key, int order) {
+        return create(key, order, null, null);
+    }
+
+    @Transactional
+    long create(String key, int order, String creatorLogin, PreparedImage cover) {
         if (blank(key)) {
             throw new CatalogEditException(INVALID_VALUE, "serviceKey");
         }
         try {
-            return templates.saveAndFlush(new ServiceTemplate(key, order, resolveCreator(creatorLogin))).id();
+            long id = templates.saveAndFlush(new ServiceTemplate(key, order, resolveCreator(creatorLogin))).id();
+            media.addCover(SERVICE, id, cover);
+            return id;
         } catch (DataIntegrityViolationException error) {
             if (error.getCause() instanceof ConstraintViolationException violation
                     && "service_template_service_key_key".equals(violation.getConstraintName())) {
@@ -162,11 +182,24 @@ public class ServiceEditorService {
     }
 
     @Transactional
-    void updateShared(long id, String original, int order) {
+    void updateShared(long id, String original, int order, CoverChange change) {
         ServiceTemplate template = lockTemplate(id);
-        requireOriginal(original, sharedRevision(template));
-        // Display order is always an integer and the service key is fixed after creation.
+        var allTranslations = translations.findByTemplateIdOrderByLanguageAsc(id);
+        var published = publishedLanguages(allTranslations);
+        requireOriginal(original, wholeObjectRevision(template, allTranslations, media.coverState(SERVICE, id, published)));
+        media.changeCover(SERVICE, id, published, change);
         template.changeDisplayOrder(order);
+    }
+
+    @Transactional(readOnly = true)
+    DeletePreview deletePreview(long id, TourLanguage language) {
+        ServiceTemplate template = templates.findById(id).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
+        List<ServiceTranslation> allTranslations = translations.findByTemplateIdOrderByLanguageAsc(id);
+        String creatorLogin = template.createdBy() == null ? null : template.createdBy().login();
+        List<String> dependencies = inquiries.existsByServiceId(id) ? List.of("inquiries") : List.of();
+        var published = publishedLanguages(allTranslations);
+        return new DeletePreview(id, resolveTitle(template, allTranslations, language), creatorLogin,
+                wholeObjectRevision(template, allTranslations, media.coverState(SERVICE, id, List.of())), dependencies, published);
     }
 
     @Transactional
@@ -203,26 +236,12 @@ public class ServiceEditorService {
         translation.changeStatus(target);
     }
 
-    @Transactional(readOnly = true)
-    DeletePreview deletePreview(long id, TourLanguage language) {
-        ServiceTemplate template = templates.findById(id).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
-        List<ServiceTranslation> allTranslations = translations.findByTemplateIdOrderByLanguageAsc(id);
-        String creatorLogin = template.createdBy() == null ? null : template.createdBy().login();
-        List<String> dependencies = inquiries.existsByServiceId(id) ? List.of("inquiries") : List.of();
-        List<TourLanguage> published = allTranslations.stream()
-                .filter(translation -> translation.status() == PUBLISHED)
-                .map(ServiceTranslation::language)
-                .toList();
-        return new DeletePreview(id, resolveTitle(template, allTranslations, language), creatorLogin,
-                wholeObjectRevision(template, allTranslations), dependencies, published);
-    }
-
     void delete(long id, String submittedRevision) {
         try {
             writeTx.executeWithoutResult(status -> {
                 ServiceTemplate template = lockTemplate(id);
                 List<ServiceTranslation> allTranslations = translations.findByTemplateIdOrderByLanguageAsc(id);
-                requireOriginal(submittedRevision, wholeObjectRevision(template, allTranslations));
+                requireOriginal(submittedRevision, wholeObjectRevision(template, allTranslations, media.coverState(SERVICE, id, List.of())));
                 if (inquiries.existsByServiceId(id)) {
                     throw new CatalogEditException(DELETE_BLOCKED, "inquiries");
                 }
@@ -236,6 +255,9 @@ public class ServiceEditorService {
             }
             throw error;
         }
+    }
+
+    record SharedPreview(ServiceTemplate template, String revision, CoverState cover) {
     }
 
     private StaffAccount resolveCreator(String creatorLogin) {

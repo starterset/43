@@ -26,7 +26,15 @@ class MediaImage {
     }
 
     MediaImage(long articleId, MediaUpload.PreparedImage cover, Instant now) {
-        blogArticleId = articleId;
+        this(MediaService.CoverOwner.ARTICLE, articleId, cover, now);
+    }
+
+    MediaImage(MediaService.CoverOwner owner, long ownerId, MediaUpload.PreparedImage cover, Instant now) {
+        switch (owner) {
+            case ARTICLE -> blogArticleId = ownerId;
+            case SERVICE -> serviceTemplateId = ownerId;
+            case TOUR -> tourTemplateId = ownerId;
+        }
         role = Role.COVER;
         createdAt = now;
         recordUpload(cover, now);

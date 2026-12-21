@@ -1,8 +1,17 @@
 package am.mghon._43.showcase;
 
+import am.mghon._43.catalog.TourLanguage;
+import am.mghon._43.media.CoverCrop;
+import am.mghon._43.media.CoverEditor;
+import am.mghon._43.media.CoverEditor.CoverLanguage;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.Map;
+import java.util.UUID;
 
 final class ServiceEditorForms {
     private ServiceEditorForms() {
@@ -11,12 +20,16 @@ final class ServiceEditorForms {
     record Create(
             @NotBlank(message = "{editor.validation.required}")
             @Size(max = 100, message = "{editor.validation.size}") String serviceKey,
-            @NotNull(message = "{editor.validation.required}") Integer order) {
+            @NotNull(message = "{editor.validation.required}") Integer order,
+            MultipartFile cover, String coverConfirmation, @Valid CoverCrop crop,
+            UUID coverFormId) implements CoverEditor.Form {
     }
 
     record Shared(
             @NotNull(message = "{editor.validation.required}") Integer order,
-            @NotBlank(message = "{editor.validation.required}") String revision) {
+            @NotBlank(message = "{editor.validation.required}") String revision,
+            MultipartFile cover, String coverConfirmation, @Valid CoverCrop crop,
+            Map<TourLanguage, @Valid CoverLanguage> coverReview) implements CoverEditor.Form {
     }
 
     record Translation(String title, String summary, String description, String callToAction,

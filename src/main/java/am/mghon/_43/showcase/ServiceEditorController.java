@@ -4,6 +4,7 @@ import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.foundation.DeleteConfirmationForm;
 import am.mghon._43.foundation.RichText;
+import am.mghon._43.media.CoverEditor;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -14,9 +15,7 @@ import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.*;
 
 import java.security.Principal;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
+import java.util.*;
 
 import static am.mghon._43.catalog.CatalogEditException.Code.*;
 import static am.mghon._43.catalog.TranslationStatus.PUBLISHED;
@@ -32,8 +31,11 @@ class ServiceEditorController {
 
     private final ServiceEditorService editor;
 
-    ServiceEditorController(ServiceEditorService editor) {
+    private final CoverEditor covers;
+
+    ServiceEditorController(ServiceEditorService editor, CoverEditor covers) {
         this.editor = editor;
+        this.covers = covers;
     }
 
     private static void showError(CatalogEditException error, Model model, HttpServletResponse response) {
@@ -71,43 +73,63 @@ class ServiceEditorController {
 
     @GetMapping("/new")
     String newService(Model model) {
-        model.addAttribute("form", new Create(null, null));
+        UUID formId = UUID.randomUUID();
+        model.addAttribute("coverFormId", formId);
+        model.addAttribute("form", new Create(null, null, null, null, null, formId));
         return sharedPage(null, model);
     }
 
     @PostMapping
     String create(@Valid @ModelAttribute("form") Create form, BindingResult binding,
+                  @RequestParam(required = false) String coverAction,
                   Principal principal, Model model, HttpServletResponse response) {
-        if (!binding.hasErrors()) {
-            try {
-                String creator = principal == null ? null : principal.getName();
-                return "redirect:" + sharedPath(editor.create(form.serviceKey(), form.order(), creator));
-            } catch (CatalogEditException error) {
-                showError(error, model, response);
+        String creator = principal.getName();
+        try {
+            var review = covers.reviewCreation(ROOT, form, binding,
+                    List.of(Optional.ofNullable(form.serviceKey()), Optional.ofNullable(form.order())),
+                    coverAction, creator, model, response);
+            if (review.isPresent()) {
+                return "redirect:" + sharedPath(editor.create(form.serviceKey(), Objects.requireNonNull(form.order()), creator,
+                        review.orElseThrow().approved()));
             }
+        } catch (CatalogEditException error) {
+            showError(error, model, response);
         }
         return sharedPage(null, model);
     }
 
     @GetMapping("/{id}")
     String editShared(@PathVariable long id, Model model) {
-        ServiceTemplate template = editor.template(id);
-        model.addAttribute("form", new Shared(template.displayOrder(), sharedRevision(template)));
-        return sharedPage(template, model);
+        var current = editor.sharedPreview(id);
+        model.addAttribute("form", new Shared(current.template().displayOrder(), current.revision(),
+                null, null, null, null));
+        covers.showCurrent(current.cover(), model);
+        return sharedPage(current.template(), model);
     }
 
-    @PostMapping("/{id}")
-    String updateShared(@PathVariable long id, @Valid @ModelAttribute("form") Shared form, BindingResult binding,
-                        Model model, HttpServletResponse response) {
-        if (!binding.hasErrors()) {
-            try {
-                editor.updateShared(id, form.revision(), form.order());
+    @PostMapping({"/{id}", "/{id}/media/cover", "/{id}/media/cover/{operation:remove}"})
+    String updateShared(@PathVariable long id, @PathVariable(required = false) String operation,
+                        @Valid @ModelAttribute("form") Shared form, BindingResult binding,
+                        @RequestParam(required = false) String coverAction,
+                        Principal principal, Model model, HttpServletResponse response) {
+        String creator = principal.getName();
+        SharedPreview current;
+        try {
+            current = editor.sharedPreview(id);
+            var change = covers.reviewUpdate(ROOT, id, form, binding, Optional.ofNullable(form.order()),
+                    operation == null ? coverAction : operation, creator, current.revision(), current.cover(),
+                    model, response);
+            if (change.isPresent()) {
+                editor.updateShared(id, form.revision(), Objects.requireNonNull(form.order()), change.orElseThrow());
                 return "redirect:" + sharedPath(id);
-            } catch (CatalogEditException error) {
-                showError(error, model, response);
             }
+        } catch (CatalogEditException error) {
+            covers.failed(form, creator, error, model);
+            showError(error, model, response);
+            current = editor.sharedPreview(id);
         }
-        return sharedPage(editor.template(id), model);
+        covers.showCurrent(current.cover(), model);
+        return sharedPage(current.template(), model);
     }
 
     @GetMapping("/{id}/delete")
@@ -189,6 +211,8 @@ class ServiceEditorController {
         model.addAttribute("template", template);
         model.addAttribute("path", template == null ? ROOT + "/new" : sharedPath(template.id()));
         model.addAttribute("action", template == null ? ROOT : sharedPath(template.id()));
+        model.addAttribute("coverActionPath", model.getAttribute("action"));
+        model.addAttribute("coverSourcePath", ROOT + "/cover-source");
         if (template != null) {
             model.addAttribute("creatorLogin", editor.creatorLogin(template.id()));
             model.addAttribute("deletePath", sharedPath(template.id()) + "/delete");

@@ -1,5 +1,6 @@
 package am.mghon._43.media;
 
+import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.catalog.TranslationStatus;
 import am.mghon._43.foundation.EditorRevision;
@@ -9,10 +10,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.function.Function;
 import java.util.stream.Collectors;
+
+import static am.mghon._43.catalog.CatalogEditException.Code.INVALID_VALUE;
+import static am.mghon._43.catalog.CatalogEditException.Code.STALE_EDIT;
 
 @Service
 public class MediaService {
@@ -30,14 +32,14 @@ public class MediaService {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public void addArticleCover(long articleId, MediaUpload.PreparedImage cover) {
-        var image = images.save(new MediaImage(articleId, cover, Instant.now()));
-        storage.store(image, cover);
+    public void addCover(CoverOwner owner, long id, MediaUpload.PreparedImage cover) {
+        if (cover != null) {
+            var image = images.save(new MediaImage(owner, id, cover, Instant.now()));
+            storage.store(image, cover);
+        }
     }
 
-    @Transactional(propagation = Propagation.MANDATORY)
-    public void replaceArticleCover(long articleId, MediaUpload.PreparedImage cover, List<CoverText> reviewed) {
-        var image = images.findByBlogArticleIdAndRole(articleId, MediaImage.Role.COVER).orElseThrow();
+    private void replaceCover(MediaImage image, MediaUpload.PreparedImage cover, List<CoverText> reviewed) {
         image.recordUpload(cover, Instant.now());
         storage.replace(image, cover);
         for (var text : reviewed) {
@@ -46,31 +48,72 @@ public class MediaService {
         }
     }
 
-    @Transactional(propagation = Propagation.MANDATORY)
-    public boolean removeArticleCover(long articleId) {
-        return images.deleteByBlogArticleIdAndRole(articleId, MediaImage.Role.COVER) == 1;
-    }
-
-    public Map<TourLanguage, CoverText> articleCoverText(long articleId) {
-        return translations.findArticleMetadata(articleId, MediaImage.Role.COVER).stream()
-                .map(metadata -> new CoverText(metadata.id.language(), metadata.altText,
-                        metadata.caption == null ? "" : metadata.caption))
-                .collect(Collectors.toMap(CoverText::language, Function.identity()));
-    }
-
-    public Optional<String> articleCoverRevision(long articleId) {
-        var coverVariants = variants.findArticleVariants(articleId, MediaImage.Role.COVER);
-        if (coverVariants.isEmpty()) {
-            return Optional.empty();
-        }
-        var localized = translations.findArticleMetadata(articleId, MediaImage.Role.COVER).stream()
-                .map(metadata -> EditorRevision.revision(metadata.id.language(), metadata.altText, metadata.caption))
-                .toList();
-        return Optional.of(EditorRevision.revision(coverVariants, localized));
-    }
-
     public Optional<VariantMetadata> articleCover(long articleId) {
         return variants.findArticleCover(articleId, MediaImage.Role.COVER, MediaVariantKind.DETAIL);
+    }
+
+    private Optional<MediaImage> coverImage(CoverOwner owner, long id) {
+        return switch (owner) {
+            case ARTICLE -> images.findByBlogArticleIdAndRole(id, MediaImage.Role.COVER);
+            case SERVICE -> images.findByServiceTemplateIdAndRole(id, MediaImage.Role.COVER);
+            case TOUR -> images.findByTourTemplateIdAndRole(id, MediaImage.Role.COVER);
+        };
+    }
+
+    public CoverState coverState(CoverOwner owner, long id, List<TourLanguage> published) {
+        var current = coverImage(owner, id);
+        if (current.isEmpty()) {
+            return new CoverState(Optional.empty(), List.of(), Optional.empty());
+        }
+        var image = current.orElseThrow();
+        var allVariants = variants.findVariants(image.id);
+        var metadata = translations.findByIdImageIdOrderByIdLanguage(image.id);
+        var stored = metadata.stream().collect(Collectors.toMap(text -> text.id.language(),
+                text -> new CoverText(text.id.language(), text.altText, text.caption == null ? "" : text.caption)));
+        var publishedText = published.stream()
+                .map(language -> stored.getOrDefault(language, new CoverText(language, "", ""))).toList();
+        var detail = allVariants.stream().filter(variant -> variant.kind() == MediaVariantKind.DETAIL).findFirst();
+        var localized = metadata.stream()
+                .map(text -> EditorRevision.revision(text.id.language(), text.altText, text.caption)).toList();
+        return new CoverState(detail, publishedText, Optional.of(EditorRevision.revision(
+                image.id, image.displayOrder, image.role, image.sourceSha256, image.modifiedAt, allVariants, localized)));
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void changeCover(CoverOwner owner, long id, List<TourLanguage> published, CoverChange change) {
+        if (change.approved() == null && !change.remove()) {
+            return;
+        }
+        var current = coverImage(owner, id);
+        if (change.remove()) {
+            if (change.approved() != null || current.isEmpty()
+                    || images.deleteCoverById(current.orElseThrow().id) != 1) {
+                throw new CatalogEditException(INVALID_VALUE, "cover");
+            }
+        } else if (current.isEmpty()) {
+            addCover(owner, id, change.approved());
+        } else {
+            if (!published.equals(change.reviewed().stream().map(CoverText::language).toList())) {
+                throw new CatalogEditException(STALE_EDIT);
+            }
+            if ((!published.isEmpty() && !change.acknowledged()) || change.reviewed().stream()
+                    .anyMatch(text -> text.altText().length() > 250 || text.caption().length() > 500)) {
+                throw new CatalogEditException(INVALID_VALUE, "cover");
+            }
+            replaceCover(current.orElseThrow(), change.approved(), change.reviewed());
+        }
+    }
+
+    public enum CoverOwner {
+        ARTICLE, SERVICE, TOUR
+    }
+
+    public record CoverState(Optional<VariantMetadata> detail, List<CoverText> publishedText,
+                             Optional<String> revision) {
+    }
+
+    public record CoverChange(MediaUpload.PreparedImage approved, List<CoverText> reviewed,
+                              boolean acknowledged, boolean remove) {
     }
 
     public String altText(long imageId, TourLanguage language) {
