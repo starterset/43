@@ -29,21 +29,30 @@
       }
     },
     {
-      "code": "dev-budget-value",
+      "code": "dev-budget-low",
       "category": "BUDGET_BAND",
       "labels": {
-        "HY": "Հասանելի բյուջե",
-        "EN": "Value budget",
-        "RU": "Экономный бюджет"
+        "HY": "Խնայող",
+        "EN": "Budget",
+        "RU": "Экономный"
       }
     },
     {
-      "code": "dev-budget-comfort",
+      "code": "dev-budget-mid",
       "category": "BUDGET_BAND",
       "labels": {
-        "HY": "Հարմարավետ բյուջե",
-        "EN": "Comfort budget",
-        "RU": "Комфортный бюджет"
+        "HY": "Միջին",
+        "EN": "Mid-range",
+        "RU": "Средний"
+      }
+    },
+    {
+      "code": "dev-budget-high",
+      "category": "BUDGET_BAND",
+      "labels": {
+        "HY": "Բարձր",
+        "EN": "High-range",
+        "RU": "Высокий"
       }
     },
     {
@@ -67,13 +76,24 @@
   ],
   "destinations": [
     {
-      "key": "dev-region-arpi-highlands",
+      "key": "dev-region-europe",
       "names": {
-        "HY": "Արփիի բարձրավանդակ",
-        "EN": "Arpi Highlands",
-        "RU": "Нагорье Арпи"
+        "HY": "Եվրոպա",
+        "EN": "Europe",
+        "RU": "Европа"
       },
       "displayOrder": 10,
+      "countries": [
+      ]
+    },
+    {
+      "key": "dev-region-armenia",
+      "names": {
+        "HY": "Հայաստան",
+        "EN": "Armenia",
+        "RU": "Армения"
+      },
+      "displayOrder": 1,
       "countries": [
         {
           "key": "dev-country-armenia",
@@ -82,37 +102,27 @@
             "EN": "Armenia",
             "RU": "Армения"
           },
-          "displayOrder": 10,
+          "displayOrder": 1,
           "subregions": [
             {
-              "key": "dev-subregion-shirak",
+              "key": "dev-subregion-aragatsotn",
               "names": {
-                "HY": "Շիրակի սարահարթ",
-                "EN": "Shirak Plateau",
-                "RU": "Ширакское плато"
+                "HY": "Արագածոտնի մարզ",
+                "EN": "Aragatsotn Province",
+                "RU": "регион Арагацотн"
               },
               "displayOrder": 10
             }
           ]
-        },
-        {
-          "key": "dev-country-georgia",
-          "names": {
-            "HY": "Վրաստան",
-            "EN": "Georgia",
-            "RU": "Грузия"
-          },
-          "displayOrder": 20,
-          "subregions": []
         }
       ]
     },
     {
-      "key": "dev-region-black-sea-trails",
+      "key": "dev-region-black-sea",
       "names": {
-        "HY": "Սևծովյան արահետներ",
-        "EN": "Black Sea Trails",
-        "RU": "Черноморские тропы"
+        "HY": "Սև ծով",
+        "EN": "Black Sea",
+        "RU": "Чёрное море"
       },
       "displayOrder": 20,
       "countries": [
@@ -124,6 +134,16 @@
             "RU": "Турция"
           },
           "displayOrder": 10,
+          "subregions": []
+        },
+        {
+          "key": "dev-country-georgia",
+          "names": {
+            "HY": "Վրաստան",
+            "EN": "Georgia",
+            "RU": "Грузия"
+          },
+          "displayOrder": 20,
           "subregions": []
         },
         {
@@ -139,11 +159,11 @@
       ]
     },
     {
-      "key": "dev-region-mediterranean-routes",
+      "key": "dev-region-mediterranean",
       "names": {
-        "HY": "Միջերկրածովյան ուղիներ",
-        "EN": "Mediterranean Routes",
-        "RU": "Средиземноморские маршруты"
+        "HY": "Միջերկրական ծով",
+        "EN": "Mediterranean Sea",
+        "RU": "Средиземное море"
       },
       "displayOrder": 30,
       "countries": [
@@ -202,7 +222,7 @@
   },
   "tours": [
     {
-      "key": "dev-tour-ararat-level-b",
+      "key": "dev-tour-aragats",
       "featured": true,
       "pace": "MODERATE",
       "months": [
@@ -210,19 +230,19 @@
       ],
       "tags": [
         "dev-interest-hiking",
-        "dev-budget-comfort",
+        "dev-budget-mid",
         "dev-group-small-party"
       ],
       "countries": [
         "dev-country-armenia"
       ],
       "subregions": [
-        "dev-subregion-shirak"
+        "dev-subregion-aragatsotn"
       ],
       "titles": {
-        "HY": "Արարատի լեռնային ուղին",
-        "EN": "Ararat ridge trail",
-        "RU": "Тропа хребта Арарат"
+        "HY": "Արագածի հյուսիսային գագաթ",
+        "EN": "Northern Peak of Aragats",
+        "RU": "Северная вершина Арагаца"
       },
       "statuses": {
         "HY": "PUBLISHED",
@@ -283,7 +303,7 @@
       ],
       "tags": [
         "dev-interest-culture",
-        "dev-budget-value",
+        "dev-budget-low",
         "dev-group-family"
       ],
       "countries": [
@@ -318,7 +338,7 @@
       ],
       "tags": [
         "dev-interest-hiking",
-        "dev-budget-value",
+        "dev-budget-low",
         "dev-group-small-party"
       ],
       "countries": [
@@ -358,7 +378,7 @@
       ],
       "tags": [
         "dev-interest-culture",
-        "dev-budget-comfort",
+        "dev-budget-mid",
         "dev-group-family"
       ],
       "countries": [
@@ -398,7 +418,7 @@
       ],
       "tags": [
         "dev-interest-nature",
-        "dev-budget-comfort",
+        "dev-budget-mid",
         "dev-group-small-party"
       ],
       "countries": [
@@ -415,8 +435,10 @@
         "EN": "PUBLISHED",
         "RU": "PUBLISHED"
       },
-      "rates": [],
-      "options": []
+      "rates": [
+      ],
+      "options": [
+      ]
     },
     {
       "key": "dev-tour-apennine-wildflowers",
@@ -427,7 +449,7 @@
       ],
       "tags": [
         "dev-interest-nature",
-        "dev-budget-value",
+        "dev-budget-low",
         "dev-group-small-party"
       ],
       "countries": [
@@ -463,7 +485,7 @@
       "tags": [
         "dev-interest-hiking",
         "dev-interest-culture",
-        "dev-budget-comfort",
+        "dev-budget-mid",
         "dev-group-family"
       ],
       "countries": [
@@ -499,7 +521,7 @@
       ],
       "tags": [
         "dev-interest-culture",
-        "dev-budget-value",
+        "dev-budget-low",
         "dev-group-family"
       ],
       "countries": [],
@@ -514,8 +536,10 @@
         "EN": "DRAFT",
         "RU": "DRAFT"
       },
-      "rates": [],
-      "options": []
+      "rates": [
+      ],
+      "options": [
+      ]
     },
     {
       "key": "dev-tour-lake-morning",
@@ -527,7 +551,7 @@
       ],
       "tags": [
         "dev-interest-nature",
-        "dev-budget-value",
+        "dev-budget-low",
         "dev-group-family"
       ],
       "countries": [
@@ -562,7 +586,7 @@
       ],
       "tags": [
         "dev-interest-culture",
-        "dev-budget-comfort",
+        "dev-budget-mid",
         "dev-group-small-party"
       ],
       "countries": [
@@ -599,7 +623,7 @@
       "tags": [
         "dev-interest-hiking",
         "dev-interest-nature",
-        "dev-budget-value",
+        "dev-budget-low",
         "dev-group-small-party"
       ],
       "countries": [
@@ -636,7 +660,7 @@
       "tags": [
         "dev-interest-culture",
         "dev-interest-nature",
-        "dev-budget-comfort",
+        "dev-budget-mid",
         "dev-group-family"
       ],
       "countries": [
@@ -674,7 +698,7 @@
       ],
       "tags": [
         "dev-interest-hiking",
-        "dev-budget-value",
+        "dev-budget-low",
         "dev-group-small-party"
       ],
       "countries": [
@@ -710,7 +734,7 @@
       ],
       "tags": [
         "dev-interest-culture",
-        "dev-budget-value",
+        "dev-budget-low",
         "dev-group-family"
       ],
       "countries": [

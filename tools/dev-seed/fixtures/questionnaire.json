@@ -7,8 +7,9 @@
     "relaxed": "1.0",
     "moderate": "1.0",
     "active": "1.0",
-    "dev-budget-value": "1.0",
-    "dev-budget-comfort": "1.0",
+    "dev-budget-low": "1.0",
+    "dev-budget-mid": "1.0",
+    "dev-budget-high": "1.0",
     "dev-group-family": "1.0",
     "dev-group-small-party": "1.0"
   },
@@ -185,7 +186,7 @@
       },
       "options": [
         {
-          "key": "dev-budget-value",
+          "key": "dev-budget-low",
           "order": 10,
           "active": true,
           "labels": {
@@ -195,13 +196,13 @@
           },
           "mappings": [
             {
-              "tagCode": "dev-budget-value",
+              "tagCode": "dev-budget-low",
               "weight": "1.0"
             }
           ]
         },
         {
-          "key": "dev-budget-comfort",
+          "key": "dev-budget-mid",
           "order": 20,
           "active": true,
           "labels": {
@@ -211,7 +212,7 @@
           },
           "mappings": [
             {
-              "tagCode": "dev-budget-comfort",
+              "tagCode": "dev-budget-mid",
               "weight": "1.0"
             }
           ]
@@ -227,7 +228,7 @@
           },
           "mappings": [
             {
-              "tagCode": "dev-budget-comfort",
+              "tagCode": "dev-budget-mid",
               "weight": "0.0"
             }
           ]
@@ -323,17 +324,17 @@
           "mappings": []
         },
         {
-          "key": "dev-region-arpi",
+          "key": "dev-region-europe",
           "order": 20,
           "active": true,
           "labels": {
-            "HY": "Արփիի բարձրավանդակ",
-            "EN": "Arpi Highlands",
-            "RU": "Нагорье Арпи"
+            "HY": "Եվրոպա",
+            "EN": "Europe",
+            "RU": "Европа"
           },
           "target": {
             "kind": "region",
-            "key": "dev-region-arpi-highlands"
+            "key": "dev-region-europe"
           },
           "mappings": []
         },
@@ -349,21 +350,6 @@
           "target": {
             "kind": "country",
             "key": "dev-country-armenia"
-          },
-          "mappings": []
-        },
-        {
-          "key": "dev-subregion-shirak",
-          "order": 40,
-          "active": true,
-          "labels": {
-            "HY": "Շիրակի սարահարթ",
-            "EN": "Shirak Plateau",
-            "RU": "Ширакское плато"
-          },
-          "target": {
-            "kind": "subregion",
-            "key": "dev-subregion-shirak"
           },
           "mappings": []
         }
@@ -395,7 +381,7 @@
           "dev-pace-moderate"
         ],
         "dev-budget": [
-          "dev-budget-comfort"
+          "dev-budget-mid"
         ],
         "dev-group-type": [
           "dev-group-family"
@@ -407,7 +393,7 @@
       },
       "expectedTourKeys": [
         "dev-tour-highland-crossing",
-        "dev-tour-ararat-level-b",
+        "dev-tour-aragats",
         "dev-tour-lake-morning"
       ],
       "expectedScores": [
