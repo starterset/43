@@ -7,6 +7,9 @@ import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.media.ImageMarkers;
 import am.mghon._43.media.InlineImageService;
+import am.mghon._43.media.InlineImageService.GalleryAction;
+import am.mghon._43.media.InlineImageService.GalleryField;
+import am.mghon._43.media.InlineImageService.GalleryResult;
 import am.mghon._43.media.MediaService;
 import am.mghon._43.media.MediaService.CoverChange;
 import am.mghon._43.media.MediaService.CoverState;
@@ -345,8 +348,8 @@ public class BlogEditorService {
     }
 
     @Transactional
-    void addArticleBodyImage(long id, TourLanguage language, String original,
-                             PreparedImage prepared, String altText, String caption) {
+    String addArticleBodyImage(long id, TourLanguage language, String original,
+                               PreparedImage prepared, String altText, String caption) {
         lockArticle(id);
         var current = currentTranslation(id, language);
         requireOriginal(original, translationRevision(id, current.map(TranslationValues::from)));
@@ -354,6 +357,7 @@ public class BlogEditorService {
             throw new IllegalStateException("Inline image service is not configured");
         }
         inlineImages.addArticleImage(id, language, prepared, altText, caption);
+        return translationRevision(id, current.map(TranslationValues::from));
     }
 
     record TranslationPreview(Optional<TranslationValues> values, String revision) {
@@ -366,6 +370,20 @@ public class BlogEditorService {
     }
 
     record Copy(String title, String summary, String body) {
+    }
+
+    @Transactional
+    GalleryResult manageGallery(long id, TourLanguage language, String original, GalleryAction action,
+                                long imageId, String confirmation, Map<String, String> submittedFields,
+                                Map<Long, String> captions) {
+        lockArticle(id);
+        var values = currentTranslation(id, language).map(TranslationValues::from);
+        String currentRevision = translationRevision(id, values);
+        requireOriginal(original, currentRevision);
+        return inlineImages.manageGallery(ARTICLE, id, language, action, imageId, confirmation, currentRevision,
+                submittedFields, captions, () -> translations.findByArticleIdOrderByLanguageAsc(id).stream()
+                        .map(translation -> new GalleryField(translation.language(), "body", translation.body())).toList(),
+                () -> translationRevision(id, values));
     }
 
     record TranslationValues(TranslationStatus status, Copy copy) {

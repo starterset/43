@@ -3,6 +3,7 @@ package am.mghon._43.catalog;
 import am.mghon._43.foundation.DeleteConfirmationForm;
 import am.mghon._43.media.CoverEditor;
 import am.mghon._43.media.InlineImageService;
+import am.mghon._43.media.InlineImageService.GalleryAction;
 import am.mghon._43.media.MediaService;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -52,11 +53,11 @@ class CatalogEditorController {
         this.inlineImages = inlineImages;
     }
 
-    private static TranslationForm translationForm(Optional<TranslationValues> current) {
+    private static TranslationForm translationForm(Optional<TranslationValues> current, String revision) {
         TranslationCopy copy = current.map(TranslationValues::copy)
                 .orElseGet(() -> new TranslationCopy("", "", "", "", ""));
         return new TranslationForm(copy.title(), copy.summary(), copy.whomItSuits(),
-                copy.signatureExperience(), copy.itinerary(), translationRevision(current));
+                copy.signatureExperience(), copy.itinerary(), revision);
     }
 
     private static TourLanguage editorLanguage(Locale locale) {
@@ -98,10 +99,9 @@ class CatalogEditorController {
         }
     }
 
-    private static String translationRevision(Optional<TranslationValues> values) {
-        return values.map(value -> revision(value.status(), value.copy().title(), value.copy().summary(),
-                        value.copy().whomItSuits(), value.copy().signatureExperience(), value.copy().itinerary()))
-                .orElseGet(() -> revision());
+    private String translationRevision(long id, Optional<TranslationValues> current) {
+        return InlineImageService.withBodyRevision(copyRevision(current),
+                inlineImages.bodyRevision(MediaService.CoverOwner.TOUR, id));
     }
 
     private static String rateRevision(RateValues values) {
@@ -434,18 +434,62 @@ class CatalogEditorController {
 
     @PostMapping("/tours/{id}/translations/{language}")
     String saveTranslation(@PathVariable long id, @PathVariable TourLanguage language,
-                           @Valid @ModelAttribute("form") TranslationForm form, BindingResult binding, Model model) {
+                           @Valid @ModelAttribute("form") TranslationForm form, BindingResult binding, Model model,
+                           HttpServletResponse response) {
         var current = queries.translation(id, language);
         if (!binding.hasErrors()) {
             try {
-                requireRevision(form.revision(), translationRevision(current));
-                tours.saveTranslation(id, language, current, form.copy(), form.inlineAltTexts(), form.inlineCaptions());
+                requireRevision(form.revision(), translationRevision(id, current));
+                tours.saveTranslation(id, language, form.revision(), form.copy(), form.inlineAltTexts(), form.inlineCaptions());
                 return redirect(translationPath(id, language));
             } catch (CatalogEditException error) {
                 showError(error, model);
+                if (error.code() == STALE_EDIT) {
+                    response.setStatus(HttpStatus.CONFLICT.value());
+                    model.addAttribute("reloadRequired", true);
+                }
             }
         }
         return translationPage(id, language, current, model);
+    }
+
+    @PostMapping("/tours/{id}/translations/{language}/gallery/{imageId}/{action}")
+    String manageGallery(@PathVariable long id, @PathVariable TourLanguage language, @PathVariable long imageId,
+                         @PathVariable GalleryAction action, @ModelAttribute("form") TranslationForm form,
+                         BindingResult binding, @RequestParam(required = false) String galleryConfirmation,
+                         @RequestHeader(name = "HX-Request", defaultValue = "false") boolean htmx,
+                         Model model, HttpServletResponse response) {
+        response.setHeader("Cache-Control", "private, no-store");
+        if (!binding.hasErrors()) {
+            try {
+                var result = tours.manageGallery(id, language, form.revision(), action, imageId, galleryConfirmation,
+                        Map.of("title", Objects.toString(form.title(), ""),
+                                "summary", Objects.toString(form.summary(), ""),
+                                "whomItSuits", Objects.toString(form.whomItSuits(), ""),
+                                "signatureExperience", Objects.toString(form.signatureExperience(), ""),
+                                "itinerary", Objects.toString(form.itinerary(), "")),
+                        form.inlineCaptions());
+                model.addAttribute("form", new TranslationForm(form.title(), form.summary(), form.whomItSuits(),
+                        form.signatureExperience(), form.itinerary(), result.retained(form.inlineAltTexts(), imageId),
+                        result.retained(form.inlineCaptions(), imageId), result.revision()));
+                model.addAttribute("galleryResult", result);
+                model.addAttribute("galleryImageId", imageId);
+                if (action == GalleryAction.CONFIRM && !result.references().isEmpty()) {
+                    response.setStatus(HttpStatus.CONFLICT.value());
+                }
+            } catch (CatalogEditException error) {
+                if (error.code() != STALE_EDIT) {
+                    throw error;
+                }
+                response.setStatus(HttpStatus.CONFLICT.value());
+                model.addAttribute("reloadRequired", true);
+            }
+        } else {
+            model.addAttribute("galleryInvalid", true);
+        }
+        model.addAttribute("galleryRequest", true);
+        String page = translationPage(id, language, queries.translation(id, language), model);
+        return htmx ? page + " :: gallery" : page;
     }
 
     @PostMapping("/tours/{id}/translations/{language}/{action:publish|withdraw}")
@@ -454,13 +498,9 @@ class CatalogEditorController {
         var current = queries.translation(id, language);
         if (!binding.hasErrors()) {
             try {
-                requireRevision(form.revision(), translationRevision(current));
-                var original = current.orElseThrow(() -> new CatalogEditException(INVALID_TRANSITION));
-                if ("publish".equals(action)) {
-                    tours.publishTranslation(id, language, original);
-                } else {
-                    tours.withdrawTranslation(id, language, original);
-                }
+                requireRevision(form.revision(), translationRevision(id, current));
+                current.orElseThrow(() -> new CatalogEditException(INVALID_TRANSITION));
+                tours.transitionTranslation(id, language, form.revision(), "publish".equals(action));
                 return redirect(translationPath(id, language));
             } catch (CatalogEditException error) {
                 showError(error, model);
@@ -474,12 +514,13 @@ class CatalogEditorController {
         model.addAttribute("templateId", id);
         model.addAttribute("path", translationPath(id, language));
         model.addAttribute("translationStatus", current.map(TranslationValues::status).orElse(null));
-        model.addAttribute("currentRevision", translationRevision(current));
+        String revision = translationRevision(id, current);
+        model.addAttribute("currentRevision", revision);
         TranslationForm form;
         if (model.getAttribute("form") instanceof TranslationForm submitted) {
             form = submitted;
         } else {
-            form = translationForm(current);
+            form = translationForm(current, revision);
             model.addAttribute("form", form);
         }
         var copy = form.copy().sanitized();

@@ -5,12 +5,7 @@ import org.jsoup.Jsoup;
 import org.jsoup.nodes.Element;
 import org.jsoup.nodes.TextNode;
 
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -36,8 +31,7 @@ public final class ImageMarkers {
             if (!containsCandidate(text)) {
                 continue;
             }
-            if (!paragraph.normalName().equals("p")
-                    || paragraph.childNodes().stream().anyMatch(node -> !(node instanceof TextNode))) {
+            if (!isMarkerParagraph(paragraph)) {
                 throw invalid(field);
             }
             Matcher marker = MARKER.matcher(trimWhitespace(text));
@@ -65,6 +59,21 @@ public final class ImageMarkers {
                     && paragraph.childNodes().stream().allMatch(TextNode.class::isInstance);
         }).toList().forEach(Element::remove);
         return new Parsed(imageIds, hasVisibleText(body.wholeText()), body.html());
+    }
+
+    static boolean references(String html, long imageId, boolean submitted) {
+        var body = Jsoup.parseBodyFragment(html == null ? "" : html).body();
+        String marker = "[image:" + imageId + "]";
+        if (submitted) {
+            return body.wholeText().contains(marker);
+        }
+        return body.children().stream().anyMatch(paragraph -> isMarkerParagraph(paragraph)
+                && trimWhitespace(paragraph.wholeText()).equals(marker));
+    }
+
+    private static boolean isMarkerParagraph(Element element) {
+        return element.normalName().equals("p")
+                && element.childNodes().stream().allMatch(TextNode.class::isInstance);
     }
 
     public static String removeMarkers(String sanitizedHtml) {

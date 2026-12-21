@@ -12,6 +12,7 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.Consumer;
 
 @Service
 public class MediaPreviewConfirmation {
@@ -45,8 +46,8 @@ public class MediaPreviewConfirmation {
     }
 
     public Review reviewInline(MultipartFile file, String submitted, String editor, Long owner,
-                               String revision, Object formValues, boolean previewRequested) {
-        var image = uploads.prepareInline(file);
+                               String revision, Object formValues, boolean previewRequested, Consumer<String> checkSource) {
+        var image = uploads.prepareInline(file, checkSource);
         if (image == null) {
             if (previewRequested || (submitted != null && !submitted.isBlank())) {
                 throw new ImageUpload.InvalidImage("reselect");

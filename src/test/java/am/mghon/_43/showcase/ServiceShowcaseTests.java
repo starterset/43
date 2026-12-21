@@ -242,33 +242,11 @@ class ServiceShowcaseTests {
                         "/callback?serviceId=" + visa.id() + "&amp;lang=en\">Request a callback</a>")));
     }
 
-    @Test
-    void shouldRenderOnlyReferencedPublishedServiceImagesAndServeTheirPublicVariants() throws Exception {
-        var visa = templates.save(new ServiceTemplate("visa", 0));
-        var translation = publish(visa, EN, "Visa");
-        long imageId = media.addBodyImage(MediaService.CoverOwner.SERVICE, visa.id(), EN, inlineImage(),
-                "Visa document checklist", "Keep documents together");
-        long unreferencedImageId = media.addBodyImage(MediaService.CoverOwner.SERVICE, visa.id(), EN, inlineImage(),
-                "Unreferenced photograph", null);
-        translation.changeCopy(translation.title(), translation.summary(),
-                "<p>Prepare for the appointment.</p><p>[image:" + imageId + "]</p>", translation.callToAction());
-
-        String html = mvc.perform(get("/services/{id}", visa.id()).param("lang", "en"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        var document = Jsoup.parse(html);
-        var figure = document.selectFirst("figure.rich-text-figure");
-        assertThat(figure).isNotNull();
-        assertThat(figure.selectFirst("img").attr("alt")).isEqualTo("Visa document checklist");
-        assertThat(figure.selectFirst("figcaption").text()).isEqualTo("Keep documents together");
-        assertThat(document.text()).doesNotContain("[image:");
-
-        var referencedVariant = media.bodyImages(MediaService.CoverOwner.SERVICE, visa.id(), EN).getFirst()
-                .variants().getFirst();
-        mvc.perform(get(referencedVariant.publicUrl())).andExpect(status().isOk())
-                .andExpect(content().bytes(inlineBytes()));
-        var unreferencedVariant = media.bodyImage(MediaService.CoverOwner.SERVICE, visa.id(), unreferencedImageId, EN)
-                .orElseThrow().variants().getFirst();
-        mvc.perform(get(unreferencedVariant.publicUrl())).andExpect(status().isNotFound());
+    private static MediaUpload.PreparedImage inlineImage(String sourceDigest) {
+        byte[] bytes = inlineBytes();
+        return new MediaUpload.PreparedImage(bytes.length, sourceDigest, false, List.of(
+                new MediaUpload.Variant(MediaVariantKind.INLINE_SMALL, 640, 800, 80, bytes),
+                new MediaUpload.Variant(MediaVariantKind.INLINE, 1280, 1600, 80, bytes)), null);
     }
 
     @Test
@@ -352,11 +330,33 @@ class ServiceShowcaseTests {
         return translations.save(translation);
     }
 
-    private static MediaUpload.PreparedImage inlineImage() {
-        byte[] bytes = inlineBytes();
-        return new MediaUpload.PreparedImage(bytes.length, "a".repeat(64), false, List.of(
-                new MediaUpload.Variant(MediaVariantKind.INLINE_SMALL, 640, 800, 80, bytes),
-                new MediaUpload.Variant(MediaVariantKind.INLINE, 1280, 1600, 80, bytes)), null);
+    @Test
+    void shouldRenderOnlyReferencedPublishedServiceImagesAndServeTheirPublicVariants() throws Exception {
+        var visa = templates.save(new ServiceTemplate("visa", 0));
+        var translation = publish(visa, EN, "Visa");
+        long imageId = media.addBodyImage(MediaService.CoverOwner.SERVICE, visa.id(), EN, inlineImage("a".repeat(64)),
+                "Visa document checklist", "Keep documents together");
+        long unreferencedImageId = media.addBodyImage(MediaService.CoverOwner.SERVICE, visa.id(), EN, inlineImage("b".repeat(64)),
+                "Unreferenced photograph", null);
+        translation.changeCopy(translation.title(), translation.summary(),
+                "<p>Prepare for the appointment.</p><p>[image:" + imageId + "]</p>", translation.callToAction());
+
+        String html = mvc.perform(get("/services/{id}", visa.id()).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var document = Jsoup.parse(html);
+        var figure = document.selectFirst("figure.rich-text-figure");
+        assertThat(figure).isNotNull();
+        assertThat(figure.selectFirst("img").attr("alt")).isEqualTo("Visa document checklist");
+        assertThat(figure.selectFirst("figcaption").text()).isEqualTo("Keep documents together");
+        assertThat(document.text()).doesNotContain("[image:");
+
+        var referencedVariant = media.bodyImages(MediaService.CoverOwner.SERVICE, visa.id(), EN).getFirst()
+                .variants().getFirst();
+        mvc.perform(get(referencedVariant.publicUrl())).andExpect(status().isOk())
+                .andExpect(content().bytes(inlineBytes()));
+        var unreferencedVariant = media.bodyImage(MediaService.CoverOwner.SERVICE, visa.id(), unreferencedImageId, EN)
+                .orElseThrow().variants().getFirst();
+        mvc.perform(get(unreferencedVariant.publicUrl())).andExpect(status().isNotFound());
     }
 
     private static byte[] inlineBytes() {

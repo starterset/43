@@ -12,10 +12,10 @@
     </div>
     <form class="space-y-4" method="post" th:action="@{${path}}"
           th:attr="enctype=${inlineImagePath != null ? 'multipart/form-data' : null}" th:object="${form}">
-        <input th:field="*{revision}" type="hidden">
+        <input th:field="*{revision}" th:if="${inlineImages == null}" type="hidden">
         <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
         <div>
-            <label for="title" th:text="#{editor.field.title}"></label>
+            <label th:for="'title'" th:text="#{editor.field.title}"></label>
             <input class="field" th:attr="aria-invalid=${#fields.hasErrors('title') or (errorFields != null and errorFields.contains('title')) ? true : null},
                             aria-describedby=${#fields.hasErrors('title') ? 'editor-error-title' : ((errorFields != null and errorFields.contains('title')) ? 'editor-domain-error' : null)}"
                    th:field="*{title}">
@@ -136,16 +136,56 @@
                       th:field="*{__${field}__}"></textarea>
             <th:block th:replace="~{editor/layout :: fieldError(${field})}"></th:block>
         </div>
-        <section class="space-y-2"
-                 th:if="${inlineImagePath != null or (inlineImages != null and !#lists.isEmpty(inlineImages))}">
+        <section class="space-y-2" hx-encoding="multipart/form-data" hx-include="closest form" hx-select="#inline-gallery"
+                 hx-select-oob="unset" hx-swap="outerHTML" hx-sync="closest form:drop"
+                 hx-target="#inline-gallery" id="inline-gallery" th:fragment="gallery"
+                 th:if="${inlineImages != null}">
+            <input id="revision" name="revision" th:value="${form.revision}" type="hidden">
+            <div class="field-error" role="alert"
+                 th:if="${reloadRequired == true and (galleryRequest == true or inlineImageError != null)}">
+                <p th:text="#{editor.error.STALE_EDIT}"></p>
+                <a class="underline" th:href="@{${path}}" th:text="#{editor.reload}"></a>
+            </div>
+            <div class="space-y-2" th:if="${reloadRequired == true}"
+                 th:with="currentIds=${inlineImages.![imageId]}">
+                <div th:each="entry : ${form.inlineAltTexts}"
+                     th:if="${!#lists.contains(currentIds, entry.key)}">
+                    <label th:for="${'inline-alt-' + entry.key}"
+                           th:text="#{editor.gallery.missingAlt(${entry.key})}"></label>
+                    <input class="field" hx-preserve th:id="${'inline-alt-' + entry.key}"
+                           th:name="${'inlineAltTexts[' + entry.key + ']'}" th:value="${entry.value}">
+                </div>
+                <div th:each="entry : ${form.inlineCaptions}"
+                     th:if="${!#lists.contains(currentIds, entry.key)}">
+                    <label th:for="${'inline-caption-' + entry.key}"
+                           th:text="#{editor.gallery.missingCaption(${entry.key})}"></label>
+                    <input class="field" hx-preserve th:id="${'inline-caption-' + entry.key}"
+                           th:name="${'inlineCaptions[' + entry.key + ']'}" th:value="${entry.value}">
+                </div>
+            </div>
+            <p class="field-error" role="alert" th:if="${galleryInvalid == true}"
+               th:text="#{editor.gallery.invalid}"></p>
+            <div class="field-error" role="alert"
+                 th:if="${galleryResult != null and !galleryResult.references.isEmpty()}">
+                <ul>
+                    <li th:each="reference : ${galleryResult.references}"
+                        th:text="${reference.submitted} ? #{editor.gallery.unsavedReference(${fieldLabel})}
+                                 : #{editor.gallery.savedReference(${fieldLabel}, ${languageLabel})}"
+                        th:with="fieldLabel=#{${'editor.field.' + reference.name}},
+                                 languageLabel=#{${'language.' + #strings.toLowerCase(reference.language.name())}}"></li>
+                </ul>
+            </div>
             <h2 class="text-lg font-semibold" th:text="#{editor.blog.inline.title}"></h2>
+            <p class="text-small" role="status"
+               th:text="#{editor.gallery.capacity(${12 - #lists.size(inlineImages)})}"></p>
             <p class="text-small" th:if="${inlineImagePath != null}" th:text="#{editor.blog.inline.help}"></p>
-            <div class="editor-actions" th:each="image : ${inlineImages}">
+            <div class="editor-actions" th:each="image, row : ${inlineImages}"
+                 th:with="galleryPath=${path + '/gallery/' + image.imageId + '/'}">
                 <img class="w-32" loading="lazy" th:alt="${image.altText}" th:height="${image.height}"
                      th:src="@{${image.previewUrl}}" th:width="${image.width}">
                 <code th:text="${image.marker}"></code>
                 <label th:for="${'inline-alt-' + image.imageId}" th:text="#{editor.blog.inline.altLabel}"></label>
-                <input class="field" maxlength="250" th:id="${'inline-alt-' + image.imageId}"
+                <input class="field" hx-preserve maxlength="250" th:id="${'inline-alt-' + image.imageId}"
                        th:attr="aria-invalid=${domainError == 'editor.error.REQUIRED_FOR_PUBLICATION' and image.altMissing ? true : null},
                                 aria-describedby=${domainError == 'editor.error.REQUIRED_FOR_PUBLICATION' and image.altMissing ? 'editor-domain-error' : null}"
                        th:name="${'inlineAltTexts[' + image.imageId + ']'}"
@@ -154,12 +194,33 @@
                    th:text="#{editor.blog.inline.altWarning}"></p>
                 <label th:for="${'inline-caption-' + image.imageId}"
                        th:text="#{editor.blog.inline.captionLabel}"></label>
-                <input class="field" maxlength="500" th:id="${'inline-caption-' + image.imageId}"
+                <input class="field" hx-preserve maxlength="500" th:id="${'inline-caption-' + image.imageId}"
                        th:name="${'inlineCaptions[' + image.imageId + ']'}" th:value="${image.caption}">
+                <div class="editor-actions">
+                    <th:block
+                            th:replace="~{::galleryButton(${galleryPath + 'UP'}, 'editor.gallery.up', ${row.first or reloadRequired == true})}"></th:block>
+                    <th:block
+                            th:replace="~{::galleryButton(${galleryPath + 'DOWN'}, 'editor.gallery.down', ${row.last or reloadRequired == true})}"></th:block>
+                    <th:block
+                            th:replace="~{::galleryButton(${galleryPath + 'DELETE'}, 'editor.gallery.delete', ${reloadRequired == true})}"></th:block>
+                </div>
+                <div class="space-y-2"
+                     th:if="${galleryResult != null and galleryResult.confirmation != null and galleryImageId == image.imageId}">
+                    <p th:text="#{editor.gallery.confirm(${image.marker})}"></p>
+                    <p th:if="${galleryResult.pendingCaption}" th:text="#{editor.gallery.pendingCaption}"></p>
+                    <input name="galleryConfirmation" th:value="${galleryResult.confirmation}" type="hidden">
+                    <div class="editor-actions">
+                        <th:block
+                                th:replace="~{::galleryButton(${galleryPath + 'CONFIRM'}, 'editor.gallery.confirmDelete', false)}"></th:block>
+                        <th:block
+                                th:replace="~{::galleryButton(${galleryPath + 'CANCEL'}, 'editor.blog.inline.cancel', false)}"></th:block>
+                    </div>
+                </div>
             </div>
             <div class="space-y-2" th:if="${inlineImagePath != null}">
                 <label for="inlineImage" th:text="#{editor.blog.inline.uploadLabel}"></label>
-                <input accept="image/jpeg,image/png" class="field" id="inlineImage" name="inlineImage" type="file">
+                <input accept="image/jpeg,image/png" class="field" id="inlineImage" name="inlineImage" th:attr="hx-preserve=${galleryActionRequest == true or inlineImagePreview != null ? 'true' : null}"
+                       type="file">
                 <label for="inlineImageAlt" th:text="#{editor.blog.inline.altLabel}"></label>
                 <input class="field" id="inlineImageAlt" maxlength="250" name="inlineImageAlt"
                        th:value="${inlineImageAlt}" type="text">
@@ -168,21 +229,31 @@
                        th:value="${inlineImageCaption}" type="text">
                 <p class="field-error" role="alert" th:if="${inlineImageError != null}"
                    th:text="#{${inlineImageError}}"></p>
+                <div class="editor-actions" id="gallery-duplicate" th:each="image : ${inlineImages}"
+                     th:if="${duplicateImageId != null and duplicateImageId == image.imageId}">
+                    <img class="w-32" th:alt="${image.altText}" th:src="@{${image.previewUrl}}">
+                    <code th:text="${image.marker}"></code>
+                </div>
                 <div class="space-y-2" th:if="${inlineImagePreview != null}">
                     <img class="max-w-full" th:alt="#{editor.blog.inline.preview}" th:src="@{${inlineImagePreview}}">
-                    <p th:text="#{editor.blog.inline.reselect}"></p>
+                    <p data-gallery-reselect th:text="#{editor.blog.inline.reselect}"></p>
                 </div>
                 <input name="inlineImageConfirmation" th:value="${inlineImageConfirmation}" type="hidden">
                 <div class="editor-actions">
                     <button class="button-secondary" name="inlineImageAction" th:formaction="@{${inlineImagePath}}"
+                            formnovalidate hx-vals='{"inlineImageAction":"preview"}'
                             th:if="${inlineImageConfirmation == null}" th:text="#{editor.blog.inline.previewAction}"
+                            th:attr="hx-post=@{${inlineImagePath}}" th:disabled="${reloadRequired == true or #lists.size(inlineImages) >= 12}"
                             type="submit" value="preview"></button>
                     <button class="button-primary" name="inlineImageAction" th:formaction="@{${inlineImagePath}}"
+                            formnovalidate hx-vals='{"inlineImageAction":"confirm"}'
                             th:if="${inlineImageConfirmation != null}" th:text="#{editor.blog.inline.confirm}"
-                            type="submit" value="confirm"></button>
+                            th:attr="hx-post=@{${inlineImagePath}}" th:disabled="${reloadRequired == true}" type="submit"
+                            value="confirm"></button>
                     <button class="button-secondary" name="inlineImageAction" th:formaction="@{${inlineImagePath}}"
+                            formnovalidate hx-vals='{"inlineImageAction":"cancel"}'
                             th:if="${inlineImageConfirmation != null}" th:text="#{editor.blog.inline.cancel}"
-                            type="submit" value="cancel"></button>
+                            th:attr="hx-post=@{${inlineImagePath}}" type="submit" value="cancel"></button>
                 </div>
             </div>
         </section>
@@ -193,7 +264,8 @@
           th:action="@{${path + '/publish'}}"
           th:if="${reloadRequired != true and domainError != 'editor.error.STALE_EDIT' and translationStatus != null
                   and (translationStatus.name() == 'DRAFT' or translationStatus.name() == 'WITHDRAWN')}">
-        <input name="revision" th:value="${currentRevision}" type="hidden">
+        <input data-gallery-transition-revision name="revision"
+               th:value="${galleryRequest == true ? form.revision : currentRevision}" type="hidden">
         <p th:text="#{editor.publish.help}"></p>
         <button class="button-secondary" th:text="#{editor.publish}"></button>
     </form>
@@ -201,8 +273,13 @@
           th:action="@{${path + '/withdraw'}}"
           th:if="${reloadRequired != true and domainError != 'editor.error.STALE_EDIT' and translationStatus != null
                   and translationStatus.name() == 'PUBLISHED'}">
-        <input name="revision" th:value="${currentRevision}" type="hidden">
+        <input data-gallery-transition-revision name="revision"
+               th:value="${galleryRequest == true ? form.revision : currentRevision}" type="hidden">
         <button class="button-secondary" th:text="#{editor.withdraw}"></button>
     </form>
 </section>
+<button class="button-secondary" formenctype="application/x-www-form-urlencoded" formnovalidate
+        hx-params="not inlineImage"
+        th:attr="hx-post=@{${actionPath}}" th:disabled="${disabled}" th:formaction="@{${actionPath}}"
+        th:fragment="galleryButton(actionPath, label, disabled)" th:text="#{${label}}" type="submit"></button>
 </html>

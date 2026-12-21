@@ -9,13 +9,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
-import java.util.Arrays;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -24,6 +18,7 @@ import static am.mghon._43.catalog.CatalogEditException.Code.STALE_EDIT;
 
 @Service
 public class MediaService {
+    public static final int BODY_CAPACITY = 12;
     private final MediaImageRepository images;
     private final MediaVariantRepository variants;
     private final MediaStorage storage;
@@ -51,16 +46,29 @@ public class MediaService {
         return addBodyImage(CoverOwner.ARTICLE, articleId, language, prepared, altText, captionText);
     }
 
+    private static void requireBodySlot(List<MediaImage> gallery) {
+        if (gallery.size() >= BODY_CAPACITY) {
+            throw new ImageUpload.InvalidImage("capacity");
+        }
+    }
+
+    private static void rejectDuplicate(List<MediaImage> gallery, String digest) {
+        for (MediaImage image : gallery) {
+            if (image.sourceSha256.equals(digest)) {
+                throw new DuplicateBodyImage(image.id);
+            }
+        }
+    }
+
     @Transactional(propagation = Propagation.MANDATORY)
     public long addBodyImage(CoverOwner owner, long ownerId, TourLanguage language, MediaUpload.PreparedImage prepared,
-                            String altText, String captionText) {
+                             String altText, String captionText) {
         if (owner == CoverOwner.COUNTRY) {
             throw new IllegalArgumentException("Country media is reserved for covers");
         }
         var current = bodyImages(owner, ownerId);
-        if (current.size() >= 12) {
-            throw new CatalogEditException(INVALID_VALUE, "body");
-        }
+        requireBodySlot(current);
+        rejectDuplicate(current, prepared.sourceDigest());
         String alt = plainText(altText);
         if (alt.length() > 250) {
             throw new CatalogEditException(INVALID_VALUE, "body");
@@ -75,15 +83,50 @@ public class MediaService {
         return image.id;
     }
 
+    void checkArticleBodyCapacity(long articleId) {
+        requireBodySlot(bodyImages(CoverOwner.ARTICLE, articleId));
+    }
+
+    void checkArticleBodyDuplicate(long articleId, String sourceDigest) {
+        rejectDuplicate(bodyImages(CoverOwner.ARTICLE, articleId), sourceDigest);
+    }
+
     @Transactional(propagation = Propagation.MANDATORY)
-    public void saveArticleBodyText(long articleId, TourLanguage language, Map<Long, String> altTexts,
-                                    Map<Long, String> captions) {
-        saveBodyText(CoverOwner.ARTICLE, articleId, language, altTexts, captions, "body");
+    void moveBodyImage(CoverOwner owner, long ownerId, long imageId, int direction) {
+        var gallery = bodyImages(owner, ownerId);
+        for (int index = 0; index < gallery.size(); index++) {
+            MediaImage image = gallery.get(index);
+            if (image.id == imageId) {
+                int neighborIndex = index + direction;
+                if (neighborIndex >= 0 && neighborIndex < gallery.size()) {
+                    MediaImage neighbor = gallery.get(neighborIndex);
+                    int previousOrder = image.displayOrder;
+                    image.displayOrder = neighbor.displayOrder;
+                    neighbor.displayOrder = previousOrder;
+                }
+                return;
+            }
+        }
+        throw new CatalogEditException(CatalogEditException.Code.NOT_FOUND);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    void deleteBodyImage(CoverOwner owner, long ownerId, long imageId) {
+        int order = 0;
+        for (MediaImage image : bodyImages(owner, ownerId)) {
+            if (image.id == imageId) {
+                if (images.deleteImageByIdAndRole(imageId, MediaImage.Role.BODY) != 1) {
+                    throw new CatalogEditException(CatalogEditException.Code.NOT_FOUND);
+                }
+            } else {
+                image.displayOrder = order++;
+            }
+        }
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void saveBodyText(CoverOwner owner, long ownerId, TourLanguage language, Map<Long, String> altTexts,
-                            Map<Long, String> captions, String field) {
+                             Map<Long, String> captions, String field) {
         Map<Long, String> altChanges = altTexts == null ? Map.of() : altTexts;
         Map<Long, String> captionChanges = captions == null ? Map.of() : captions;
         Set<Long> changedIds = new LinkedHashSet<>(altChanges.keySet());
@@ -112,6 +155,24 @@ public class MediaService {
         }
         changes.forEach((image, text) -> translations.save(
                 new MediaTranslation(image, language, text.altText(), text.caption())));
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void saveArticleBodyText(long articleId, TourLanguage language, Map<Long, String> altTexts,
+                                    Map<Long, String> captions) {
+        saveBodyText(CoverOwner.ARTICLE, articleId, language, altTexts, captions, "body");
+    }
+
+    public static final class DuplicateBodyImage extends RuntimeException {
+        private final long imageId;
+
+        DuplicateBodyImage(long imageId) {
+            this.imageId = imageId;
+        }
+
+        public long imageId() {
+            return imageId;
+        }
     }
 
     private static String plainText(String value) {

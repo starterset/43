@@ -5,6 +5,9 @@ import am.mghon._43.foundation.RichText;
 import am.mghon._43.inquiry.InquiryRepository;
 import am.mghon._43.media.ImageMarkers;
 import am.mghon._43.media.InlineImageService;
+import am.mghon._43.media.InlineImageService.GalleryAction;
+import am.mghon._43.media.InlineImageService.GalleryField;
+import am.mghon._43.media.InlineImageService.GalleryResult;
 import am.mghon._43.media.MediaService;
 import am.mghon._43.media.MediaService.CoverChange;
 import am.mghon._43.media.MediaService.CoverState;
@@ -22,6 +25,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static am.mghon._43.catalog.CatalogEditException.Code.*;
 import static am.mghon._43.catalog.TranslationStatus.*;
@@ -191,6 +195,40 @@ public class TourEditorService {
             throw new CatalogEditException(INVALID_VALUE, "tagIds");
         }
         return assigned;
+    }
+
+    static String copyRevision(Optional<TranslationValues> values) {
+        return values.map(value -> revision(value.status(), value.copy().title(), value.copy().summary(),
+                        value.copy().whomItSuits(), value.copy().signatureExperience(), value.copy().itinerary()))
+                .orElseGet(EditorRevision::revision);
+    }
+
+    String translationRevision(long id, Optional<TranslationValues> values) {
+        return InlineImageService.withBodyRevision(copyRevision(values), media.bodyRevision(TOUR, id));
+    }
+
+    @Transactional
+    void saveTranslation(long templateId, TourLanguage language, String original, TranslationCopy copy,
+                         Map<Long, String> altTexts, Map<Long, String> captions) {
+        var current = lockTranslationRevision(templateId, language, original);
+        saveTranslation(templateId, language, current, copy, altTexts, captions);
+    }
+
+    @Transactional
+    TranslationValues transitionTranslation(long templateId, TourLanguage language, String original, boolean publish) {
+        var current = lockTranslationRevision(templateId, language, original)
+                .orElseThrow(() -> new CatalogEditException(INVALID_TRANSITION));
+        return publish ? publishTranslation(templateId, language, current)
+                : withdrawTranslation(templateId, language, current);
+    }
+
+    private Optional<TranslationValues> lockTranslationRevision(long id, TourLanguage language, String original) {
+        lockTemplate(id);
+        var current = translations.findByTemplateIdAndLanguage(id, language).map(TranslationValues::from);
+        if (!EditorRevision.matches(original, translationRevision(id, current))) {
+            throw new CatalogEditException(STALE_EDIT);
+        }
+        return current;
     }
 
     @Transactional
@@ -406,6 +444,21 @@ public class TourEditorService {
         }
         return staffAccounts.findByLogin(creatorLogin)
                 .orElseThrow(() -> new IllegalStateException("Authenticated staff account not found: " + creatorLogin));
+    }
+
+
+    @Transactional
+    GalleryResult manageGallery(long id, TourLanguage language, String original, GalleryAction action,
+                                long imageId, String confirmation, Map<String, String> submittedFields,
+                                Map<Long, String> captions) {
+        var values = lockTranslationRevision(id, language, original);
+        return inlineImages.manageGallery(TOUR, id, language, action, imageId, confirmation, original,
+                submittedFields, captions, () -> translations.findByTemplateIdOrderByLanguage(id).stream()
+                        .flatMap(translation -> Stream.of(
+                                new GalleryField(translation.language(), "signatureExperience", translation.signatureExperience()),
+                                new GalleryField(translation.language(), "itinerary", translation.itinerary())))
+                        .toList(),
+                () -> translationRevision(id, values));
     }
 
     private TourTemplate lockTemplate(long templateId) {

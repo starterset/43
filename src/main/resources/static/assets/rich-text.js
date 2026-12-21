@@ -510,6 +510,35 @@
         });
     }
 
+    document.addEventListener("htmx:beforeSwap", (event) => {
+        const {target, xhr} = event.detail;
+        if (target.id === "inline-gallery" && [409, 503].includes(xhr.status)) {
+            event.detail.shouldSwap = true;
+            event.detail.isError = false;
+        }
+    });
+
+    document.addEventListener("htmx:afterSwap", (event) => {
+        const {elt, xhr} = event.detail;
+        if (elt.id === "inline-gallery" && xhr.status < 400) {
+            const revision = elt.querySelector("input[name=revision]").value;
+            elt.closest("form").parentElement.querySelectorAll("[data-gallery-transition-revision]")
+                .forEach((field) => {
+                    field.value = revision;
+                });
+        }
+    });
+
+    document.addEventListener("htmx:afterSettle", (event) => {
+        const {elt} = event.detail;
+        if (elt.id === "inline-gallery") {
+            const reselect = elt.querySelector("[data-gallery-reselect]");
+            if (reselect) {
+                reselect.hidden = elt.querySelector("#inlineImage").files.length > 0;
+            }
+        }
+    });
+
     document.addEventListener("htmx:afterSwap", boot);
     document.addEventListener("htmx:historyRestore", boot);
     if (document.readyState === "loading") {

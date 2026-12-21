@@ -8,6 +8,9 @@ import am.mghon._43.foundation.RichText;
 import am.mghon._43.inquiry.InquiryRepository;
 import am.mghon._43.media.ImageMarkers;
 import am.mghon._43.media.InlineImageService;
+import am.mghon._43.media.InlineImageService.GalleryAction;
+import am.mghon._43.media.InlineImageService.GalleryField;
+import am.mghon._43.media.InlineImageService.GalleryResult;
 import am.mghon._43.media.MediaService;
 import am.mghon._43.media.MediaService.CoverChange;
 import am.mghon._43.media.MediaService.CoverState;
@@ -61,6 +64,10 @@ public class ServiceEditorService {
             return revision(value.status(), Optional.ofNullable(copy.title()), Optional.ofNullable(copy.summary()),
                     Optional.ofNullable(copy.description()), Optional.ofNullable(copy.callToAction()));
         }).orElseGet(() -> revision());
+    }
+
+    String translationRevision(long id, Optional<TranslationValues> values) {
+        return InlineImageService.withBodyRevision(translationRevision(values), media.bodyRevision(SERVICE, id));
     }
 
     private static void requireOriginal(String original, String current) {
@@ -217,7 +224,7 @@ public class ServiceEditorService {
                          Map<Long, String> altTexts, Map<Long, String> captions) {
         ServiceTemplate template = lockTemplate(id);
         var current = currentTranslation(id, language);
-        requireOriginal(original, translationRevision(current.map(TranslationValues::from)));
+        requireOriginal(original, translationRevision(id, current.map(TranslationValues::from)));
         copy = copy.sanitized();
         var parsedDescription = validateMarkers(copy);
         inlineImages.validateBody(SERVICE, id, language, parsedDescription.imageIds(), altTexts, captions,
@@ -241,7 +248,7 @@ public class ServiceEditorService {
     void transition(long id, TourLanguage language, String original, TranslationStatus target) {
         ServiceTemplate template = lockTemplate(id);
         var current = currentTranslation(id, language);
-        requireOriginal(original, translationRevision(current.map(TranslationValues::from)));
+        requireOriginal(original, translationRevision(id, current.map(TranslationValues::from)));
         ServiceTranslation translation = current.orElseThrow(() -> new CatalogEditException(INVALID_TRANSITION));
         TranslationStatus status = translation.status();
         if (target == PUBLISHED && (status == DRAFT || status == WITHDRAWN)) {
@@ -303,6 +310,22 @@ public class ServiceEditorService {
             throw new CatalogEditException(INVALID_VALUE, "callToAction");
         }
         return ImageMarkers.parse(copy.description(), "description");
+    }
+
+
+    @Transactional
+    GalleryResult manageGallery(long id, TourLanguage language, String original, GalleryAction action,
+                                long imageId, String confirmation, Map<String, String> submittedFields,
+                                Map<Long, String> captions) {
+        lockTemplate(id);
+        var values = currentTranslation(id, language).map(TranslationValues::from);
+        String currentRevision = translationRevision(id, values);
+        requireOriginal(original, currentRevision);
+        return inlineImages.manageGallery(SERVICE, id, language, action, imageId, confirmation, currentRevision,
+                submittedFields, captions, () -> translations.findByTemplateIdOrderByLanguageAsc(id).stream()
+                        .map(translation -> new GalleryField(translation.language(), "description", translation.description()))
+                        .toList(),
+                () -> translationRevision(id, values));
     }
 
     private ServiceTemplate lockTemplate(long id) {

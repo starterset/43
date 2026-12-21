@@ -535,10 +535,10 @@ class CatalogEditorControllerTests {
         String revision = revision(TRANSLATION);
         mvc.perform(submit(TRANSLATION).param("revision", revision).param("title", "Walking tour"))
                 .andExpect(redirectedUrl(TRANSLATION));
-        verify(tours).saveTranslation(3, TourLanguage.EN, Optional.empty(),
+        verify(tours).saveTranslation(3, TourLanguage.EN, revision,
                 new TranslationCopy("Walking tour", "", "", "", ""), Map.of(), Map.of());
         mvc.perform(submit(TRANSLATION).param("revision", "old").param("title", "Unsaved copy"))
-                .andExpect(status().isOk())
+                .andExpect(status().isConflict())
                 .andExpect(content().string(containsString("Reload the page")))
                 .andExpect(content().string(containsString("editor-stale")))
                 .andExpect(content().string(containsString("id=\"editor-domain-error\"")))
@@ -553,7 +553,7 @@ class CatalogEditorControllerTests {
     void shouldRenderMissingPublicationFieldsAndAllowPublishAndWithdraw() throws Exception {
         var draft = new TranslationValues(TranslationStatus.DRAFT, new TranslationCopy("Walking", "", "", "", ""));
         when(queries.translation(3, TourLanguage.EN)).thenReturn(Optional.of(draft));
-        when(tours.publishTranslation(3, TourLanguage.EN, draft)).thenThrow(
+        when(tours.transitionTranslation(3, TourLanguage.EN, copyRevision(Optional.of(draft)), true)).thenThrow(
                 new CatalogEditException(REQUIRED_FOR_PUBLICATION, "summary", "countries"));
         mvc.perform(submit(TRANSLATION + "/publish").param("revision", revision(TRANSLATION)))
                 .andExpect(status().isOk())
@@ -564,12 +564,12 @@ class CatalogEditorControllerTests {
         when(queries.translation(3, TourLanguage.EN)).thenReturn(Optional.of(complete));
         mvc.perform(submit(TRANSLATION + "/publish").param("revision", revision(TRANSLATION)))
                 .andExpect(redirectedUrl(TRANSLATION));
-        verify(tours).publishTranslation(3, TourLanguage.EN, complete);
+        verify(tours).transitionTranslation(3, TourLanguage.EN, copyRevision(Optional.of(complete)), true);
         var published = new TranslationValues(TranslationStatus.PUBLISHED, copy);
         when(queries.translation(3, TourLanguage.EN)).thenReturn(Optional.of(published));
         mvc.perform(submit(TRANSLATION + "/withdraw").param("revision", revision(TRANSLATION)))
                 .andExpect(redirectedUrl(TRANSLATION));
-        verify(tours).withdrawTranslation(3, TourLanguage.EN, published);
+        verify(tours).transitionTranslation(3, TourLanguage.EN, copyRevision(Optional.of(published)), false);
     }
 
     @Test

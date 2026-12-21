@@ -3,11 +3,10 @@ package am.mghon._43.blog;
 import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.foundation.DeleteConfirmationForm;
+import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.RichText;
-import am.mghon._43.media.CoverEditor;
-import am.mghon._43.media.ImageUpload;
-import am.mghon._43.media.InlineImageService;
-import am.mghon._43.media.MediaUpload;
+import am.mghon._43.media.*;
+import am.mghon._43.media.InlineImageService.GalleryAction;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -199,6 +198,7 @@ class BlogEditorController {
                            @RequestParam(required = false) String inlineImageCaption,
                            @RequestParam(required = false) String inlineImageConfirmation,
                            @RequestParam(required = false) String inlineImageAction,
+                           @RequestHeader(name = "HX-Request", defaultValue = "false") boolean htmx,
                            Principal principal, Model model, HttpServletResponse response) {
         response.setHeader("Cache-Control", "private, no-store");
         model.addAttribute("inlineImageAlt", inlineImageAlt == null ? "" : inlineImageAlt);
@@ -212,20 +212,31 @@ class BlogEditorController {
             model.addAttribute("inlineImageConfirmation", null);
         } else {
             try {
+                if (!EditorRevision.matches(form.revision(), editor.translationPreview(id, language).revision())) {
+                    throw new CatalogEditException(STALE_EDIT);
+                }
                 var review = inlineImages.reviewUpload(inlineImage, inlineImageConfirmation, principal.getName(), id,
                         form.revision(), Arrays.asList(form.title(), form.summary(), form.body(),
                                 form.inlineAltTexts(), form.inlineCaptions(), inlineImageAlt, inlineImageCaption),
                         !"confirm".equals(inlineImageAction));
                 if (review.readyToSave() && review.approved() != null) {
-                    editor.addArticleBodyImage(id, language, form.revision(), review.approved(), inlineImageAlt,
-                            inlineImageCaption);
-                    String revision = editor.translationPreview(id, language).revision();
+                    String revision = editor.addArticleBodyImage(id, language, form.revision(), review.approved(),
+                            inlineImageAlt, inlineImageCaption);
                     model.addAttribute("form", new Translation(form.title(), form.summary(), form.body(), revision,
                             form.inlineAltTexts(), form.inlineCaptions()));
                     model.addAttribute("inlineImageConfirmation", null);
                 } else if (review.previewUrl() != null) {
                     model.addAttribute("inlineImageConfirmation", review.token());
                     model.addAttribute("inlineImagePreview", review.previewUrl());
+                }
+            } catch (MediaService.DuplicateBodyImage error) {
+                if (EditorRevision.matches(form.revision(), editor.translationPreview(id, language).revision())) {
+                    model.addAttribute("inlineImageError", "editor.blog.inline.duplicate");
+                    model.addAttribute("duplicateImageId", error.imageId());
+                    inlineImages.discardPreview(inlineImageConfirmation, principal.getName());
+                    model.addAttribute("inlineImageConfirmation", null);
+                } else {
+                    showError(new CatalogEditException(STALE_EDIT), model, response);
                 }
             } catch (ImageUpload.InvalidImage error) {
                 model.addAttribute("inlineImageError", "editor.blog.inline." + error.reason());
@@ -239,9 +250,60 @@ class BlogEditorController {
                         .ifPresent(url -> model.addAttribute("inlineImagePreview", url));
             } catch (CatalogEditException error) {
                 showError(error, model, response);
+                if (htmx && error.code() == CatalogEditException.Code.INVALID_VALUE) {
+                    model.addAttribute("inlineImageError", "editor.gallery.invalid");
+                }
             }
         }
-        return translationPage(id, language, model);
+        model.addAttribute("galleryRequest", htmx);
+        String page = translationPage(id, language, model);
+        return htmx ? page + " :: gallery" : page;
+    }
+
+    @PostMapping(TRANSLATION_PATH + "/gallery/{imageId}/{action}")
+    String manageGallery(@PathVariable long id, @PathVariable TourLanguage language, @PathVariable long imageId,
+                         @PathVariable GalleryAction action, @ModelAttribute("form") Translation form,
+                         BindingResult binding, @RequestParam(required = false) String galleryConfirmation,
+                         @RequestParam(required = false) String inlineImageAlt,
+                         @RequestParam(required = false) String inlineImageCaption,
+                         @RequestParam(required = false) String inlineImageConfirmation, Principal principal,
+                         @RequestHeader(name = "HX-Request", defaultValue = "false") boolean htmx,
+                         Model model, HttpServletResponse response) {
+        response.setHeader("Cache-Control", "private, no-store");
+        if (!binding.hasErrors()) {
+            try {
+                var result = editor.manageGallery(id, language, form.revision(), action, imageId, galleryConfirmation,
+                        Map.of("title", Objects.toString(form.title(), ""),
+                                "summary", Objects.toString(form.summary(), ""),
+                                "body", Objects.toString(form.body(), "")),
+                        form.inlineCaptions());
+                model.addAttribute("form", new Translation(form.title(), form.summary(), form.body(), result.revision(), result.retained(form.inlineAltTexts(), imageId),
+                        result.retained(form.inlineCaptions(), imageId)));
+                model.addAttribute("galleryResult", result);
+                model.addAttribute("galleryImageId", imageId);
+                if (action == GalleryAction.CONFIRM && !result.references().isEmpty()) {
+                    response.setStatus(HttpStatus.CONFLICT.value());
+                }
+            } catch (CatalogEditException error) {
+                if (error.code() != STALE_EDIT) {
+                    throw error;
+                }
+                response.setStatus(HttpStatus.CONFLICT.value());
+                model.addAttribute("reloadRequired", true);
+            }
+        } else {
+            model.addAttribute("galleryInvalid", true);
+        }
+        model.addAttribute("galleryRequest", true);
+        model.addAttribute("galleryActionRequest", true);
+        model.addAttribute("inlineImageAlt", inlineImageAlt);
+        model.addAttribute("inlineImageCaption", inlineImageCaption);
+        inlineImages.previewUrl(inlineImageConfirmation, principal.getName()).ifPresent(url -> {
+            model.addAttribute("inlineImageConfirmation", inlineImageConfirmation);
+            model.addAttribute("inlineImagePreview", url);
+        });
+        String page = translationPage(id, language, model);
+        return htmx ? page + " :: gallery" : page;
     }
 
     @PostMapping(TRANSLATION_PATH + "/{action:publish|withdraw}")

@@ -379,25 +379,11 @@ class CatalogControllerTests {
                 .andExpect(content().string(not(containsString("Request a quote"))));
     }
 
-    @Test
-    void shouldRenderOwnerImagesInTourSignatureAndItinerary() throws Exception {
-        long id = fixtures.fullMonth().id();
-        var translation = translations.findByTemplateIdAndLanguage(id, TourLanguage.EN).orElseThrow();
-        long signatureImage = media.addBodyImage(MediaService.CoverOwner.TOUR, id, TourLanguage.EN, inlineImage(),
-                "Summit viewpoint", "At the summit");
-        long itineraryImage = media.addBodyImage(MediaService.CoverOwner.TOUR, id, TourLanguage.EN, inlineImage(),
-                "Forest trail", null);
-        translation.changeCopy(translation.title(), translation.summary(), translation.whomItSuits(),
-                "<p>Views from the ridge.</p><p>[image:" + signatureImage + "]</p>",
-                "<p>Follow the trail.</p><p>[image:" + itineraryImage + "]</p>");
-
-        String html = mvc.perform(get("/tours/{id}", id).param("lang", "en"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        var document = Jsoup.parse(html);
-        assertThat(document.select("figure.rich-text-figure")).hasSize(2);
-        assertThat(document.select("figure img").eachAttr("alt"))
-                .containsExactly("Summit viewpoint", "Forest trail");
-        assertThat(document.text()).doesNotContain("[image:");
+    private static MediaUpload.PreparedImage inlineImage(String sourceDigest) {
+        byte[] bytes = {1, 2, 3, 4};
+        return new MediaUpload.PreparedImage(bytes.length, sourceDigest, false, List.of(
+                new MediaUpload.Variant(MediaVariantKind.INLINE_SMALL, 640, 800, 80, bytes),
+                new MediaUpload.Variant(MediaVariantKind.INLINE, 1280, 1600, 80, bytes)), null);
     }
 
     @Test
@@ -588,10 +574,24 @@ class CatalogControllerTests {
         return "href=\"/callback?tourTemplateId=" + id + selection + "\"";
     }
 
-    private static MediaUpload.PreparedImage inlineImage() {
-        byte[] bytes = {1, 2, 3, 4};
-        return new MediaUpload.PreparedImage(bytes.length, "a".repeat(64), false, List.of(
-                new MediaUpload.Variant(MediaVariantKind.INLINE_SMALL, 640, 800, 80, bytes),
-                new MediaUpload.Variant(MediaVariantKind.INLINE, 1280, 1600, 80, bytes)), null);
+    @Test
+    void shouldRenderOwnerImagesInTourSignatureAndItinerary() throws Exception {
+        long id = fixtures.fullMonth().id();
+        var translation = translations.findByTemplateIdAndLanguage(id, TourLanguage.EN).orElseThrow();
+        long signatureImage = media.addBodyImage(MediaService.CoverOwner.TOUR, id, TourLanguage.EN, inlineImage("a".repeat(64)),
+                "Summit viewpoint", "At the summit");
+        long itineraryImage = media.addBodyImage(MediaService.CoverOwner.TOUR, id, TourLanguage.EN, inlineImage("b".repeat(64)),
+                "Forest trail", null);
+        translation.changeCopy(translation.title(), translation.summary(), translation.whomItSuits(),
+                "<p>Views from the ridge.</p><p>[image:" + signatureImage + "]</p>",
+                "<p>Follow the trail.</p><p>[image:" + itineraryImage + "]</p>");
+
+        String html = mvc.perform(get("/tours/{id}", id).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var document = Jsoup.parse(html);
+        assertThat(document.select("figure.rich-text-figure")).hasSize(2);
+        assertThat(document.select("figure img").eachAttr("alt"))
+                .containsExactly("Summit viewpoint", "Forest trail");
+        assertThat(document.text()).doesNotContain("[image:");
     }
 }

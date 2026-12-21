@@ -4,8 +4,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
-import java.util.Optional;
 import java.util.List;
+import java.util.Optional;
 
 interface MediaImageRepository extends JpaRepository<MediaImage, Long> {
     Optional<MediaImage> findByBlogArticleIdAndRole(long articleId, MediaImage.Role role);
@@ -27,4 +27,8 @@ interface MediaImageRepository extends JpaRepository<MediaImage, Long> {
     @Modifying(flushAutomatically = true)
     @Query("delete from MediaImage image where image.id = :id")
     int deleteCoverById(long id);
+
+    @Modifying(flushAutomatically = true)
+    @Query("delete from MediaImage image where image.id = :id and image.role = :role")
+    int deleteImageByIdAndRole(long id, MediaImage.Role role);
 }

@@ -4,16 +4,16 @@ import am.mghon._43.blog.BlogService;
 import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.CatalogService;
 import am.mghon._43.catalog.TourLanguage;
+import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.media.MediaPreviewConfirmation.Review;
 import am.mghon._43.showcase.ServiceShowcaseService;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
+import java.util.*;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import static am.mghon._43.catalog.CatalogEditException.Code.INVALID_VALUE;
@@ -38,9 +38,8 @@ public class InlineImageService {
         this.renderer = renderer;
     }
 
-    public Review reviewUpload(MultipartFile file, String token, String editor, long articleId, String revision,
-                               Object formValues, boolean previewRequested) {
-        return confirmations.reviewInline(file, token, editor, articleId, revision, formValues, previewRequested);
+    public static String withBodyRevision(String copyRevision, String bodyRevision) {
+        return bodyRevision == null ? copyRevision : EditorRevision.revision(copyRevision, bodyRevision);
     }
 
     public void discardPreview(String token, String editor) {
@@ -73,6 +72,98 @@ public class InlineImageService {
             return new EditorImage(image.imageId(), "[image:" + image.imageId() + "]", preview.previewUrl(),
                     preview.width(), preview.height(), altText, caption, !ImageMarkers.hasVisibleText(altText));
         }).toList();
+    }
+
+    public Review reviewUpload(MultipartFile file, String token, String editor, long articleId, String revision,
+                               Object formValues, boolean previewRequested) {
+        if (!ImageUpload.missing(file)) {
+            media.checkArticleBodyCapacity(articleId);
+        }
+        return confirmations.reviewInline(file, token, editor, articleId, revision, formValues, previewRequested,
+                digest -> media.checkArticleBodyDuplicate(articleId, digest));
+    }
+
+    public String bodyRevision(MediaService.CoverOwner owner, long ownerId) {
+        return media.bodyRevision(owner, ownerId);
+    }
+
+    public GalleryResult manageGallery(MediaService.CoverOwner owner, long ownerId, TourLanguage language,
+                                       GalleryAction action, long imageId, String confirmation, String currentRevision,
+                                       Map<String, String> submittedFields, Map<Long, String> captions,
+                                       Supplier<List<GalleryField>> savedFields, Supplier<String> updatedRevision) {
+        var image = media.bodyImage(owner, ownerId, imageId, language)
+                .orElseThrow(() -> new CatalogEditException(CatalogEditException.Code.NOT_FOUND));
+        if (action == GalleryAction.CANCEL) {
+            return new GalleryResult(currentRevision, null, List.of(), false, false);
+        }
+        if (action == GalleryAction.UP || action == GalleryAction.DOWN) {
+            media.moveBodyImage(owner, ownerId, imageId, action == GalleryAction.UP ? -1 : 1);
+            return new GalleryResult(updatedRevision.get(), null, List.of(), false, false);
+        }
+        List<GalleryReference> references = new ArrayList<>();
+        submittedFields.forEach((field, html) -> {
+            if (ImageMarkers.references(RichText.sanitizeForRender(html), imageId, true)) {
+                references.add(new GalleryReference(language, field, true));
+            }
+        });
+        savedFields.get().stream()
+                .filter(field -> ImageMarkers.references(RichText.sanitizeForRender(field.html()), imageId, false))
+                .map(field -> new GalleryReference(field.language(), field.name(), false))
+                .forEach(references::add);
+        if (!references.isEmpty()) {
+            return new GalleryResult(currentRevision, null, references, false, false);
+        }
+        boolean pendingCaption = captions != null && captions.containsKey(imageId)
+                && !plainText(captions.get(imageId)).equals(image.caption());
+        String expectedConfirmation = EditorRevision.revision(owner, ownerId, language, imageId, currentRevision,
+                pendingCaption);
+        if (action == GalleryAction.DELETE) {
+            return new GalleryResult(currentRevision, expectedConfirmation, List.of(), pendingCaption, false);
+        }
+        if (!EditorRevision.matches(confirmation, expectedConfirmation)) {
+            String previousCaptionState = EditorRevision.revision(owner, ownerId, language, imageId, currentRevision,
+                    !pendingCaption);
+            if (EditorRevision.matches(confirmation, previousCaptionState)) {
+                return new GalleryResult(currentRevision, expectedConfirmation, List.of(), pendingCaption, false);
+            }
+            throw new CatalogEditException(CatalogEditException.Code.STALE_EDIT);
+        }
+        media.deleteBodyImage(owner, ownerId, imageId);
+        return new GalleryResult(updatedRevision.get(), null, List.of(), false, true);
+    }
+
+    public Optional<MediaService.VariantMetadata> publicVariant(long imageId, MediaVariantKind kind,
+                                                                String digest) {
+        Optional<MediaService.BodyOwner> owner = media.bodyOwner(imageId);
+        if (owner.isEmpty()) {
+            return Optional.empty();
+        }
+        var bodyOwner = owner.orElseThrow();
+        List<String> publishedFields = switch (bodyOwner.owner()) {
+            case ARTICLE -> blog.publishedBodies(bodyOwner.id());
+            case SERVICE -> services.publishedDescriptions(bodyOwner.id());
+            case TOUR -> catalog.publishedInlineFields(bodyOwner.id());
+            case COUNTRY -> List.of();
+        };
+        boolean referenced = publishedFields.stream().anyMatch(body -> {
+            String safeBody = RichText.sanitizeForRender(body);
+            try {
+                return ImageMarkers.parse(safeBody, "body").imageIds().contains(imageId);
+            } catch (CatalogEditException ignored) {
+                return false;
+            }
+        });
+        return referenced ? media.publicBodyVariant(imageId, kind, digest) : Optional.empty();
+    }
+
+    public enum GalleryAction {
+        UP, DOWN, DELETE, CONFIRM, CANCEL
+    }
+
+    public record GalleryField(TourLanguage language, String name, String html) {
+    }
+
+    public record GalleryReference(TourLanguage language, String name, boolean submitted) {
     }
 
     public String articleRevision(long articleId) {
@@ -133,28 +224,16 @@ public class InlineImageService {
         return value == null ? "" : value.replace("\r\n", "\n").replace('\r', '\n');
     }
 
-    public Optional<MediaService.VariantMetadata> publicVariant(long imageId, MediaVariantKind kind,
-                                                                 String digest) {
-        Optional<MediaService.BodyOwner> owner = media.bodyOwner(imageId);
-        if (owner.isEmpty()) {
-            return Optional.empty();
-        }
-        var bodyOwner = owner.orElseThrow();
-        List<String> publishedFields = switch (bodyOwner.owner()) {
-            case ARTICLE -> blog.publishedBodies(bodyOwner.id());
-            case SERVICE -> services.publishedDescriptions(bodyOwner.id());
-            case TOUR -> catalog.publishedInlineFields(bodyOwner.id());
-            case COUNTRY -> List.of();
-        };
-        boolean referenced = publishedFields.stream().anyMatch(body -> {
-            String safeBody = RichText.sanitizeForRender(body);
-            try {
-                return ImageMarkers.parse(safeBody, "body").imageIds().contains(imageId);
-            } catch (CatalogEditException ignored) {
-                return false;
+    public record GalleryResult(String revision, String confirmation, List<GalleryReference> references,
+                                boolean pendingCaption, boolean deleted) {
+        public Map<Long, String> retained(Map<Long, String> values, long imageId) {
+            if (!deleted || values == null) {
+                return values;
             }
-        });
-        return referenced ? media.publicBodyVariant(imageId, kind, digest) : Optional.empty();
+            var retained = new LinkedHashMap<>(values);
+            retained.remove(imageId);
+            return retained;
+        }
     }
 
     public String renderArticleBody(long articleId, TourLanguage language, String sanitizedHtml) {

@@ -6,6 +6,7 @@ import am.mghon._43.foundation.DeleteConfirmationForm;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.media.CoverEditor;
 import am.mghon._43.media.InlineImageService;
+import am.mghon._43.media.InlineImageService.GalleryAction;
 import am.mghon._43.media.MediaService;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -197,6 +198,43 @@ class ServiceEditorController {
         return translationPage(id, language, model);
     }
 
+    @PostMapping(TRANSLATION_PATH + "/gallery/{imageId}/{action}")
+    String manageGallery(@PathVariable long id, @PathVariable TourLanguage language, @PathVariable long imageId,
+                         @PathVariable GalleryAction action, @ModelAttribute("form") Translation form,
+                         BindingResult binding, @RequestParam(required = false) String galleryConfirmation,
+                         @RequestHeader(name = "HX-Request", defaultValue = "false") boolean htmx,
+                         Model model, HttpServletResponse response) {
+        response.setHeader("Cache-Control", "private, no-store");
+        if (!binding.hasErrors()) {
+            try {
+                var result = editor.manageGallery(id, language, form.revision(), action, imageId, galleryConfirmation,
+                        Map.of("title", Objects.toString(form.title(), ""),
+                                "summary", Objects.toString(form.summary(), ""),
+                                "description", Objects.toString(form.description(), ""),
+                                "callToAction", Objects.toString(form.callToAction(), "")),
+                        form.inlineCaptions());
+                model.addAttribute("form", new Translation(form.title(), form.summary(), form.description(), form.callToAction(), result.retained(form.inlineAltTexts(), imageId),
+                        result.retained(form.inlineCaptions(), imageId), result.revision()));
+                model.addAttribute("galleryResult", result);
+                model.addAttribute("galleryImageId", imageId);
+                if (action == GalleryAction.CONFIRM && !result.references().isEmpty()) {
+                    response.setStatus(HttpStatus.CONFLICT.value());
+                }
+            } catch (CatalogEditException error) {
+                if (error.code() != STALE_EDIT) {
+                    throw error;
+                }
+                response.setStatus(HttpStatus.CONFLICT.value());
+                model.addAttribute("reloadRequired", true);
+            }
+        } else {
+            model.addAttribute("galleryInvalid", true);
+        }
+        model.addAttribute("galleryRequest", true);
+        String page = translationPage(id, language, model);
+        return htmx ? page + " :: gallery" : page;
+    }
+
     @PostMapping(TRANSLATION_PATH + "/{action:publish|withdraw}")
     String transition(@PathVariable long id, @PathVariable TourLanguage language, @PathVariable String action,
                       @Valid @ModelAttribute("transition") Transition form, BindingResult binding,
@@ -244,7 +282,7 @@ class ServiceEditorController {
 
     private String translationPage(long id, TourLanguage language, Model model) {
         var current = editor.translation(id, language);
-        String revision = translationRevision(current);
+        String revision = editor.translationRevision(id, current);
         Translation form;
         if (model.getAttribute("form") instanceof Translation submitted) {
             form = submitted;

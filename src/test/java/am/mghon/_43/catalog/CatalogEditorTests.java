@@ -1,6 +1,7 @@
 package am.mghon._43.catalog;
 
 import am.mghon._43.PostgresIntegrationTest;
+import am.mghon._43.media.InlineImageService.GalleryAction;
 import am.mghon._43.media.MediaService;
 import am.mghon._43.media.MediaUpload;
 import am.mghon._43.media.MediaVariantKind;
@@ -219,6 +220,28 @@ class CatalogEditorTests {
                 .isEqualTo("A winding forest path");
         assertThat(media.bodyImages(MediaService.CoverOwner.TOUR, templateId, HY).getFirst().altText())
                 .isEqualTo("Անտառային արահետ");
+    }
+
+    @Test
+    void shouldBlockGalleryDeletionWhenAnotherLanguagePlacesTheImageInItsItinerary() {
+        long tourId = readyTemplate();
+        long imageId = tx.execute(status -> media.addBodyImage(MediaService.CoverOwner.TOUR, tourId, EN,
+                inlineImage(), "", null));
+        var draft = new TranslationCopy("Tour", "Summary", "Travelers", "",
+                "<p>[image:" + imageId + "]</p>");
+        editor.saveTranslation(tourId, HY, Optional.empty(), draft);
+        String original = editor.translationRevision(tourId, Optional.empty());
+
+        var result = editor.manageGallery(tourId, EN, original, GalleryAction.DELETE, imageId, null,
+                Map.of(), Map.of());
+
+        assertThat(result.confirmation()).isNull();
+        assertThat(result.references()).singleElement().satisfies(reference -> {
+            assertThat(reference.language()).isEqualTo(HY);
+            assertThat(reference.name()).isEqualTo("itinerary");
+            assertThat(reference.submitted()).isFalse();
+        });
+        assertThat(media.ownsBodyImage(MediaService.CoverOwner.TOUR, tourId, imageId)).isTrue();
     }
 
     @Test

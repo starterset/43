@@ -18,6 +18,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 @Service
 public class MediaUpload {
@@ -190,7 +191,14 @@ public class MediaUpload {
     }
 
     PreparedImage prepareInline(MultipartFile file) {
+        return prepareInline(file, _ -> {
+        });
+    }
+
+    PreparedImage prepareInline(MultipartFile file, Consumer<String> checkSource) {
         return process(file, source -> {
+            String sourceDigest = digest(source.bytes());
+            checkSource.accept(sourceDigest);
             if (source.width() < 640) {
                 throw new ImageUpload.InvalidImage("minimum");
             }
@@ -198,7 +206,7 @@ public class MediaUpload {
             var variants = List.of(
                     encode(image, source.width(), source.height(), MediaVariantKind.INLINE_SMALL),
                     encode(image, source.width(), source.height(), MediaVariantKind.INLINE));
-            return prepared(source, image.getColorModel().hasAlpha(), variants, null);
+            return new PreparedImage(source.bytes().length, sourceDigest, image.getColorModel().hasAlpha(), variants, null);
         });
     }
 
