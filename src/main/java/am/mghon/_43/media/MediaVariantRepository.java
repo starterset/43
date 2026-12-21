@@ -4,6 +4,7 @@ import am.mghon._43.catalog.TranslationStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
@@ -48,6 +49,30 @@ interface MediaVariantRepository extends JpaRepository<MediaVariant, Long> {
             where image.blogArticleId = :articleId and image.role = :role and variant.kind = :kind
             """)
     Optional<MediaService.VariantMetadata> findArticleCover(long articleId, MediaImage.Role role, MediaVariantKind kind);
+
+    @Query("""
+            select new am.mghon._43.media.MediaService$CoverCandidate(
+                image.blogArticleId, image.id, variant.kind, payload.id, payload.sha256,
+                payload.width, payload.height, payload.byteCount, variant.quality, variant.modifiedAt)
+            from MediaVariant variant join variant.image image join variant.payload payload
+            where image.blogArticleId in :ownerIds and image.role = :role and variant.kind = :kind
+            order by image.blogArticleId
+            """)
+    List<MediaService.CoverCandidate> findArticleCovers(@Param("ownerIds") List<Long> articleIds,
+                                                        @Param("role") MediaImage.Role role,
+                                                        @Param("kind") MediaVariantKind kind);
+
+    @Query("""
+            select new am.mghon._43.media.MediaService$CoverCandidate(
+                image.serviceTemplateId, image.id, variant.kind, payload.id, payload.sha256,
+                payload.width, payload.height, payload.byteCount, variant.quality, variant.modifiedAt)
+            from MediaVariant variant join variant.image image join variant.payload payload
+            where image.serviceTemplateId in :ownerIds and image.role = :role and variant.kind = :kind
+            order by image.serviceTemplateId
+            """)
+    List<MediaService.CoverCandidate> findServiceCovers(@Param("ownerIds") List<Long> serviceIds,
+                                                        @Param("role") MediaImage.Role role,
+                                                        @Param("kind") MediaVariantKind kind);
 
     @Query("""
             select payload.bytes from MediaVariant variant join variant.payload payload

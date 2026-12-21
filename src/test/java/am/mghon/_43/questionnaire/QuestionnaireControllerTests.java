@@ -372,7 +372,8 @@ class QuestionnaireControllerTests {
             int totalBytes = assetBytes + localeFontBytes + home.getContentAsByteArray().length
                     + responseBytes("/assets/instrument-serif-latin-400-normal.woff2")
                     + responseBytes("/assets/instrument-serif-latin-400-italic.woff2");
-            assertThat(totalBytes).as("Uncompressed initial home response bodies (%s)", lang).isLessThanOrEqualTo(2_600_000);
+            assertThat(totalBytes).as("Uncompressed initial home response bodies (%s)", lang)
+                    .isLessThanOrEqualTo(2_750_000);
         }
     }
 

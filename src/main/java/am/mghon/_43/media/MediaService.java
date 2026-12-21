@@ -10,7 +10,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static am.mghon._43.catalog.CatalogEditException.Code.INVALID_VALUE;
@@ -72,6 +74,26 @@ public class MediaService {
 
     public Optional<VariantMetadata> articleCover(long articleId) {
         return variants.findArticleCover(articleId, MediaImage.Role.COVER, MediaVariantKind.DETAIL);
+    }
+
+    public Map<Long, PublicCover> articleCovers(List<Long> articleIds) {
+        return publicCovers(articleIds, ids -> variants.findArticleCovers(ids, MediaImage.Role.COVER,
+                MediaVariantKind.DETAIL));
+    }
+
+    public Map<Long, PublicCover> serviceCovers(List<Long> serviceIds) {
+        return publicCovers(serviceIds, ids -> variants.findServiceCovers(ids, MediaImage.Role.COVER,
+                MediaVariantKind.DETAIL));
+    }
+
+    private Map<Long, PublicCover> publicCovers(List<Long> ownerIds,
+                                                Function<List<Long>, List<CoverCandidate>> lookup) {
+        var ids = ownerIds.stream().distinct().toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        return lookup.apply(ids).stream().collect(Collectors.toUnmodifiableMap(
+                CoverCandidate::ownerId, CoverCandidate::publicCover));
     }
 
     private Optional<MediaImage> coverImage(CoverOwner owner, long id) {
@@ -166,6 +188,19 @@ public class MediaService {
 
         public String previewUrl() {
             return MediaUrls.previewUrl(this);
+        }
+    }
+
+    public record PublicCover(String src, int width, int height) {
+    }
+
+    public record CoverCandidate(long ownerId, long imageId, MediaVariantKind kind, long payloadId,
+                                 String digest, int width, int height, int byteCount, int quality,
+                                 Instant modifiedAt) {
+        PublicCover publicCover() {
+            var metadata = new VariantMetadata(imageId, kind, payloadId, digest, width, height,
+                    byteCount, quality, modifiedAt);
+            return new PublicCover(metadata.publicUrl(), width, height);
         }
     }
 }

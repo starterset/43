@@ -302,22 +302,22 @@ interrupt the current view or change the gallery position.
 
 ### Homepage transfer budget
 
-The hero is 123,882 bytes. The 1254 × 1254 logo is 147,363 bytes. Retain the original logo and add a
-128 × 128 derivative capped at 10 KiB. Count all twelve cards because browsers can fetch lazy images
-before scrolling. Twelve DETAIL JPEGs at 180 KiB total 2,211,840 bytes, up to 15 times the former
+The hero is 123,882 bytes. Use the original 1254 × 1254 logo at 147,363 bytes and retain a 128 × 128
+derivative capped at 10 KiB for contexts that need it. Count all twelve cards because browsers can
+fetch lazy images before scrolling. Twelve DETAIL JPEGs at 180 KiB total 2,211,840 bytes, up to 15 times the former
 SMALL allowance. The same URL can be revalidated on detail navigation, but small screens may download
 more pixels than they display. Measure loading time and transfer separately. KB below means 1,000 bytes.
 
 | Initial first-party transfer                 | Allocation |
 |----------------------------------------------|-----------:|
 | Existing hero                                |     124 KB |
-| Optimized logo and flags                     |      12 KB |
+| Original logo and flags                      |     148 KB |
 | Six tours, three services and three articles |   2,212 KB |
 | Fonts, compressed HTML, CSS and JavaScript   |     200 KB |
-| Estimated total                              |   2,548 KB |
+| Estimated total                              |   2,684 KB |
 
 Measure rather than assume the budget passes. Require the mobile hero to stay within 200 KB and initial
-first-party homepage transfer within 2,600 KB in HY, EN and RU.
+first-party homepage transfer within 2,750 KB in HY, EN and RU.
 
 ## Inline editing and rendering
 
@@ -926,7 +926,7 @@ recorded in the contract before attributing failures to these slices.
 - Exercise HY, EN and RU on phone, tablet and desktop with standard forms, HTMX and JavaScript disabled.
   Check focus, keyboard controls, 44 px targets, screen readers, captions and layout stability.
 - Fill all twelve homepage slots with worst-case covers. Record five cold-cache runs each on Home, detail
-  and results under the same mobile 4G and CPU profile. Check the 200 KB hero and 2,600 KB initial Home limits.
+  and results under the same mobile 4G and CPU profile. Check the 200 KB hero and 2,750 KB initial Home limits.
   Test standard and high-density displays in HY, EN and RU with and without JavaScript. Count early lazy
   loads and record post-scroll transfer separately. Verify only DETAIL is requested for covers including country
   fallbacks.

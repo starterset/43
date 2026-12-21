@@ -30,7 +30,7 @@
         <ol class="space-y-6" role="list" th:unless="${tours.isEmpty()}">
             <li class="design-card surface-alabaster space-y-6" th:each="tour : ${tours}">
                 <div class="overflow-hidden rounded-panel bg-obsidian/10">
-                    <th:block th:replace="~{media :: tourCover(${tour.cover()}, false)}"></th:block>
+                    <th:block th:replace="~{media :: cover(${tour.cover()}, false)}"></th:block>
                 </div>
                 <h2 class="display-heading text-section-title">
                     <a class="design-focus underline" th:href="@{/tours/{id}(id=${tour.id()})}"

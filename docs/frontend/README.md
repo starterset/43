@@ -224,7 +224,7 @@ message bundles for UI copy and regenerate compiled assets when their inputs cha
   Run affected MVC, persistence and template suites, IDE code analysis, and the pinned JDK 25 test and check suite for
   Java changes.
 - Rebuild Tailwind twice and compare bytes. Keep the mobile hero within 200 KB and initial first-party homepage transfer
-  within [2,600 KB](../media-images-plan.md#homepage-transfer-budget).
+  within [2,750 KB](../media-images-plan.md#homepage-transfer-budget).
 - Proposed launch targets include WCAG 2.2 AA, 4.5:1 normal text contrast, 3:1 large text and essential control
   boundaries, 44 × 44 CSS px primary controls, and a keyboard and screen-reader walkthrough. Time representative
   travelers on phones from the first question to results and target a median of three minutes or
@@ -243,8 +243,8 @@ environment, commands, captures and open failures. Include the following evidenc
   Identify resolved and reproducible failures by test and record any new regressions. Include fresh V1 migration
   coverage, editor-to-publication journeys through withdrawal and deletion, and unchanged historical reads and replay.
 - Record five cold-cache runs each on Home, detail and results using the same mobile 4G and CPU profile. Verify the
-  200 KB mobile hero and 2,600 KB initial first-party homepage limits in HY, EN and RU. Use the credited hero and
-  128 × 128 logo capped at 10 KiB. Fill all twelve slots (six tours, three services and three articles) with
+  200 KB mobile hero and 2,750 KB initial first-party homepage limits in HY, EN and RU. Use the credited hero and
+  original 1254 × 1254 logo (147,363 bytes). Fill all twelve slots (six tours, three services and three articles) with
   worst-case DETAIL covers. Count early lazy loads and record post-scroll transfers separately. Check that
   covers including country fallbacks request only DETAIL before and after scrolling at standard and high pixel
   densities, with

@@ -3,6 +3,7 @@ package am.mghon._43.showcase;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.catalog.TranslationStatus;
 import am.mghon._43.foundation.RichText;
+import am.mghon._43.media.MediaService;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -16,9 +17,11 @@ import java.util.Optional;
 @Transactional(readOnly = true)
 public class ServiceShowcaseService {
     private final ServiceTranslationRepository translations;
+    private final MediaService media;
 
-    ServiceShowcaseService(ServiceTranslationRepository translations) {
+    ServiceShowcaseService(ServiceTranslationRepository translations, MediaService media) {
         this.translations = translations;
+        this.media = media;
     }
 
     List<ServiceCard> list(Locale locale) {
@@ -26,7 +29,10 @@ public class ServiceShowcaseService {
     }
 
     public List<ServiceCard> homepagePreview(Locale locale) {
-        return list(locale, PageRequest.of(0, 3));
+        var cards = list(locale, PageRequest.of(0, 3));
+        var covers = media.serviceCovers(cards.stream().map(ServiceCard::id).toList());
+        return cards.stream().map(card -> new ServiceCard(card.id(), card.title(), card.summary(),
+                covers.get(card.id()))).toList();
     }
 
     private List<ServiceCard> list(Locale locale, Pageable pageable) {
@@ -44,7 +50,10 @@ public class ServiceShowcaseService {
                         RichText.sanitizeForRender(translation.callToAction())));
     }
 
-    public record ServiceCard(long id, String title, String summary) {
+    public record ServiceCard(long id, String title, String summary, MediaService.PublicCover cover) {
+        public ServiceCard(long id, String title, String summary) {
+            this(id, title, summary, null);
+        }
     }
 
     public record ServiceDetail(long id, TourLanguage language, String title, String description, String callToAction) {

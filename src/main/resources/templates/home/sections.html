@@ -93,7 +93,7 @@
 
 <article class="landing-tour-card" th:fragment="tourCard(card)" xmlns:th="http://www.thymeleaf.org">
     <div class="landing-tour-media" th:with="cover=${card.cover}">
-        <th:block th:replace="~{media :: tourCover(${cover}, false)}"></th:block>
+        <th:block th:replace="~{media :: cover(${cover}, false)}"></th:block>
     </div>
     <div class="landing-tour-copy">
         <h3 th:id="|tour-title-${card.id}|" th:text="${card.title}"></h3>
@@ -156,6 +156,9 @@
     <p th:if="${cards.isEmpty()}" th:text="#{services.empty}"></p>
     <div class="landing-tour-grid" th:unless="${cards.isEmpty()}">
         <article class="landing-tour-card" th:each="card : ${cards}">
+            <div class="landing-tour-media">
+                <th:block th:replace="~{media :: cover(${card.cover}, false)}"></th:block>
+            </div>
             <div class="landing-tour-copy">
                 <h3><a class="landing-tour-action" th:href="@{/services/{id}(id=${card.id},lang=${#locale.language})}"
                        th:text="${card.title}"></a></h3>
@@ -174,6 +177,9 @@
     <p th:if="${cards.isEmpty()}" th:text="#{blog.empty}"></p>
     <div class="landing-tour-grid" th:unless="${cards.isEmpty()}">
         <article class="landing-tour-card" th:each="card : ${cards}">
+            <div class="landing-tour-media">
+                <th:block th:replace="~{media :: cover(${card.cover}, false)}"></th:block>
+            </div>
             <div class="landing-tour-copy">
                 <h3><a class="landing-tour-action" th:href="@{/blog/{id}(id=${card.id},lang=${#locale.language})}"
                        th:text="${card.title}"></a></h3>

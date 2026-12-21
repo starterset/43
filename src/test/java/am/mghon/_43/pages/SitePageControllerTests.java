@@ -122,8 +122,10 @@ class SitePageControllerTests {
         String html = page("/", EN);
         assertNavigation(html, EN, false, false);
         var document = Jsoup.parse(html);
-        assertThat(document.select("header a[href='/?lang=en'] img[src='/assets/logo.jpg'][alt='']"))
-                .hasSize(1);
+        var logo = document.select("header a[href='/?lang=en'] img[src='/assets/logo.jpg'][alt='']");
+        assertThat(logo).hasSize(1);
+        assertThat(logo.attr("width")).isEqualTo("1254");
+        assertThat(logo.attr("height")).isEqualTo("1254");
         assertThat(document.select("header .site-logo").text()).isEqualTo("43mghon.am");
         assertThat(document.select("summary.site-language-trigger > img[src='/assets/flag-en.png'][alt=English]"))
                 .hasSize(1);

@@ -1,4 +1,4 @@
-<th:block th:fragment="tourCover(cover, leading)" xmlns:th="http://www.thymeleaf.org">
+<th:block th:fragment="cover(cover, leading)" xmlns:th="http://www.thymeleaf.org">
     <img alt="" class="aspect-video w-full object-cover" decoding="async"
          th:fetchpriority="${leading ? null : 'low'}" th:height="${cover.height}"
          th:if="${cover != null}" th:loading="${leading ? 'eager' : 'lazy'}"
