@@ -128,10 +128,9 @@ class DestinationEditorController {
                     return "redirect:" + subregionPath(regionId, countryId,
                             editor.createSubregion(regionId, countryId, form, creator));
                 }
-                var cover = DestinationCoverUpload.read(form.cover());
                 return "redirect:" + (regionId == null
-                        ? regionPath(editor.createRegion(form, cover, creator))
-                        : countryPath(regionId, editor.createCountry(regionId, form, cover, creator)));
+                        ? regionPath(editor.createRegion(form, DestinationCoverUpload.read(form.cover()), creator))
+                        : countryPath(regionId, editor.createCountry(regionId, form, editor.prepareCountryUpload(form), creator)));
             } catch (DestinationCoverUpload.InvalidCover error) {
                 binding.rejectValue("cover", error.messageKey());
             }
@@ -170,11 +169,10 @@ class DestinationEditorController {
                 if (subregionId != null) {
                     editor.updateSubregion(regionId, countryId, subregionId, form);
                 } else {
-                    var cover = DestinationCoverUpload.read(form.cover());
                     if (countryId == null) {
-                        editor.updateRegion(regionId, form, cover);
+                        editor.updateRegion(regionId, form, DestinationCoverUpload.read(form.cover()));
                     } else {
-                        editor.updateCountry(regionId, countryId, form, cover);
+                        editor.updateCountry(regionId, countryId, form, editor.prepareCountryUpload(form));
                     }
                 }
                 return "redirect:" + editPath(regionId, countryId, subregionId);
@@ -345,6 +343,7 @@ class DestinationEditorController {
             model.addAttribute("titleKey", "editor.destination.editCountry");
             model.addAttribute("regionId", regionId);
             model.addAttribute("countryId", countryId);
+            model.addAttribute("countryDetailMissing", state.cover() != null && !editor.hasCountryDetail(countryId));
             model.addAttribute("subregions", editor.subregions(countryId));
             model.addAttribute("parentPath", regionPath(regionId));
             model.addAttribute("parentName", editor.region(regionId).names().in(language));

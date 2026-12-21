@@ -1,6 +1,7 @@
 package am.mghon._43.catalog;
 
 import am.mghon._43.media.ImageUpload;
+import am.mghon._43.media.MediaUpload;
 import org.springframework.web.multipart.MultipartFile;
 
 import javax.imageio.ImageIO;
@@ -29,6 +30,26 @@ final class DestinationCoverUpload {
         } catch (IOException error) {
             throw new InvalidCover("corrupt");
         }
+    }
+
+    static CountryUpload readCountry(MultipartFile upload, MediaUpload uploads) {
+        if (ImageUpload.missing(upload)) {
+            return null;
+        }
+        try {
+            var decoded = ImageUpload.read(upload, MAX_BYTES, false);
+            var variants = uploads.prepareCountryCover(decoded);
+            return new CountryUpload(encode(decoded.image(), decoded.jpeg()), variants);
+        } catch (ImageUpload.InvalidImage error) {
+            throw new InvalidCover(error.reason());
+        } catch (MediaUpload.ProcessingBusy error) {
+            throw new InvalidCover("busy");
+        } catch (IOException error) {
+            throw new InvalidCover("corrupt");
+        }
+    }
+
+    record CountryUpload(DestinationCover tile, MediaUpload.PreparedImage variants) {
     }
 
     private static DestinationCover encode(BufferedImage image, boolean jpeg) throws IOException {

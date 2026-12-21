@@ -7,6 +7,7 @@ import am.mghon._43.inquiry.InquiryDetailsRepository;
 import am.mghon._43.inquiry.InquiryRepository;
 import am.mghon._43.inquiry.InquiryWorkflowRepository;
 import am.mghon._43.inquiry.LeadNotificationRepository;
+import am.mghon._43.media.CoverResolver;
 import am.mghon._43.media.MockMedia;
 import am.mghon._43.pages.SitePageEditorService;
 import am.mghon._43.pages.SitePageService;
@@ -21,6 +22,7 @@ import am.mghon._43.staff.StaffAccountRepository;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.Cookie;
 import org.jsoup.Jsoup;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -35,11 +37,13 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 
 import static am.mghon._43.HtmlMatchers.hasElement;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.*;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -107,6 +111,13 @@ class ApplicationTests {
     private QuestionnaireQuestionRepository questions;
     @MockitoBean
     private QuestionnaireDefinitionRepository questionnaireDefinitions;
+    @MockitoBean
+    private CoverResolver covers;
+
+    @BeforeEach
+    void setUpCovers() {
+        when(covers.resolve(anyList())).thenReturn(Map.of());
+    }
 
     @Test
     void shouldRenderArmenianByDefaultEvenWithEnglishAcceptLanguage() throws Exception {

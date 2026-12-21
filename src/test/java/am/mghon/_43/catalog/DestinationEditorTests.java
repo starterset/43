@@ -212,12 +212,55 @@ class DestinationEditorTests {
         mvc.perform(destination(armenia, "Armenia").file(upload(image("png", 800, 400)))
                         .param("revision", revision(armenia)).with(user("editor").roles("EDITOR")).with(csrf()))
                 .andExpect(status().is3xxRedirection());
+        assertThat(jdbc.sql("""
+                select variant.kind from media_image image
+                join media_variant variant on variant.image_id = image.id
+                where image.country_id = :countryId order by variant.kind
+                """).param("countryId", id(armenia)).query(String.class).list())
+                .containsExactly("CARD", "SMALL");
+        var smallCoverPage = org.jsoup.Jsoup.parse(mvc.perform(get(publicArmenia).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(smallCoverPage.select("img[src^=/media/]")).isEmpty();
+        long derivativeImageId = jdbc.sql("select id from media_image where country_id = :countryId")
+                .param("countryId", id(armenia)).query(Long.class).single();
+        String initialDigest = jdbc.sql("select source_sha256 from media_image where id = :id")
+                .param("id", derivativeImageId).query(String.class).single();
         mvc.perform(get(publicArmenia + "/cover")).andExpect(status().isOk()).andExpect(content().contentType("image/png"));
         mvc.perform(get(publicRegion).param("lang", "en"))
                 .andExpect(content().string(containsString(publicArmenia + "/cover")));
+        mvc.perform(destination(armenia, "Armenia").file(upload(image("jpeg", 1280, 720)))
+                        .param("revision", revision(armenia)).with(user("editor").roles("EDITOR")).with(csrf()))
+                .andExpect(status().is3xxRedirection());
+        assertThat(jdbc.sql("select id from media_image where country_id = :countryId")
+                .param("countryId", id(armenia)).query(Long.class).single()).isEqualTo(derivativeImageId);
+        assertThat(jdbc.sql("select source_sha256 from media_image where id = :id")
+                .param("id", derivativeImageId).query(String.class).single()).isNotEqualTo(initialDigest);
+        assertThat(jdbc.sql("""
+                select variant.kind from media_image image
+                join media_variant variant on variant.image_id = image.id
+                where image.country_id = :countryId order by variant.kind
+                """).param("countryId", id(armenia)).query(String.class).list())
+                .containsExactly("CARD", "DETAIL", "SMALL");
+        var countryTourPage = org.jsoup.Jsoup.parse(mvc.perform(get(publicArmenia).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        var countryCover = countryTourPage.selectFirst("img[src^=/media/]");
+        assertThat(countryCover).isNotNull();
+        assertThat(countryCover.attr("src")).contains("/detail/");
+        assertThat(countryCover.hasAttr("srcset")).isFalse();
+        assertThat(countryCover.attr("width")).isEqualTo("1280");
+        mvc.perform(get(countryCover.attr("src"))).andExpect(status().isOk())
+                .andExpect(content().contentType("image/jpeg"));
+
+        mvc.perform(destination(armenia, "Armenia").file(upload(image("png", 800, 400)))
+                        .param("revision", revision(armenia)).with(user("editor").roles("EDITOR")).with(csrf()))
+                .andExpect(status().is3xxRedirection());
+        mvc.perform(get(countryCover.attr("src"))).andExpect(status().isNotFound());
+        mvc.perform(get(publicArmenia + "/cover")).andExpect(status().isOk());
         mvc.perform(destination(armenia, "Armenia").param("revision", revision(armenia)).param("remove", "true")
                         .with(user("editor").roles("EDITOR")).with(csrf()))
                 .andExpect(status().is3xxRedirection());
+        assertThat(jdbc.sql("select count(*) from media_image where country_id = :countryId")
+                .param("countryId", id(armenia)).query(Long.class).single()).isZero();
         mvc.perform(get(publicArmenia + "/cover")).andExpect(status().isNotFound());
         mvc.perform(get(publicRegion).param("lang", "en"))
                 .andExpect(content().string(containsString("Armenia")))

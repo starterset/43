@@ -6,6 +6,7 @@ import am.mghon._43.catalog.CatalogService;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.foundation.DeleteConfirmationForm;
 import am.mghon._43.foundation.PartySize;
+import am.mghon._43.media.CoverResolver;
 import am.mghon._43.pages.SitePageService;
 import am.mghon._43.questionnaire.QuestionnaireEditorForms.*;
 import am.mghon._43.questionnaire.QuestionnaireEditorForms.Mapping;
@@ -272,12 +273,15 @@ class QuestionnaireController {
                     response.setHeader("HX-Reselect", "#questionnaire-content");
                 }
             }
+            var covers = catalog.resolveCovers(shortlist.tours().stream()
+                    .map(tour -> tour.templateId()).toList());
             var tours = shortlist.tours().stream().map(tour -> {
                 var preview = itinerary.preview(state, shortlist, tour);
                 var base = tour.indicativePrice().orElse(null);
                 return new TourCard(tour.templateId(), tour.title(),
                         tour.reasons().stream().map(reason -> reason.label()).toList(),
-                        base instanceof CatalogPricing.Price price ? price.amd() : null, preview);
+                        base instanceof CatalogPricing.Price price ? price.amd() : null, preview,
+                        covers.get(tour.templateId()));
             }).toList();
             model.addAttribute("tours", tours);
             model.addAttribute("hasDepartureDate", shortlist.date() != null);
@@ -594,7 +598,7 @@ class QuestionnaireController {
     }
 
     record TourCard(long id, String title, List<String> reasons, Long baseAmd,
-                    QuestionnaireItinerary.Preview preview) {
+                    QuestionnaireItinerary.Preview preview, CoverResolver.ResolvedCover cover) {
     }
 }
 

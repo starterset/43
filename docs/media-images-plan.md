@@ -14,7 +14,7 @@ is planned.
 | Area        | Decision                                                                                          | Reason                                                           |
 |-------------|---------------------------------------------------------------------------------------------------|------------------------------------------------------------------|
 | Encoding    | Accept JPEG and PNG, deliver JPEG, defer WebP and AVIF                                            | Uses the JDK 25 codecs                                           |
-| Variants    | Three cover sizes and two inline sizes                                                            | Keep cards small and detailed images readable                    |
+| Variants    | Generate three cover sizes and two inline sizes                                                   | Use the same DETAIL crop on every public card and detail page    |
 | Limits      | 5 MiB per upload, 4096 px per side, 12 million pixels, one cover and twelve BODY images per owner | Bound processing and backup growth                               |
 | Publication | Optional covers, localized alt text required for published inline images                          | Preserve existing publication rules and accessible illustrations |
 | Caching     | Content hashes with mandatory revalidation                                                        | Withdrawn content stops being served on the next request         |
@@ -132,13 +132,13 @@ Show the final crop in the editor.
 height independently by the target percentage. Round each result to the nearest whole pixel, with
 halves rounded up, and clamp each dimension to at least one pixel.
 
-| Variant      | Maximum dimensions     | Byte cap | Use                                              |
-|--------------|------------------------|----------|--------------------------------------------------|
-| SMALL        | 320 × 180              | 12 KiB   | Homepage and small cards                         |
-| CARD         | 640 × 360              | 48 KiB   | Catalogue, editorial indexes and recommendations |
-| DETAIL       | 1280 × 720             | 180 KiB  | Leading detail covers                            |
-| INLINE_SMALL | Fit within 640 × 800   | 60 KiB   | Narrow reading layouts                           |
-| INLINE       | Fit within 1280 × 1600 | 200 KiB  | Wide or high-density reading layouts             |
+| Variant      | Maximum dimensions     | Byte cap | Use                                       |
+|--------------|------------------------|----------|-------------------------------------------|
+| SMALL        | 320 × 180              | 12 KiB   | Generated cover thumbnail                 |
+| CARD         | 640 × 360              | 48 KiB   | Generated intermediate cover              |
+| DETAIL       | 1280 × 720             | 180 KiB  | Public covers including country fallbacks |
+| INLINE_SMALL | Fit within 640 × 800   | 60 KiB   | Narrow reading layouts                    |
+| INLINE       | Fit within 1280 × 1600 | 200 KiB  | Wide or high-density reading layouts      |
 
 [Java 25 ImageIO](https://docs.oracle.com/en/java/javase/25/docs/api/java.desktop/javax/imageio/package-summary.html)
 provides JPEG and PNG readers and writers. WebP or AVIF generation would require an approved additional
@@ -190,22 +190,36 @@ checking eligibility with the origin on every reuse. Long immutable caching woul
 ## Rendering
 
 Resolve tour images in one place for all-tour and country lists, detail pages, homepage featured tours
-and recommendations. Prefer the tour cover, then the assigned covered country with the lowest country
-ID, then a branded tile. This preserves the selection in `TourTranslationRepository.findHomeCovers`.
-Generate SMALL and CARD derivatives with every country cover upload or replacement. Use the existing
-bounded country cover on detail fallback. Leave destination grids on their existing routes.
+and recommendations. Prefer the tour cover, then the lowest-ID assigned country with DETAIL, then
+a branded tile. Filter countries for eligibility before ordering by ID.
+
+On country upload or replacement, generate SMALL and CARD as before. Generate DETAIL from the
+orientation-normalized upload before producing the 640 px destination image. Require at least
+1280 × 720 px inside the centered 16:9 crop for fallback eligibility. Keep destination upload limits
+and grid routes unchanged. Existing countries without DETAIL and smaller uploads remain usable on
+destination grids only until a qualifying original is uploaded. Show this status to editors.
+Replace derivatives atomically so a smaller replacement clears any old DETAIL. Never upscale
+the stored destination image or serve it in place of DETAIL.
 
 Use common Thymeleaf fragments and batched metadata lookups. Preserve ordering, filtering and deduplication.
 Use branded fallbacks for missing article and service covers too.
 
-| Surface                                                 | Loading and candidates                                                                                     |
-|---------------------------------------------------------|------------------------------------------------------------------------------------------------------------|
-| Homepage hero                                           | Existing credited 960 × 540 WebP, eager, high priority                                                     |
-| Homepage featured tours, services and blog              | SMALL initially, lazy and low priority. Allow CARD below the fold on high-density displays after scrolling |
-| Catalogue, blog and service indexes and recommendations | SMALL and CARD                                                                                             |
-| Detail pages                                            | CARD and DETAIL, eager for the leading cover                                                               |
-| Long text                                               | INLINE_SMALL and INLINE, lazy                                                                              |
-| Questionnaire itinerary and assisted review             | Text-only itinerary with swaps and extras                                                                  |
+For tour, service and article covers, including country fallbacks, use the current DETAIL URL as the sole `src`.
+Omit cover `srcset` and use the same URL for any preload. Keep the source unchanged across viewport
+sizes, pixel densities, scrolling, HTMX updates and JavaScript availability. Continue generating
+all three sizes from the selected crop. DETAIL can shrink to 896 × 504 px under the encoding rules.
+Reserve its actual dimensions and keep the displayed frame at 16:9.
+
+The hero, destination grids, branded tiles and inline images are outside the DETAIL rule.
+
+| Surface                                                 | Loading and candidates                                 |
+|---------------------------------------------------------|--------------------------------------------------------|
+| Homepage hero                                           | Existing credited 960 × 540 WebP, eager, high priority |
+| Homepage featured tours, services and blog              | DETAIL, lazy and low priority                          |
+| Catalogue, blog and service indexes and recommendations | DETAIL, including questionnaire result cards           |
+| Detail pages                                            | DETAIL, eager for the leading cover                    |
+| Long text                                               | INLINE_SMALL and INLINE, lazy                          |
+| Questionnaire itinerary and assisted review             | Text-only itinerary with swaps and extras              |
 
 Reserve intrinsic width and height. Emit at most one `srcset` candidate per actual width, including
 when multiple kinds share one payload. Match `sizes` to card columns and reading width.
@@ -213,11 +227,10 @@ Lazy-load below the fold. Crop cards with `object-fit: cover`. Use natural
 height and responsive width for inline figures. Stack successive figures with consistent vertical spacing
 and optional `figcaption` in the reading column. Keep images out of summary text.
 
-**Equal dimensions (approved, option C).** Among eligible candidates at the same dimensions, pick
-the fewest bytes for cards and inline previews, breaking ties by higher JPEG quality. For detail
-covers and lightboxes, pick the highest recorded JPEG quality, breaking ties by fewer bytes. Use the
-surface's usual variant kind for any remaining tie. Apply this to fallback `src`, responsive candidates,
-direct links and preloads. Keep the homepage's initial SMALL-only rule. Select using metadata alone.
+**Equal dimensions.** For inline previews, prefer fewer bytes at the
+same dimensions, then higher JPEG quality. For lightboxes, prefer higher quality, then fewer bytes.
+Break remaining ties by the usual variant for the surface. Apply this to fallback `src`, responsive
+candidates, direct links and preloads using metadata alone. All covers always use DETAIL.
 
 Use empty alt text for decorative covers beside a matching title. Detail covers use localized alt text
 when supplied, otherwise empty alt text and an editor warning. Omit missing captions. Never borrow
@@ -290,26 +303,21 @@ interrupt the current view or change the gallery position.
 ### Homepage transfer budget
 
 The hero is 123,882 bytes. The 1254 × 1254 logo is 147,363 bytes. Retain the original logo and add a
-128 × 128 derivative capped at 10 KiB. Initial homepage requests use only SMALL thumbnails (up to 320 × 180 px).
-Budget all twelve cards even if lazy loading fetches them early. At 12 KiB each, the thumbnails total
-147,456 bytes (about 148 KB), leaving about 16 KB of headroom in the 500 KB homepage budget.
-
-**High-density thumbnails (approved, option B).** Keep cards visible in the initial viewport on SMALL.
-For cards initially below the fold, offer CARD (up to 640 × 360 px) on high-density displays only
-after the visitor scrolls and the card approaches the viewport. Keep CARD out of the initial homepage
-markup's image candidates because native lazy loading may fetch offscreen images early. Use actual
-candidate widths and rendered sizes. Without JavaScript, keep SMALL throughout.
+128 × 128 derivative capped at 10 KiB. Count all twelve cards because browsers can fetch lazy images
+before scrolling. Twelve DETAIL JPEGs at 180 KiB total 2,211,840 bytes, up to 15 times the former
+SMALL allowance. The same URL can be revalidated on detail navigation, but small screens may download
+more pixels than they display. Measure loading time and transfer separately. KB below means 1,000 bytes.
 
 | Initial first-party transfer                 | Allocation |
 |----------------------------------------------|-----------:|
 | Existing hero                                |     124 KB |
 | Optimized logo and flags                     |      12 KB |
-| Six tours, three services and three articles |     148 KB |
+| Six tours, three services and three articles |   2,212 KB |
 | Fonts, compressed HTML, CSS and JavaScript   |     200 KB |
-| Estimated total                              |     484 KB |
+| Estimated total                              |   2,548 KB |
 
 Measure rather than assume the budget passes. Require the mobile hero to stay within 200 KB and initial
-first-party homepage transfer within 500 KB in HY, EN and RU.
+first-party homepage transfer within 2,600 KB in HY, EN and RU.
 
 ## Inline editing and rendering
 
@@ -569,7 +577,7 @@ Preserve the winning edit and return localized 409 on stale media submissions. R
 |-----------------------------------------------|----------:|-----------------:|
 | Cover                                         |   240 KiB |          150 KiB |
 | Inline                                        |   260 KiB |          160 KiB |
-| Country derivatives                           |    60 KiB |           35 KiB |
+| Country derivatives                           |   240 KiB |          150 KiB |
 | Owner with one cover and twelve inline images | 3,360 KiB |      About 2 MiB |
 
 | Example content | Owners |      Inline images per owner | Estimated stored images |
@@ -726,7 +734,6 @@ files are released after preview, cancellation and failure.
 + V/media.html
 ~ V/{layout,catalog,tour-detail,blog,blog-detail,services,service-detail}.html
 ~ V/home/sections.html
-+ A/home-thumbnails.js
 ~ V/questionnaire/results.html
 ~ F/tailwind.input.css
 ~ A/tailwind.css
@@ -741,8 +748,8 @@ files are released after preview, cancellation and failure.
 ```
 
 Verify every surface, deterministic country fallback, layout reservation, batched metadata and measured transfers.
-Verify unique cover candidate widths and lower byte counts for cards versus higher quality for detail
-covers. Test ties, including a shared payload, and the initial homepage restriction.
+Assert DETAIL-only markup and requests for covers including country fallbacks, including downscaled outputs and no-JS
+views. Test missing DETAIL, lowest eligible country ID and replacement with a smaller upload.
 
 ### M5 — Token rules and snapshot isolation
 
@@ -919,16 +926,16 @@ recorded in the contract before attributing failures to these slices.
 - Exercise HY, EN and RU on phone, tablet and desktop with standard forms, HTMX and JavaScript disabled.
   Check focus, keyboard controls, 44 px targets, screen readers, captions and layout stability.
 - Fill all twelve homepage slots with worst-case covers. Record five cold-cache runs each on Home, detail
-  and results under the same mobile 4G and CPU profile. Check the 200 KB hero and 500 KB initial budgets.
-  Test standard and high-density displays in HY, EN and RU. Before scrolling, verify no homepage CARD
-  requests and count early lazy loads toward the budget. After scrolling, verify CARD eligibility only
-  for initially offscreen cards on high-density displays. Record additional transfer separately.
+  and results under the same mobile 4G and CPU profile. Check the 200 KB hero and 2,600 KB initial Home limits.
+  Test standard and high-density displays in HY, EN and RU with and without JavaScript. Count early lazy
+  loads and record post-scroll transfer separately. Verify only DETAIL is requested for covers including country
+  fallbacks.
 - Test CDN revalidation and withdrawal in a disposable deployment. Complete a PostgreSQL backup and
   restoration rehearsal before launch.
 
 ## Launch verification
 
-Review Quill previews and no-JS marker editing with editors and the 12 KiB crop quality with real photographs.
+Review Quill previews and no-JS marker editing with editors. Check DETAIL crops with real photographs.
 Verify that editors can locate and reupload their originals. Measure decoder memory under
 concurrent uploads and the origin cost of mandatory revalidation. Verify provider residency and deployment
 CSP. If the CDN cannot enforce revalidation and disable stale delivery, bypass it for media and serve

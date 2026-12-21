@@ -13,6 +13,8 @@ interface MediaImageRepository extends JpaRepository<MediaImage, Long> {
 
     Optional<MediaImage> findByTourTemplateIdAndRole(long tourId, MediaImage.Role role);
 
+    Optional<MediaImage> findByCountryIdAndRole(long countryId, MediaImage.Role role);
+
     @Modifying(flushAutomatically = true)
     @Query("delete from MediaImage image where image.id = :id")
     int deleteCoverById(long id);

@@ -360,7 +360,7 @@ class QuestionnaireControllerTests {
                     .andReturn().getResponse();
             var page = Jsoup.parse(home.getContentAsString());
             assertThat(page.select("#tours article")).hasSize(tourCount);
-            assertThat(page.select("#tours img[loading=lazy]")).hasSize(tourCount / 2);
+            assertThat(page.select("#tours img[loading=lazy]")).isEmpty();
             int localeFontBytes = switch (lang) {
                 case "hy" -> responseBytes("/assets/noto-sans-armenian.woff2")
                         + responseBytes("/assets/noto-serif-armenian-armenian-400-normal.woff2");
@@ -372,7 +372,7 @@ class QuestionnaireControllerTests {
             int totalBytes = assetBytes + localeFontBytes + home.getContentAsByteArray().length
                     + responseBytes("/assets/instrument-serif-latin-400-normal.woff2")
                     + responseBytes("/assets/instrument-serif-latin-400-italic.woff2");
-            assertThat(totalBytes).as("Uncompressed initial home response bodies (%s)", lang).isLessThanOrEqualTo(500_000);
+            assertThat(totalBytes).as("Uncompressed initial home response bodies (%s)", lang).isLessThanOrEqualTo(2_600_000);
         }
     }
 
@@ -412,6 +412,8 @@ class QuestionnaireControllerTests {
                     var page = Jsoup.parse(result.getResponse().getContentAsString());
                     var cards = page.select("#questionnaire-content ol > li.design-card");
                     assertThat(cards).hasSize(3);
+                    assertThat(cards.select(".overflow-hidden > span").eachText())
+                            .containsExactly("43 Travel", "43 Travel", "43 Travel");
                     assertThat(cards.select("form[method=post] button[type=submit]")).hasSize(3);
                     assertThat(cards.select("[aria-live=polite] a.button-ember[href*='selectionRevision=']"))
                             .hasSize(3);

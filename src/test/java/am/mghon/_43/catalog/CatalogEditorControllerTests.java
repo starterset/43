@@ -7,6 +7,7 @@ import am.mghon._43.inquiry.InquiryDetailsRepository;
 import am.mghon._43.inquiry.InquiryRepository;
 import am.mghon._43.inquiry.InquiryWorkflowRepository;
 import am.mghon._43.inquiry.LeadNotificationRepository;
+import am.mghon._43.media.CoverResolver;
 import am.mghon._43.media.MediaService.CoverChange;
 import am.mghon._43.media.MediaService.CoverState;
 import am.mghon._43.media.MockMedia;
@@ -95,6 +96,8 @@ class CatalogEditorControllerTests {
     @MockitoBean
     StaffAccountRepository staffAccounts;
     @MockitoBean
+    CoverResolver covers;
+    @MockitoBean
     InquiryRepository inquiries;
     @MockitoBean
     InquiryDetailsRepository inquiryDetails;
@@ -172,6 +175,7 @@ class CatalogEditorControllerTests {
 
     @BeforeEach
     void setUp() {
+        when(covers.resolve(anyList())).thenReturn(Map.of());
         var tag = new Tag("walk", TagCategory.INTEREST, "Քայլք", "Walking", "Прогулки");
         ReflectionTestUtils.setField(tag, "id", 7L);
         when(queries.tags()).thenReturn(List.of(tag));

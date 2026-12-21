@@ -91,8 +91,10 @@ the [pinned asset build](../FOUNDATION.md#local-frontend-assets).
   Include only flagged tours published in the current language with at least one assigned
   country. Build existing interest filters and the All count from this eligible set. Filter before limiting, sort by
   localized title then stable ID, and show up to six distinct tours. At M4, resolve the explicit tour cover first, then
-  the lowest-ID assigned country with a cover, then the branded tile. Use the same precedence for catalog cards,
-  detail pages and recommendations. Detail pages use the existing bounded country cover for fallback. Destination
+  the lowest-ID assigned country with DETAIL, then the branded tile. Use the same precedence for catalog cards,
+  detail pages and recommendations. Render tour, service, article and country fallback covers with DETAIL as the sole
+  source, including questionnaire results and no-JS views. Reserve its actual dimensions. See the
+  [media rendering rules](../media-images-plan.md#rendering) for country fallbacks. Destination
   grids keep their existing routes. Keep the empty state and full-catalog link to `/tours` visible when no picks
   qualify.
   Editors populate featured tours through the usual tour editor before launch.
@@ -222,7 +224,7 @@ message bundles for UI copy and regenerate compiled assets when their inputs cha
   Run affected MVC, persistence and template suites, IDE code analysis, and the pinned JDK 25 test and check suite for
   Java changes.
 - Rebuild Tailwind twice and compare bytes. Keep the mobile hero within 200 KB and initial first-party homepage transfer
-  within 500 KB.
+  within [2,600 KB](../media-images-plan.md#homepage-transfer-budget).
 - Proposed launch targets include WCAG 2.2 AA, 4.5:1 normal text contrast, 3:1 large text and essential control
   boundaries, 44 × 44 CSS px primary controls, and a keyboard and screen-reader walkthrough. Time representative
   travelers on phones from the first question to results and target a median of three minutes or
@@ -241,11 +243,12 @@ environment, commands, captures and open failures. Include the following evidenc
   Identify resolved and reproducible failures by test and record any new regressions. Include fresh V1 migration
   coverage, editor-to-publication journeys through withdrawal and deletion, and unchanged historical reads and replay.
 - Record five cold-cache runs each on Home, detail and results using the same mobile 4G and CPU profile. Verify the
-  200 KB mobile hero and 500 KB initial first-party homepage limits in HY, EN and RU. Use the credited hero and
+  200 KB mobile hero and 2,600 KB initial first-party homepage limits in HY, EN and RU. Use the credited hero and
   128 × 128 logo capped at 10 KiB. Fill all twelve slots (six tours, three services and three articles) with
-  worst-case covers, count early lazy loads, and use only SMALL candidates capped at 12 KiB for initial requests.
-  Capture post-scroll transfers separately. CARD is eligible only for initially offscreen cards approaching the
-  viewport on high-density displays after scrolling. Confirm SMALL throughout without JavaScript.
+  worst-case DETAIL covers. Count early lazy loads and record post-scroll transfers separately. Check that
+  covers including country fallbacks request only DETAIL before and after scrolling at standard and high pixel
+  densities, with
+  and without JavaScript. Verify that countries without DETAIL are skipped.
 - Exercise public and staff journeys in HY, EN and RU on phone, tablet and desktop. Run standard and HTMX flows, then
   verify fallbacks with JavaScript disabled. Record keyboard and screen-reader checks, focus and 44 px controls, gallery
   and caption editing, and layout stability. Check lightbox navigation and recovery with JavaScript and direct photo

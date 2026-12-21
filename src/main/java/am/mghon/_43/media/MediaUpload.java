@@ -45,6 +45,22 @@ public class MediaUpload {
                 encode(crop, MediaVariantKind.DETAIL));
     }
 
+    private static BufferedImage centeredWideCrop(BufferedImage source) {
+        int width = source.getWidth();
+        int height = source.getHeight();
+        int units = Math.min(width / 16, height / 9);
+        if (units >= 80) {
+            width = units * 16;
+            height = units * 9;
+        } else if ((long) width * 9 > (long) height * 16) {
+            width = Math.max(1, height * 16 / 9);
+        } else {
+            height = Math.max(1, width * 9 / 16);
+        }
+        return source.getSubimage((source.getWidth() - width) / 2, (source.getHeight() - height) / 2,
+                width, height);
+    }
+
     private static List<Variant> inlineVariants(BufferedImage source) throws IOException {
         if (source.getWidth() < 640) {
             throw new ImageUpload.InvalidImage("minimum");
@@ -124,6 +140,17 @@ public class MediaUpload {
         return prepare(file, crop == null ? CoverCrop.CENTERED : crop);
     }
 
+    public PreparedImage prepareCountryCover(ImageUpload.Decoded decoded) {
+        return process(() -> decoded, source -> {
+            var normalized = ImageOrientation.normalize(source.image(), source.source(), source.jpeg());
+            var crop = centeredWideCrop(normalized);
+            var variants = crop.getWidth() >= 1280 && crop.getHeight() >= 720
+                    ? coverVariants(crop)
+                    : List.of(encode(crop, MediaVariantKind.SMALL), encode(crop, MediaVariantKind.CARD));
+            return new PreparedImage(source.source().length, digest(source.source()), false, variants, null);
+        });
+    }
+
     PreparedImage prepareInline(MultipartFile file) {
         return prepare(file, null);
     }
@@ -156,9 +183,13 @@ public class MediaUpload {
         if (file.getSize() > MAX_BYTES) {
             throw new ImageUpload.InvalidImage("bytes");
         }
+        return process(() -> ImageUpload.read(file, MAX_BYTES, true), operation);
+    }
+
+    private <T> T process(ImageDecoding source, ImageProcessing<T> operation) {
         acquireSlot();
         try {
-            return operation.apply(ImageUpload.read(file, MAX_BYTES, true));
+            return operation.apply(source.decode());
         } catch (IOException error) {
             throw new ImageUpload.InvalidImage("encoding");
         } finally {
@@ -189,6 +220,11 @@ public class MediaUpload {
     @FunctionalInterface
     private interface ImageProcessing<T> {
         T apply(ImageUpload.Decoded source) throws IOException;
+    }
+
+    @FunctionalInterface
+    private interface ImageDecoding {
+        ImageUpload.Decoded decode() throws IOException;
     }
 
     public record CropGuide(int width, int height, byte[] jpeg) {

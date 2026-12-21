@@ -34,6 +34,7 @@ class MediaImage {
             case ARTICLE -> blogArticleId = ownerId;
             case SERVICE -> serviceTemplateId = ownerId;
             case TOUR -> tourTemplateId = ownerId;
+            case COUNTRY -> countryId = ownerId;
         }
         role = Role.COVER;
         createdAt = now;

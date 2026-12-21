@@ -1,0 +1,8 @@
+<th:block th:fragment="tourCover(cover, leading)" xmlns:th="http://www.thymeleaf.org">
+    <img alt="" class="aspect-video w-full object-cover" decoding="async"
+         th:fetchpriority="${leading ? null : 'low'}" th:height="${cover.height}"
+         th:if="${cover != null}" th:loading="${leading ? 'eager' : 'lazy'}"
+         th:src="${cover.src}" th:width="${cover.width}">
+    <span aria-hidden="true" class="flex aspect-video w-full items-center justify-center bg-obsidian text-white"
+          th:if="${cover == null}" th:text="#{home.tours.coverFallback}"></span>
+</th:block>

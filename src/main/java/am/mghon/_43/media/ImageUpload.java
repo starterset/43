@@ -26,17 +26,24 @@ public final class ImageUpload {
             throw new InvalidImage("bytes");
         }
         try (var source = upload.getInputStream()) {
-            byte[] bytes = source.readNBytes(maxBytes + 1);
-            if (bytes.length > maxBytes) {
-                throw new InvalidImage("bytes");
-            }
-            boolean jpeg = bytes.length >= 2 && bytes[0] == (byte) 255 && bytes[1] == (byte) 216;
-            boolean png = bytes.length >= 8 && bytes[0] == (byte) 137 && bytes[1] == 80
-                    && bytes[2] == 78 && bytes[3] == 71 && bytes[4] == 13 && bytes[5] == 10
-                    && bytes[6] == 26 && bytes[7] == 10;
-            if (!jpeg && !png) {
-                throw new InvalidImage(bytes.length == 0 ? "corrupt" : "type");
-            }
+            return read(source.readNBytes(maxBytes + 1), maxBytes, normalizeOrientation);
+        } catch (IOException | IllegalArgumentException error) {
+            throw new InvalidImage("corrupt");
+        }
+    }
+
+    static Decoded read(byte[] bytes, int maxBytes, boolean normalizeOrientation) {
+        if (bytes.length > maxBytes) {
+            throw new InvalidImage("bytes");
+        }
+        boolean jpeg = bytes.length >= 2 && bytes[0] == (byte) 255 && bytes[1] == (byte) 216;
+        boolean png = bytes.length >= 8 && bytes[0] == (byte) 137 && bytes[1] == 80
+                && bytes[2] == 78 && bytes[3] == 71 && bytes[4] == 13 && bytes[5] == 10
+                && bytes[6] == 26 && bytes[7] == 10;
+        if (!jpeg && !png) {
+            throw new InvalidImage(bytes.length == 0 ? "corrupt" : "type");
+        }
+        try {
             return new Decoded(bytes, decode(bytes, jpeg, normalizeOrientation), jpeg);
         } catch (IOException | IllegalArgumentException error) {
             throw new InvalidImage("corrupt");

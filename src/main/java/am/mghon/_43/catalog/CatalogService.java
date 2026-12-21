@@ -1,6 +1,7 @@
 package am.mghon._43.catalog;
 
 import am.mghon._43.foundation.RichText;
+import am.mghon._43.media.CoverResolver;
 import org.jsoup.Jsoup;
 import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Service;
@@ -17,13 +18,15 @@ public class CatalogService {
     private final MessageSource messages;
     private final RegionRepository regions;
     private final CountryRepository countries;
+    private final CoverResolver covers;
 
     public CatalogService(TourTranslationRepository translations, MessageSource messages,
-                          RegionRepository regions, CountryRepository countries) {
+                          RegionRepository regions, CountryRepository countries, CoverResolver covers) {
         this.messages = messages;
         this.translations = translations;
         this.regions = regions;
         this.countries = countries;
+        this.covers = covers;
     }
 
     private static List<DestinationTile> tiles(List<RegionRepository.Tile> tiles, TourLanguage language) {
@@ -31,15 +34,19 @@ public class CatalogService {
                 tile.getWidth(), tile.getHeight())).toList();
     }
 
-    private static TourCard tourCard(TourTranslation tour) {
-        return new TourCard(tour.template().id(), tour.title(), RichText.sanitizeForRender(tour.summary()));
+    private List<TourCard> tourCards(List<TourTranslation> tours) {
+        var coversByTour = covers.resolve(tours.stream().map(tour -> tour.template().id()).toList());
+        return tours.stream().map(tour -> new TourCard(tour.template().id(), tour.title(),
+                RichText.sanitizeForRender(tour.summary()), coversByTour.get(tour.template().id()))).toList();
     }
 
     List<TourCard> list(Locale locale) {
-        return translations.findByLanguageAndStatusAndTemplateCountriesIsNotEmptyOrderByTitleAscTemplateIdAsc(
-                        TourLanguage.fromLocale(locale), TranslationStatus.PUBLISHED).stream()
-                .map(CatalogService::tourCard)
-                .toList();
+        return tourCards(translations.findByLanguageAndStatusAndTemplateCountriesIsNotEmptyOrderByTitleAscTemplateIdAsc(
+                TourLanguage.fromLocale(locale), TranslationStatus.PUBLISHED));
+    }
+
+    public Map<Long, CoverResolver.ResolvedCover> resolveCovers(List<Long> tourIds) {
+        return covers.resolve(tourIds);
     }
 
     public HomeTours homeTours(Locale locale, String requestedCode) {
@@ -61,18 +68,11 @@ public class CatalogService {
                         .anyMatch(tag -> tag.category() == TagCategory.INTEREST && tag.code().equals(selectedCode)))
                 .limit(6)
                 .toList();
-        var covers = new HashMap<Long, CoverReference>();
-        if (!preview.isEmpty()) {
-            var ids = preview.stream().map(tour -> tour.template().id()).toList();
-            for (var cover : translations.findHomeCovers(ids)) {
-                covers.put(cover.getTourId(), new CoverReference(cover.getRegionId(), cover.getCountryId(),
-                        cover.getWidth(), cover.getHeight()));
-            }
-        }
+        var coversByTour = covers.resolve(preview.stream().map(tour -> tour.template().id()).toList());
         var cards = preview.stream().map(tour -> {
             long id = tour.template().id();
             String summary = Jsoup.parseBodyFragment(RichText.sanitizeForRender(tour.summary())).body().text();
-            return new HomeTourCard(id, tour.title(), summary, covers.get(id));
+            return new HomeTourCard(id, tour.title(), summary, coversByTour.get(id));
         }).toList();
         return new HomeTours(filters, selectedCode, eligible.size(), cards,
                 requestedCode != null && (selectedCode == null || cards.isEmpty()));
@@ -85,10 +85,12 @@ public class CatalogService {
     public record InterestFilter(String code, String label) {
     }
 
-    public record HomeTourCard(long id, String title, String summary, CoverReference cover) {
-    }
-
-    public record CoverReference(long regionId, long countryId, int width, int height) {
+    Optional<CountryPage> country(long regionId, long countryId, Locale locale) {
+        var language = TourLanguage.fromLocale(locale);
+        return countryInRegion(regionId, countryId).map(country ->
+                new CountryPage(country.region().names().in(language), country.names().in(language),
+                        tourCards(translations.findByTemplateCountriesIdAndLanguageAndStatusOrderByTitleAscTemplateIdAsc(
+                                countryId, language, TranslationStatus.PUBLISHED))));
     }
 
     List<DestinationTile> regions(Locale locale) {
@@ -102,13 +104,19 @@ public class CatalogService {
                 tiles(countries.findPublishedTiles(id, language, TranslationStatus.PUBLISHED), language)));
     }
 
-    Optional<CountryPage> country(long regionId, long countryId, Locale locale) {
-        var language = TourLanguage.fromLocale(locale);
-        return countryInRegion(regionId, countryId).map(country ->
-                new CountryPage(country.region().names().in(language), country.names().in(language),
-                        translations.findByTemplateCountriesIdAndLanguageAndStatusOrderByTitleAscTemplateIdAsc(
-                                        countryId, language, TranslationStatus.PUBLISHED).stream()
-                                .map(CatalogService::tourCard).toList()));
+    public Optional<TourDetail> detail(long id, Locale locale) {
+        return publishedTranslation(id, locale).map(tour -> {
+            var template = tour.template();
+            return new TourDetail(id, tour.title(), RichText.sanitizeForRender(tour.summary()),
+                    RichText.sanitizeForRender(tour.whomItSuits()), template.pace(),
+                    RichText.sanitizeForRender(tour.signatureExperience()),
+                    TourItinerary.renderHtml(tour.itinerary(), Map.of()),
+                    template.tags().stream().map(Tag::code).sorted()
+                            .map(code -> messages.getMessage("catalog.tag." + code, null, null, locale))
+                            .filter(Objects::nonNull).toList(),
+                    template.suitableMonths().stream().sorted().map(Month::of).toList(),
+                    covers.resolve(List.of(id)).get(id));
+        });
     }
 
     Optional<DestinationCover> regionCover(long id) {
@@ -132,18 +140,7 @@ public class CatalogService {
     record CountryPage(String regionName, String name, List<TourCard> tours) {
     }
 
-    public Optional<TourDetail> detail(long id, Locale locale) {
-        return publishedTranslation(id, locale).map(tour -> {
-            var template = tour.template();
-            return new TourDetail(id, tour.title(), RichText.sanitizeForRender(tour.summary()),
-                    RichText.sanitizeForRender(tour.whomItSuits()), template.pace(),
-                    RichText.sanitizeForRender(tour.signatureExperience()),
-                    TourItinerary.renderHtml(tour.itinerary(), Map.of()),
-                    template.tags().stream().map(Tag::code).sorted()
-                            .map(code -> messages.getMessage("catalog.tag." + code, null, null, locale))
-                            .filter(Objects::nonNull).toList(),
-                    template.suitableMonths().stream().sorted().map(Month::of).toList());
-        });
+    public record HomeTourCard(long id, String title, String summary, CoverResolver.ResolvedCover cover) {
     }
 
     public Optional<PublishedTour> publishedTour(long id, Locale locale) {
@@ -271,11 +268,11 @@ public class CatalogService {
     public record PublishedTour(long templateId, TourLanguage language, String title) {
     }
 
-    public record TourCard(long id, String title, String summary) {
+    public record TourCard(long id, String title, String summary, CoverResolver.ResolvedCover cover) {
     }
 
     public record TourDetail(long id, String title, String summary, String whomItSuits, TourPace pace,
                              String signatureExperience, String itinerary, List<String> tags,
-                             List<Month> suitableMonths) {
+                             List<Month> suitableMonths, CoverResolver.ResolvedCover cover) {
     }
 }

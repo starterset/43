@@ -16,9 +16,33 @@ interface MediaVariantRepository extends JpaRepository<MediaVariant, Long> {
     String METADATA = """
             select new am.mghon._43.media.MediaService$VariantMetadata(
                 image.id, variant.kind, payload.id, payload.sha256, payload.width, payload.height,
-                payload.byteCount, variant.modifiedAt)
+                payload.byteCount, variant.quality, variant.modifiedAt)
             from MediaVariant variant join variant.image image join variant.payload payload
             """;
+
+    boolean existsByImageCountryIdAndImageRoleAndKind(long countryId, MediaImage.Role role, MediaVariantKind kind);
+
+    @Query("""
+            select new am.mghon._43.media.CoverResolver$VariantCandidate(
+                image.tourTemplateId, image.id, variant.kind, payload.id, payload.sha256,
+                payload.width, payload.height, payload.byteCount, variant.quality, variant.modifiedAt)
+            from MediaVariant variant join variant.image image join variant.payload payload
+            where image.tourTemplateId in :ownerIds and image.role = :role and variant.kind in :kinds
+            order by image.tourTemplateId, variant.kind
+            """)
+    List<CoverResolver.VariantCandidate> findTourCoverVariants(
+            List<Long> ownerIds, MediaImage.Role role, List<MediaVariantKind> kinds);
+
+    @Query("""
+            select new am.mghon._43.media.CoverResolver$VariantCandidate(
+                image.countryId, image.id, variant.kind, payload.id, payload.sha256,
+                payload.width, payload.height, payload.byteCount, variant.quality, variant.modifiedAt)
+            from MediaVariant variant join variant.image image join variant.payload payload
+            where image.countryId in :ownerIds and image.role = :role and variant.kind in :kinds
+            order by image.countryId, variant.kind
+            """)
+    List<CoverResolver.VariantCandidate> findCountryCoverVariants(
+            List<Long> ownerIds, MediaImage.Role role, List<MediaVariantKind> kinds);
 
     @Query(METADATA + """
             where image.blogArticleId = :articleId and image.role = :role and variant.kind = :kind

@@ -39,6 +39,28 @@ public class MediaService {
         }
     }
 
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void changeCountryCover(long countryId, MediaUpload.PreparedImage cover) {
+        var current = images.findByCountryIdAndRole(countryId, MediaImage.Role.COVER);
+        if (cover == null) {
+            current.ifPresent(image -> images.deleteCoverById(image.id));
+        } else if (current.isEmpty()) {
+            addCover(CoverOwner.COUNTRY, countryId, cover);
+        } else {
+            replaceCover(current.orElseThrow(), cover, List.of());
+        }
+    }
+
+    public String countryCoverSourceDigest(long countryId) {
+        return images.findByCountryIdAndRole(countryId, MediaImage.Role.COVER)
+                .map(image -> image.sourceSha256).orElse(null);
+    }
+
+    public boolean hasCountryDetail(long countryId) {
+        return variants.existsByImageCountryIdAndImageRoleAndKind(
+                countryId, MediaImage.Role.COVER, MediaVariantKind.DETAIL);
+    }
+
     private void replaceCover(MediaImage image, MediaUpload.PreparedImage cover, List<CoverText> reviewed) {
         image.recordUpload(cover, Instant.now());
         storage.replace(image, cover);
@@ -57,6 +79,7 @@ public class MediaService {
             case ARTICLE -> images.findByBlogArticleIdAndRole(id, MediaImage.Role.COVER);
             case SERVICE -> images.findByServiceTemplateIdAndRole(id, MediaImage.Role.COVER);
             case TOUR -> images.findByTourTemplateIdAndRole(id, MediaImage.Role.COVER);
+            case COUNTRY -> images.findByCountryIdAndRole(id, MediaImage.Role.COVER);
         };
     }
 
@@ -105,7 +128,7 @@ public class MediaService {
     }
 
     public enum CoverOwner {
-        ARTICLE, SERVICE, TOUR
+        ARTICLE, SERVICE, TOUR, COUNTRY
     }
 
     public record CoverState(Optional<VariantMetadata> detail, List<CoverText> publishedText,
@@ -136,7 +159,7 @@ public class MediaService {
     }
 
     public record VariantMetadata(long imageId, MediaVariantKind kind, long payloadId, String digest,
-                                  int width, int height, int byteCount, Instant modifiedAt) {
+                                  int width, int height, int byteCount, int quality, Instant modifiedAt) {
         public String publicUrl() {
             return MediaUrls.publicUrl(this);
         }

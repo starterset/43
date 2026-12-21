@@ -93,10 +93,7 @@
 
 <article class="landing-tour-card" th:fragment="tourCard(card)" xmlns:th="http://www.thymeleaf.org">
     <div class="landing-tour-media" th:with="cover=${card.cover}">
-        <img alt="" decoding="async" fetchpriority="low" loading="lazy" th:height="${cover.height}"
-             th:if="${cover != null}" th:src="@{/tours/regions/{regionId}/countries/{countryId}/cover(regionId=${cover.regionId},countryId=${cover.countryId})}"
-             th:width="${cover.width}">
-        <span th:if="${cover == null}" th:text="#{home.tours.coverFallback}"></span>
+        <th:block th:replace="~{media :: tourCover(${cover}, false)}"></th:block>
     </div>
     <div class="landing-tour-copy">
         <h3 th:id="|tour-title-${card.id}|" th:text="${card.title}"></h3>

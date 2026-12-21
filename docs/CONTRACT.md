@@ -64,6 +64,10 @@ Armenia residency, scoring and pricing, staff access and attribution, and inquir
 - An article, service or tour may have one optional shared cover and up to twelve shared BODY images. Each image has
   one owner. Country media is reserved for tour fallback derivatives. Keep country cover originals and routes.
   Store bytes and metadata in PostgreSQL using Spring Data JPA. Keep editor previews private and uncached.
+- Use DETAIL for every public article, service and tour cover, including cards and questionnaire results.
+  The selected 16:9 crop must contain at least 1280 × 720 pixels. The delivered JPEG may be smaller to meet
+  the 180 KiB cap. Country fallbacks also require DETAIL from a qualifying centered crop. Skip countries
+  without DETAIL when resolving tour covers. Keep destination grids and inline images unchanged.
 - Drafts may reference BODY images without localized alt text and show a warning. Publish, republish and published
   saves require nonblank alt text in the active language for each placed image. Alt text is plain text up to 250
   characters. Captions are optional plain text up to 500 characters. Escape both and use only the active language's

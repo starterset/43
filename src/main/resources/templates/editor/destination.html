@@ -52,6 +52,7 @@
                    type="file">
             <th:block th:replace="~{editor/layout :: fieldError('cover')}"></th:block>
             <p id="cover-hint" th:text="#{editor.destination.cover.hint}"></p>
+            <p th:if="${countryDetailMissing == true}" th:text="#{editor.destination.cover.detailMissing}"></p>
             <p th:if="${reselectCover == true}" th:text="#{editor.destination.cover.reselect}"></p>
         </div>
         <label th:if="${isSubregion != true and (hasCover == true or form?.remove == true)}">

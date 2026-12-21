@@ -1,6 +1,8 @@
 package am.mghon._43.catalog;
 
 import am.mghon._43.foundation.EditorRevision;
+import am.mghon._43.media.MediaService;
+import am.mghon._43.media.MediaUpload;
 import am.mghon._43.questionnaire.QuestionnaireQuestionRepository;
 import am.mghon._43.staff.StaffAccount;
 import am.mghon._43.staff.StaffAccountRepository;
@@ -29,6 +31,8 @@ public class DestinationEditorService {
     private final TourTranslationRepository translations;
     private final QuestionnaireQuestionRepository questions;
     private final StaffAccountRepository staffAccounts;
+    private final MediaService media;
+    private final MediaUpload uploads;
     private final TransactionOperations writeTx;
 
     DestinationEditorService(RegionRepository regions, CountryRepository countries,
@@ -36,6 +40,7 @@ public class DestinationEditorService {
                              TourTranslationRepository translations,
                              QuestionnaireQuestionRepository questions,
                              StaffAccountRepository staffAccounts,
+                             MediaService media, MediaUpload uploads,
                              ObjectProvider<PlatformTransactionManager> transactionManager) {
         this.regions = regions;
         this.countries = countries;
@@ -44,6 +49,8 @@ public class DestinationEditorService {
         this.translations = translations;
         this.questions = questions;
         this.staffAccounts = staffAccounts;
+        this.media = media;
+        this.uploads = uploads;
         PlatformTransactionManager manager = transactionManager.getIfAvailable();
         this.writeTx = manager == null ? TransactionOperations.withoutTransaction() : new TransactionTemplate(manager);
     }
@@ -128,7 +135,8 @@ public class DestinationEditorService {
     @Transactional(readOnly = true)
     State country(long regionId, long id) {
         var country = findCountry(regionId, id);
-        return new State(country.names(), country.displayOrder(), country.cover(), creatorLogin(country.createdBy()));
+        return new State(country.names(), country.displayOrder(), country.cover(), creatorLogin(country.createdBy()),
+                media.countryCoverSourceDigest(id));
     }
 
     @Transactional(readOnly = true)
@@ -174,16 +182,23 @@ public class DestinationEditorService {
                 resolveCreator(creatorLogin))).id();
     }
 
-    @Transactional
-    long createCountry(long regionId, DestinationForm form, DestinationCover cover) {
-        return createCountry(regionId, form, cover, null);
+    DestinationCoverUpload.CountryUpload prepareCountryUpload(DestinationForm form) {
+        return DestinationCoverUpload.readCountry(form.cover(), uploads);
+    }
+
+    boolean hasCountryDetail(long id) {
+        return media.hasCountryDetail(id);
     }
 
     @Transactional
-    long createCountry(long regionId, DestinationForm form, DestinationCover cover, String creatorLogin) {
+    long createCountry(long regionId, DestinationForm form, DestinationCoverUpload.CountryUpload upload, String creatorLogin) {
         var region = regions.findForUpdateById(regionId).orElseThrow(DestinationEditorService::notFound);
-        return countries.save(new Country(region, UUID.randomUUID().toString(), form.names(),
-                form.displayOrder(), cover, resolveCreator(creatorLogin))).id();
+        var country = countries.save(new Country(region, UUID.randomUUID().toString(), form.names(),
+                form.displayOrder(), upload == null ? null : upload.tile(), resolveCreator(creatorLogin)));
+        if (upload != null) {
+            media.addCover(MediaService.CoverOwner.COUNTRY, country.id(), upload.variants());
+        }
+        return country.id();
     }
 
     @Transactional
@@ -208,12 +223,17 @@ public class DestinationEditorService {
     }
 
     @Transactional
-    void updateCountry(long regionId, long id, DestinationForm form, DestinationCover upload) {
+    void updateCountry(long regionId, long id, DestinationForm form, DestinationCoverUpload.CountryUpload upload) {
         var country = inRegion(regionId,
                 countries.findForUpdateById(id).orElseThrow(DestinationEditorService::notFound));
-        var current = new State(country.names(), country.displayOrder(), country.cover(), null);
+        var current = new State(country.names(), country.displayOrder(), country.cover(), null,
+                media.countryCoverSourceDigest(id));
         requireRevision(form.revision(), current.token());
-        country.update(form.names(), form.displayOrder(), nextCover(form, upload, current.cover()));
+        var nextCover = nextCover(form, upload == null ? null : upload.tile(), current.cover());
+        country.update(form.names(), form.displayOrder(), nextCover);
+        if (upload != null || Boolean.TRUE.equals(form.remove())) {
+            media.changeCountryCover(id, nextCover == null || upload == null ? null : upload.variants());
+        }
     }
 
     @Transactional
@@ -483,12 +503,18 @@ public class DestinationEditorService {
         }
     }
 
-    record State(DestinationNames names, int displayOrder, DestinationCover cover, String creatorLogin) {
+    record State(DestinationNames names, int displayOrder, DestinationCover cover, String creatorLogin,
+                 String coverSourceDigest) {
+        State(DestinationNames names, int displayOrder, DestinationCover cover, String creatorLogin) {
+            this(names, displayOrder, cover, creatorLogin, null);
+        }
+
         String token() {
-            return revision(names.hy(), names.en(), names.ru(), displayOrder,
+            String destinationRevision = revision(names.hy(), names.en(), names.ru(), displayOrder,
                     cover == null ? null : Base64.getEncoder().encodeToString(cover.bytes()),
                     cover == null ? null : cover.contentType(),
                     cover == null ? null : cover.width(), cover == null ? null : cover.height());
+            return coverSourceDigest == null ? destinationRevision : revision(destinationRevision, coverSourceDigest);
         }
     }
 }

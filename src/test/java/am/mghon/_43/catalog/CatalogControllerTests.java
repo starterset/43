@@ -186,7 +186,7 @@ class CatalogControllerTests {
     }
 
     @Test
-    void shouldCountMultiCountryTourOnceAndChooseLowestCoveredCountryWithLocalizedInterestLabels() throws Exception {
+    void shouldCountMultiCountryTourOnceAndRenderLocalizedInterestLabels() throws Exception {
         for (var tour : List.of(fixtures.partialMonth(), fixtures.noRates(), fixtures.fullMonth())) {
             tour.changeDetails(tour.pace(), tour.suitableMonths(), true);
         }
@@ -209,12 +209,35 @@ class CatalogControllerTests {
         assertThat(section.select("[aria-current=true]").eachText()).containsExactly("All (4)");
         assertThat(section.select("article a").eachAttr("href")).containsOnlyOnce(tourPath(tour.id()));
         var image = section.selectFirst("article img");
-        assertThat(image).isNotNull();
-        assertThat(image.attr("src")).isEqualTo("/tours/regions/" + destination.region().id()
-                + "/countries/" + firstCovered.id() + "/cover");
-        assertThat(image.attr("loading")).isEqualTo("lazy");
-        assertThat(image.attr("width")).isEqualTo("480");
-        assertThat(image.attr("height")).isEqualTo("320");
+        assertThat(image).isNull();
+    }
+
+    @Test
+    void shouldSkipLegacyCountryCoversOnEveryTourSurface() throws Exception {
+        var names = new DestinationNames("Երկիր", "Country", "Страна");
+        var cover = new DestinationCover(new byte[]{1}, "image/jpeg", 480, 320);
+        var earlierCountry = countries.save(new Country(destination.region(), "earlier-covered", names, 8, cover));
+        var laterCountry = countries.save(new Country(destination.region(), "later-covered", names, 2, cover));
+        var tour = homeTemplate(Set.of(), Set.of(destination, laterCountry, earlierCountry));
+        translations.save(CatalogFixtures.translation(tour, TourLanguage.EN, TranslationStatus.PUBLISHED,
+                "Country fallback trip"));
+        String expectedCover = "/tours/regions/" + destination.region().id() + "/countries/"
+                + earlierCountry.id() + "/cover";
+
+        var allTours = Jsoup.parse(mvc.perform(get("/tours/all").param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(allTours.select("img").eachAttr("src")).doesNotContain(expectedCover);
+
+        var countryTours = Jsoup.parse(mvc.perform(get("/tours/regions/{regionId}/countries/{countryId}",
+                        destination.region().id(), laterCountry.id()).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(countryTours.select("img").eachAttr("src")).doesNotContain(expectedCover);
+
+        assertThat(homeTours("en", null).select("article img").eachAttr("src")).doesNotContain(expectedCover);
+
+        var detail = Jsoup.parse(mvc.perform(get("/tours/{id}", tour.id()).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(detail.select("img").eachAttr("src")).doesNotContain(expectedCover);
     }
 
     @Test

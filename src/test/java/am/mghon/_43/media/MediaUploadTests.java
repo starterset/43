@@ -133,4 +133,30 @@ class MediaUploadTests {
                 .isInstanceOfSatisfying(ImageUpload.InvalidImage.class,
                         error -> assertThat(error.reason()).isEqualTo("encoding"));
     }
+
+    @Test
+    void shouldCreateSmallAndCardVariantsWithoutUpscalingTinyCountryCovers() throws Exception {
+        var source = upload("png", 1, 1, BufferedImage.TYPE_INT_RGB);
+        var prepared = uploads.prepareCountryCover(ImageUpload.read(source, 512 * 1024, false));
+
+        assertThat(prepared.variants()).extracting(MediaUpload.Variant::kind)
+                .containsExactly(MediaVariantKind.SMALL, MediaVariantKind.CARD);
+        assertThat(prepared.variants()).allSatisfy(variant -> {
+            assertThat(variant.width()).isEqualTo(1);
+            assertThat(variant.height()).isEqualTo(1);
+        });
+        assertThat(prepared.sourceDigest()).isEqualTo(MediaUpload.digest(source.getBytes()));
+    }
+
+    @Test
+    void shouldRequireEnoughPixelsInTheCenteredCountryCropForDetail() throws Exception {
+        var shortSource = upload("png", 1280, 719, BufferedImage.TYPE_INT_RGB);
+        var qualifyingSource = upload("png", 1281, 720, BufferedImage.TYPE_INT_RGB);
+
+        assertThat(uploads.prepareCountryCover(ImageUpload.read(shortSource, 512 * 1024, false)).variants())
+                .extracting(MediaUpload.Variant::kind).containsExactly(MediaVariantKind.SMALL, MediaVariantKind.CARD);
+        var detail = uploads.prepareCountryCover(ImageUpload.read(qualifyingSource, 512 * 1024, false)).detail();
+        assertThat(detail.width()).isEqualTo(1280);
+        assertThat(detail.height()).isEqualTo(720);
+    }
 }

@@ -22,15 +22,13 @@ public interface TourTranslationRepository extends JpaRepository<TourTranslation
             TourLanguage language, TranslationStatus status);
 
     @Query("""
-            select tour.id as tourId, country.id as countryId, country.region.id as regionId,
-                   country.cover.width as width, country.cover.height as height
+            select new am.mghon._43.catalog.TourTranslationRepository$CountryCoverCandidate(
+                   tour.id, country.id)
             from TourTemplate tour join tour.countries country
-            where tour.id in :tourIds and country.id = (
-                select min(covered.id) from TourTemplate candidate join candidate.countries covered
-                where candidate.id = tour.id and covered.cover.width is not null
-            )
+            where tour.id in :tourIds and country.cover.bytes is not null
+            order by tour.id, country.id
             """)
-    List<HomeCover> findHomeCovers(@Param("tourIds") List<Long> tourIds);
+    List<CountryCoverCandidate> findTourCoverCandidates(@Param("tourIds") List<Long> tourIds);
 
     List<TourTranslation> findByTemplateCountriesIdAndLanguageAndStatusOrderByTitleAscTemplateIdAsc(
             long countryId, TourLanguage language, TranslationStatus status);
@@ -58,15 +56,6 @@ public interface TourTranslationRepository extends JpaRepository<TourTranslation
         String getTitle();
     }
 
-    interface HomeCover {
-        long getTourId();
-
-        long getCountryId();
-
-        long getRegionId();
-
-        int getWidth();
-
-        int getHeight();
+    record CountryCoverCandidate(long tourId, long countryId) {
     }
 }
