@@ -20,11 +20,11 @@
         <div th:if="${cover != null}">
             <img alt="" class="w-full" th:height="${cover.height()}"
                  th:src="@{${cover.previewUrl()}}" th:width="${cover.width()}">
-            <p th:text="#{editor.blog.cover.altWarning}"></p>
+            <p th:if="${coverAltMissing}" th:text="#{editor.blog.cover.altWarning}"></p>
         </div>
         <input name="coverFormId" th:if="${article == null}" th:value="${coverFormId}" type="hidden">
         <div data-cover-controls th:attr="data-source-url=@{/staff/editor/blog/cover-source}"
-             th:if="${cover == null and reloadRequired != true}">
+             th:if="${reloadRequired != true}">
             <label for="cover" th:text="#{editor.field.cover}"></label>
             <input accept="image/jpeg,image/png" aria-describedby="cover-help" id="cover" name="cover"
                    th:attr="aria-invalid=${coverError != null ? true : null},
@@ -56,7 +56,8 @@
                            th:value="${coverCanceled != true} ? ${form?.crop()?.width()}" type="number">
                 </div>
             </fieldset>
-            <button class="underline" name="coverAction" th:text="#{editor.blog.cover.previewAction}" type="submit"
+            <button class="underline" formnovalidate name="coverAction" th:text="#{editor.blog.cover.previewAction}"
+                    type="submit"
                     value="preview"></button>
         </div>
         <p id="cover-error" role="alert" th:if="${coverError != null}" th:text="#{${coverError}}"></p>
@@ -65,14 +66,43 @@
             <p th:text="#{editor.blog.cover.white}"></p>
             <p data-cover-reselect th:text="#{editor.blog.cover.reselect}"></p>
         </div>
+        <fieldset class="space-y-4" data-cover-review
+                  th:disabled="${reloadRequired == true}"
+                  th:if="${publishedCoverReview != null and !publishedCoverReview.isEmpty()}">
+            <legend th:text="#{editor.blog.cover.reviewTitle}"></legend>
+            <p th:text="#{editor.blog.cover.reviewHelp}"></p>
+            <fieldset class="space-y-2" th:attr="data-cover-language=${text.language().name()}"
+                      th:each="text : ${publishedCoverReview}"
+                      th:with="language=${text.language().name()}, field=${'coverReview[' + language + ']'}">
+                <legend th:text="#{${'language.' + #strings.toLowerCase(language)}}"></legend>
+                <label class="block">
+                    <span th:text="#{editor.blog.cover.altLabel}"></span>
+                    <textarea class="field" maxlength="250" th:id="${'cover-alt-' + language}"
+                              th:name="${field + '.altText'}" th:text="${text.altText()}"></textarea>
+                </label>
+                <label class="block">
+                    <span th:text="#{editor.blog.cover.captionLabel}"></span>
+                    <textarea class="field" maxlength="500" th:id="${'cover-caption-' + language}"
+                              th:name="${field + '.caption'}" th:text="${text.caption()}"></textarea>
+                </label>
+                <label>
+                    <input required th:name="${field + '.acknowledged'}" type="checkbox" value="true">
+                    <span th:text="#{editor.blog.cover.acknowledge}"></span>
+                </label>
+            </fieldset>
+        </fieldset>
         <th:block
                 th:if="${reloadRequired != true and (coverConfirmation != null or submittedCoverConfirmation != null)}">
             <input name="coverConfirmation" th:value="${coverConfirmation ?: submittedCoverConfirmation}" type="hidden">
             <button class="underline" formnovalidate name="coverAction" th:text="#{editor.blog.cover.cancel}" type="submit"
                     value="cancel"></button>
         </th:block>
-        <button class="button-primary" data-cover-save type="submit"
-                th:text="${coverPreview != null and reloadRequired != true} ? #{editor.blog.cover.confirm} : #{editor.save}"></button>
+        <button class="button-primary" data-cover-save name="coverAction" th:if="${reloadRequired != true}"
+                th:text="${coverPreview != null} ? #{editor.blog.cover.confirm} : #{editor.save}"
+                th:value="${coverPreview != null} ? 'confirm' : 'save'" type="submit"></button>
+        <button class="underline" name="coverAction" th:formaction="@{${action + '/media/cover/remove'}}"
+                th:if="${cover != null and coverPreview == null and reloadRequired != true}"
+                th:text="#{editor.blog.cover.remove}" type="submit" value="remove"></button>
     </form>
     <p th:if="${article != null}">
         <span th:text="#{editor.delete.createdBy}"></span>

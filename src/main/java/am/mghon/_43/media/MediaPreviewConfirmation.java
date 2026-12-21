@@ -88,6 +88,10 @@ public class MediaPreviewConfirmation {
         return hasPreview(token, editor) ? Optional.of(previews.get(token).bytes().clone()) : Optional.empty();
     }
 
+    public synchronized Optional<String> previewUrl(String token, String editor) {
+        return hasPreview(token, editor) ? Optional.of(MediaUrls.pendingPreview(token)) : Optional.empty();
+    }
+
     public synchronized void discard(String token, String editor) {
         if (hasPreview(token, editor)) {
             previews.remove(token);

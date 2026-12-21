@@ -1,14 +1,18 @@
 package am.mghon._43.media;
 
-import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.catalog.TranslationStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 import java.util.List;
 import java.util.Optional;
 
 interface MediaVariantRepository extends JpaRepository<MediaVariant, Long> {
+    @Modifying(flushAutomatically = true)
+    @Query("delete from MediaVariant variant where variant.image.id = :imageId")
+    void deleteForImage(long imageId);
+
     String METADATA = """
             select new am.mghon._43.media.MediaService$VariantMetadata(
                 image.id, variant.kind, payload.id, payload.sha256, payload.width, payload.height,
@@ -25,19 +29,6 @@ interface MediaVariantRepository extends JpaRepository<MediaVariant, Long> {
             where image.blogArticleId = :articleId and image.role = :role order by variant.kind
             """)
     List<MediaService.VariantMetadata> findArticleVariants(long articleId, MediaImage.Role role);
-
-    @Query("""
-            select translation from MediaTranslation translation
-            where translation.image.blogArticleId = :articleId and translation.image.role = :role
-            order by translation.id.imageId, translation.id.language
-            """)
-    List<MediaTranslation> findArticleMetadata(long articleId, MediaImage.Role role);
-
-    @Query("""
-            select translation.altText from MediaTranslation translation
-            where translation.id.imageId = :imageId and translation.id.language = :language
-            """)
-    Optional<String> findAlt(long imageId, TourLanguage language);
 
     @Query("""
             select payload.bytes from MediaVariant variant join variant.payload payload

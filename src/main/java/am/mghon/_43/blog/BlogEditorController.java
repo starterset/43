@@ -3,11 +3,13 @@ package am.mghon._43.blog;
 import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.foundation.DeleteConfirmationForm;
+import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.media.CoverCrop;
 import am.mghon._43.media.ImageUpload;
 import am.mghon._43.media.MediaPreviewConfirmation;
 import am.mghon._43.media.MediaPreviewConfirmation.Review;
+import am.mghon._43.media.MediaService.CoverText;
 import am.mghon._43.media.MediaUpload;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -23,10 +25,8 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.security.Principal;
-import java.util.List;
-import java.util.Locale;
-import java.util.Set;
-import java.util.UUID;
+import java.time.LocalDate;
+import java.util.*;
 
 import static am.mghon._43.blog.BlogEditorForms.*;
 import static am.mghon._43.blog.BlogEditorService.*;
@@ -119,37 +119,102 @@ class BlogEditorController {
         return sharedPage(null, model);
     }
 
+    private static void showCurrentCover(SharedPreview preview, Model model) {
+        preview.cover().ifPresent(cover -> model.addAttribute("cover", cover));
+        model.addAttribute("coverAltMissing", preview.publishedCoverText().isEmpty()
+                || preview.publishedCoverText().stream().anyMatch(text -> text.altText().isBlank()));
+    }
+
+    private static boolean hasCoverUpload(Shared form) {
+        return (form.cover() != null && !form.cover().isEmpty())
+                || (form.coverConfirmation() != null && !form.coverConfirmation().isBlank());
+    }
+
+    private static List<?> coverReviewValues(LocalDate date, List<CoverText> reviewed) {
+        return List.of(date, reviewed.stream()
+                .map(text -> List.of(text.language(), text.altText(), text.caption())).toList());
+    }
+
     @GetMapping("/{id}")
     String editShared(@PathVariable long id, Model model) {
         var preview = editor.sharedPreview(id);
-        model.addAttribute("form", new Shared(preview.article().articleDate(), preview.revision(), null, null, null));
-        model.addAttribute("cover", preview.cover().orElse(null));
+        model.addAttribute("form", new Shared(preview.article().articleDate(), preview.revision(), null, null, null, null));
+        showCurrentCover(preview, model);
         return sharedPage(preview.article(), model);
     }
 
-    @PostMapping("/{id}")
-    String updateShared(@PathVariable long id, @Valid @ModelAttribute("form") Shared form, BindingResult binding,
+    @PostMapping({"/{id}", "/{id}/media/cover", "/{id}/media/cover/{operation:remove}"})
+    String updateShared(@PathVariable long id, @PathVariable(required = false) String operation,
+                        @Valid @ModelAttribute("form") Shared form, BindingResult binding,
                         @RequestParam(required = false) String coverAction,
                         Principal principal, Model model, HttpServletResponse response) {
         String creator = principal.getName();
-        boolean canceled = cancelCover(coverAction, form.coverConfirmation(), creator, model);
-        if (!binding.hasFieldErrors("revision")) {
-            try {
-                if (!canceled && !binding.hasErrors()) {
+        boolean remove = operation != null || "remove".equals(coverAction);
+        boolean canceled = !remove && cancelCover(coverAction, form.coverConfirmation(), creator, model);
+        SharedPreview current;
+        try {
+            current = editor.sharedPreview(id);
+        } catch (CatalogEditException error) {
+            confirmation.discard(form.coverConfirmation(), creator);
+            throw error;
+        }
+        var submitted = form.coverReview() == null ? Map.<TourLanguage, CoverLanguage>of() : form.coverReview();
+        var reviewed = current.publishedCoverText().stream()
+                .map(text -> submitted.containsKey(text.language())
+                        ? submitted.get(text.language()).text(text.language()) : text)
+                .toList();
+        boolean acknowledged = "confirm".equals(coverAction) && reviewed.stream()
+                .allMatch(text -> submitted.containsKey(text.language()) && submitted.get(text.language()).isAcknowledged());
+        var coverReview = new CoverReview(reviewed, acknowledged);
+
+        try {
+            if (!binding.hasFieldErrors("revision") && !EditorRevision.matches(form.revision(), current.revision())) {
+                throw new CatalogEditException(STALE_EDIT);
+            }
+            if (!canceled && !binding.hasErrors()) {
+                if (remove) {
+                    if (hasCoverUpload(form) || !submitted.isEmpty()) {
+                        model.addAttribute("coverError", "editor.blog.cover.conflictingActions");
+                    } else {
+                        editor.updateShared(id, form.revision(), form.articleDate(), null, coverReview, true);
+                        return "redirect:" + sharedPath(id);
+                    }
+                } else {
+                    boolean confirming = "confirm".equals(coverAction);
+                    boolean previewOnly = current.cover().isPresent() && hasCoverUpload(form)
+                            && (!confirming || coverReview.needsAcknowledgment());
+                    if (previewOnly && confirming) {
+                        model.addAttribute("coverError", "editor.blog.cover.acknowledgmentRequired");
+                    }
                     Review review = reviewCover(form.cover(), form.crop(), form.coverConfirmation(), creator,
-                            id, form.revision(), form.articleDate(), coverAction, model, response);
+                            id, form.revision(), coverReviewValues(form.articleDate(), reviewed),
+                            previewOnly ? "preview" : coverAction, model, response);
                     if (review != null && review.readyToSave()) {
-                        editor.updateShared(id, form.revision(), form.articleDate(), review.approved());
+                        editor.updateShared(id, form.revision(), form.articleDate(), review.approved(),
+                                coverReview, false);
                         return "redirect:" + sharedPath(id);
                     }
                 }
-                editor.checkSharedRevision(id, form.revision());
-            } catch (CatalogEditException error) {
-                confirmation.discard((String) model.getAttribute("coverConfirmation"), creator);
-                showError(error, model, response);
             }
+        } catch (CatalogEditException error) {
+            confirmation.discard((String) model.getAttribute("coverConfirmation"), creator);
+            confirmation.discard(form.coverConfirmation(), creator);
+            showError(error, model, response);
         }
-        return sharedPage(editor.article(id), model);
+        if (!canceled && !remove && !model.containsAttribute("coverPreview")) {
+            confirmation.previewUrl(form.coverConfirmation(), creator).ifPresent(url -> {
+                response.setHeader("Cache-Control", "private, no-store");
+                model.addAttribute("coverPreview", url);
+            });
+        }
+        if (!canceled && Boolean.TRUE.equals(model.getAttribute("reloadRequired"))) {
+            model.addAttribute("publishedCoverReview", submitted.entrySet().stream()
+                    .sorted(Map.Entry.comparingByKey()).map(entry -> entry.getValue().text(entry.getKey())).toList());
+        } else if (!canceled && (model.containsAttribute("coverPreview") || !submitted.isEmpty())) {
+            model.addAttribute("publishedCoverReview", reviewed);
+        }
+        showCurrentCover(current, model);
+        return sharedPage(current.article(), model);
     }
 
     @PostMapping("/cover-source")
@@ -247,9 +312,6 @@ class BlogEditorController {
         model.addAttribute("action", article == null ? ROOT : sharedPath(article.id()));
         if (article != null) {
             model.addAttribute("creatorLogin", editor.creatorLogin(article.id()));
-            if (!model.containsAttribute("cover")) {
-                editor.cover(article.id()).ifPresent(cover -> model.addAttribute("cover", cover));
-            }
             model.addAttribute("deletePath", sharedPath(article.id()) + "/delete");
         }
         model.addAttribute("languages", TourLanguage.values());

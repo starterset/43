@@ -38,6 +38,13 @@ class PostgresMediaStorage implements MediaStorage {
     }
 
     @Override
+    public void replace(MediaImage image, MediaUpload.PreparedImage cover) {
+        variants.deleteForImage(image.id);
+        payloads.deleteForImage(image.id);
+        store(image, cover);
+    }
+
+    @Override
     public Optional<byte[]> read(long imageId, MediaVariantKind kind, long payloadId, String digest) {
         return variants.findBytes(imageId, kind, payloadId, digest).map(byte[]::clone);
     }

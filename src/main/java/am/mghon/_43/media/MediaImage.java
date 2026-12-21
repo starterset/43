@@ -28,9 +28,13 @@ class MediaImage {
     MediaImage(long articleId, MediaUpload.PreparedImage cover, Instant now) {
         blogArticleId = articleId;
         role = Role.COVER;
+        createdAt = now;
+        recordUpload(cover, now);
+    }
+
+    void recordUpload(MediaUpload.PreparedImage cover, Instant now) {
         uploadByteCount = cover.uploadBytes();
         sourceSha256 = cover.sourceDigest();
-        createdAt = now;
         modifiedAt = now;
     }
 

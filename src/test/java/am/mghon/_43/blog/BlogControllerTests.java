@@ -4,6 +4,7 @@ import am.mghon._43.PostgresIntegrationTest;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
+import jakarta.persistence.EntityManager;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.Cookie;
 import org.jsoup.Jsoup;
@@ -20,6 +21,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -61,6 +63,8 @@ class BlogControllerTests {
     private static final Pattern REVISION = Pattern.compile("name=\"revision\" value=\"([a-f0-9]+)\"");
     @Autowired
     MockMvc mvc;
+    @Autowired
+    EntityManager entityManager;
     @Autowired
     BlogArticleRepository articles;
     @Autowired
@@ -145,6 +149,209 @@ class BlogControllerTests {
                         .param("revision", original).with(user("editor")).with(csrf()))
                 .andExpect(status().isConflict());
         assertThat(articles.findById(id).orElseThrow().articleDate()).isEqualTo(DATE.plusDays(1));
+    }
+
+    private static String publicArticlePath(String shared) {
+        return shared.substring("/staff/editor".length());
+    }
+
+    @Test
+    void shouldRequireExplicitAcknowledgmentOfEveryPublishedLanguageBeforeReplacingACover() throws Exception {
+        String shared = publishedArticleWithCover(EN, HY);
+        String original = revision(shared);
+        var replacement = coverFile(true);
+        var preview = coverPreview(shared, replacement, DATE.plusDays(1), original);
+        assertThat(preview.select("[data-cover-language]").eachAttr("data-cover-language"))
+                .containsExactlyInAnyOrder("EN", "HY");
+
+        mvc.perform(multipart(shared).file(replacement).param("articleDate", DATE.plusDays(1).toString())
+                        .param("revision", original).param("coverConfirmation", field(preview, "coverConfirmation"))
+                        .param("coverAction", "confirm").param("coverReview[EN].acknowledged", "true")
+                        .with(user("editor")).with(csrf()))
+                .andExpect(status().isOk());
+        assertThat(revision(shared)).isEqualTo(original);
+    }
+
+    @Test
+    void shouldReplaceLiveBytesAndReviewedTextTogetherAndKeepTheImageId() throws Exception {
+        String shared = publishedArticleWithCover(EN, HY);
+        String original = revision(shared);
+        String oldUrl = publicCoverUrl(shared);
+        long imageId = Long.parseLong(oldUrl.split("/")[2]);
+        var replacement = coverFile(true);
+        LocalDate newDate = DATE.plusDays(2);
+        var preview = coverPreview(shared, replacement, newDate, original);
+        String token = field(preview, "coverConfirmation");
+        var corrected = mvc.perform(reviewedReplacement(shared, replacement, newDate, original, token))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        var correctedPreview = Jsoup.parse(corrected.getContentAsString());
+        String correctedToken = field(correctedPreview, "coverConfirmation");
+        assertThat(correctedToken).isNotEqualTo(token);
+        assertThat(requireNonNull(correctedPreview.selectFirst("#cover-caption-EN")).val()).isEqualTo("New caption");
+        assertThat(publicCoverUrl(shared)).isEqualTo(oldUrl);
+
+        mvc.perform(reviewedReplacement(shared, replacement, newDate, original, correctedToken))
+                .andExpect(status().is3xxRedirection());
+        String newUrl = publicCoverUrl(shared);
+        assertThat(newUrl).startsWith("/media/" + imageId + "/").isNotEqualTo(oldUrl);
+        mvc.perform(get(oldUrl)).andExpect(status().isNotFound())
+                .andExpect(header().string("Cache-Control", "no-store"));
+        mvc.perform(get(newUrl)).andExpect(status().isOk());
+        mvc.perform(get(publicArticlePath(shared)).cookie(new Cookie("language", "en")))
+                .andExpect(content().string(containsString("alt=\"White cover\"")))
+                .andExpect(content().string(containsString("Cover story")));
+        var nextReview = coverPreview(shared, coverFile(false), newDate, revision(shared));
+        assertThat(requireNonNull(nextReview.selectFirst("#cover-caption-EN")).val()).isEqualTo("New caption");
+        assertThat(requireNonNull(nextReview.selectFirst("#cover-alt-HY")).val()).isEmpty();
+        assertThat(field(sharedDocument(shared), "articleDate")).isEqualTo(newDate.toString());
+        mvc.perform(get(publicArticlePath(shared)).cookie(new Cookie("language", "hy")))
+                .andExpect(status().isOk()).andExpect(content().string(not(containsString("White cover"))));
+
+        var remainingPayloads = entityManager.createQuery("""
+                select payload.id from MediaVariantPayload payload
+                where payload.imageId = :id and not exists (
+                    select 1 from MediaVariant variant where variant.payload.id = payload.id
+                )
+                """, Long.class).setParameter("id", imageId).getResultList();
+        assertThat(remainingPayloads).isEmpty();
+
+        mvc.perform(reviewedReplacement(shared, replacement, newDate, original, correctedToken))
+                .andExpect(status().isConflict());
+        assertThat(publicCoverUrl(shared)).isEqualTo(newUrl);
+
+        String current = revision(shared);
+        mvc.perform(reviewedReplacement(shared, coverFile(false), newDate, current,
+                        field(nextReview, "coverConfirmation")))
+                .andExpect(status().is3xxRedirection());
+        var retain = coverPreview(shared, replacement, newDate, revision(shared));
+        assertThat(requireNonNull(retain.selectFirst("#cover-caption-EN")).val()).isEqualTo("New caption");
+    }
+
+    @Test
+    void shouldRemoveTheCoverAndItsMetadataWhileKeepingPublishedCopyAvailable() throws Exception {
+        String shared = publishedArticleWithCover(EN);
+        var replacement = coverFile(true);
+        String original = revision(shared);
+        var preview = coverPreview(shared, replacement, DATE, original);
+        var corrected = mvc.perform(replacementRequest(shared, replacement, DATE, original,
+                        field(preview, "coverConfirmation"), "Caption to clear"))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        mvc.perform(replacementRequest(shared, replacement, DATE, original,
+                        field(Jsoup.parse(corrected.getContentAsString()), "coverConfirmation"), "Caption to clear"))
+                .andExpect(status().is3xxRedirection());
+
+        String withCaption = revision(shared);
+        var clear = coverPreview(shared, replacement, DATE, withCaption);
+        assertThat(requireNonNull(clear.selectFirst("#cover-caption-EN")).val()).isEqualTo("Caption to clear");
+        var cleared = mvc.perform(replacementRequest(shared, replacement, DATE, withCaption,
+                        field(clear, "coverConfirmation"), ""))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        mvc.perform(replacementRequest(shared, replacement, DATE, withCaption,
+                        field(Jsoup.parse(cleared.getContentAsString()), "coverConfirmation"), ""))
+                .andExpect(status().is3xxRedirection());
+        String revision = revision(shared);
+        String url = publicCoverUrl(shared);
+        long imageId = Long.parseLong(url.split("/")[2]);
+        assertThat(entityManager.createQuery("""
+                select text.altText from MediaTranslation text where text.id.imageId = :id and text.caption is null
+                """, String.class).setParameter("id", imageId).getResultList()).containsExactly("White cover");
+        String remove = shared + "/media/cover/remove";
+        mvc.perform(multipart(remove).file(coverFile(true)).param("articleDate", DATE.toString())
+                        .param("revision", revision).with(user("editor")).with(csrf()))
+                .andExpect(status().isOk());
+        assertThat(publicCoverUrl(shared)).isEqualTo(url);
+        assertThat(revision(shared)).isEqualTo(revision);
+        mvc.perform(post(remove).with(user("editor"))).andExpect(status().isForbidden());
+        mvc.perform(post(remove).with(user("agent")).with(csrf())).andExpect(status().isForbidden());
+
+        mvc.perform(submit(remove).param("revision", revision).param("articleDate", DATE.toString()))
+                .andExpect(status().is3xxRedirection());
+        mvc.perform(get(url)).andExpect(status().isNotFound())
+                .andExpect(header().string("Cache-Control", "no-store"));
+        mvc.perform(get(publicArticlePath(shared)).cookie(new Cookie("language", "en")))
+                .andExpect(status().isOk()).andExpect(content().string(containsString("Cover story")))
+                .andExpect(content().string(not(containsString("/media/" + imageId + "/"))));
+        assertThat(entityManager.createQuery("select payload.id from MediaVariantPayload payload where payload.imageId = :id", Long.class)
+                .setParameter("id", imageId).getResultList()).isEmpty();
+        assertThat(entityManager.createQuery("select variant.id from MediaVariant variant where variant.image.id = :id", Long.class)
+                .setParameter("id", imageId).getResultList()).isEmpty();
+        assertThat(entityManager.createQuery("select text.id.imageId from MediaTranslation text where text.id.imageId = :id", Long.class)
+                .setParameter("id", imageId).getResultList()).isEmpty();
+    }
+
+    @Test
+    void shouldKeepTheLiveCoverAndSubmittedDateOnCancelAndRejectAStalePublicationReview() throws Exception {
+        String shared = publishedArticleWithCover(EN, HY);
+        String original = revision(shared);
+        var replacement = coverFile(true);
+        LocalDate newDate = DATE.plusDays(2);
+        var preview = coverPreview(shared, replacement, newDate, original);
+        var canceled = mvc.perform(submit(shared).param("articleDate", newDate.toString())
+                        .param("revision", original).param("coverConfirmation", field(preview, "coverConfirmation"))
+                        .param("coverAction", "cancel"))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(field(Jsoup.parse(canceled.getContentAsString()), "articleDate")).isEqualTo(newDate.toString());
+        assertThat(revision(shared)).isEqualTo(original);
+
+        var pending = coverPreview(shared, replacement, newDate, original);
+        String hy = shared + "/translations/HY";
+        mvc.perform(submit(hy + "/withdraw").param("revision", revision(hy)))
+                .andExpect(status().is3xxRedirection());
+        var stale = mvc.perform(reviewedReplacement(shared, replacement, newDate, original,
+                        field(pending, "coverConfirmation")))
+                .andExpect(status().isConflict()).andReturn().getResponse();
+        assertThat(field(Jsoup.parse(stale.getContentAsString()), "articleDate")).isEqualTo(newDate.toString());
+        assertThat(field(sharedDocument(shared), "articleDate")).isEqualTo(DATE.toString());
+
+        String latest = revision(shared);
+        var finalPreview = coverPreview(shared, replacement, newDate, latest);
+        String finalToken = field(finalPreview, "coverConfirmation");
+        String previewPath = requireNonNull(finalPreview.selectFirst("[data-cover-preview] img")).attr("src");
+        mvc.perform(submit(shared + "/delete").param("revision", revision(shared + "/delete")))
+                .andExpect(status().is3xxRedirection());
+        mvc.perform(reviewedReplacement(shared, replacement, newDate, latest, finalToken))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(previewPath).with(user("editor"))).andExpect(status().isNotFound());
+    }
+
+    private MockMultipartHttpServletRequestBuilder reviewedReplacement(String shared, MockMultipartFile file, LocalDate date,
+                                                                       String revision, String token) {
+        return replacementRequest(shared, file, date, revision, token, "New caption")
+                .param("coverReview[HY].acknowledged", "true");
+    }
+
+    private MockMultipartHttpServletRequestBuilder replacementRequest(String shared, MockMultipartFile file, LocalDate date,
+                                                                      String revision, String token, String caption) {
+        return multipart(shared).file(file).param("articleDate", date.toString())
+                .param("revision", revision).param("coverConfirmation", token).param("coverAction", "confirm")
+                .param("coverReview[EN].altText", "White cover").param("coverReview[EN].caption", caption)
+                .param("coverReview[EN].acknowledged", "true").with(user("editor")).with(csrf());
+    }
+
+    private String publicCoverUrl(String shared) throws Exception {
+        String html = mvc.perform(get(publicArticlePath(shared)).cookie(new Cookie("language", "en")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        return requireNonNull(Jsoup.parse(html).selectFirst("img[src^=/media/]")).attr("src");
+    }
+
+    private String publishedArticleWithCover(TourLanguage... languages) throws Exception {
+        var file = coverFile(false);
+        var preview = coverPreview(EDITOR, file, DATE, "");
+        var response = mvc.perform(multipart(EDITOR).file(file).param("articleDate", DATE.toString())
+                        .param("coverConfirmation", field(preview, "coverConfirmation"))
+                        .param("coverFormId", field(preview, "coverFormId"))
+                        .with(user("editor")).with(csrf()))
+                .andExpect(status().is3xxRedirection()).andReturn().getResponse();
+        String shared = requireNonNull(response.getRedirectedUrl());
+        for (TourLanguage language : languages) {
+            String translation = shared + "/translations/" + language;
+            mvc.perform(submit(translation).param("revision", revision(translation)).param("title", "Cover story")
+                            .param("summary", "Summary").param("body", "<p>Body</p>"))
+                    .andExpect(status().is3xxRedirection());
+            mvc.perform(submit(translation + "/publish").param("revision", revision(translation)))
+                    .andExpect(status().is3xxRedirection());
+        }
+        return shared;
     }
 
     @Test

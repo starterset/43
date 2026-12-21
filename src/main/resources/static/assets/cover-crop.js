@@ -34,6 +34,7 @@
             needsPreview = true;
             if (preview) preview.hidden = true;
             save.textContent = file.files.length ? previewButton.textContent : saveLabel;
+            save.formNoValidate = file.files.length > 0;
         }
 
         function bounds() {
@@ -180,14 +181,20 @@
                 return;
             }
             const selected = file.files[0];
-            if (!selected || (action !== "preview" && !needsPreview)) return;
+            if (action === "remove" || !selected) return;
+            const confirmReview = action === "confirm" && !needsPreview && form.querySelector("[data-cover-review]");
+            if (!confirmReview && action !== "preview" && !needsPreview) return;
             event.preventDefault();
             const body = new FormData(form);
-            body.set("coverAction", "preview");
+            body.set("coverAction", confirmReview ? "confirm" : "preview");
             requestError.hidden = true;
             form.inert = true;
             try {
                 const response = await fetch(form.action, {method: "POST", body});
+                if (response.redirected) {
+                    window.location.assign(response.url);
+                    return;
+                }
                 const page = new DOMParser().parseFromString(await response.text(), "text/html");
                 const replacement = page.querySelector("[data-cover-form]");
                 if (!replacement) {
@@ -201,7 +208,8 @@
                 } else {
                     guide?.image.close();
                 }
-                replacement.querySelector("[data-cover-save]").focus();
+                (replacement.querySelector("[data-cover-save]") ??
+                    replacement.querySelector("[role=alert]"))?.focus();
             } catch {
                 requestError.hidden = false;
             } finally {

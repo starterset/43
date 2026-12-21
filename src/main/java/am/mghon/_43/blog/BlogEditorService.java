@@ -6,6 +6,7 @@ import am.mghon._43.catalog.TranslationStatus;
 import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.media.MediaService;
+import am.mghon._43.media.MediaService.CoverText;
 import am.mghon._43.media.MediaUpload.PreparedImage;
 import am.mghon._43.staff.StaffAccount;
 import am.mghon._43.staff.StaffAccountRepository;
@@ -55,15 +56,25 @@ public class BlogEditorService {
         this.media = media;
     }
 
+    private static List<TourLanguage> publishedLanguages(List<BlogTranslation> allTranslations) {
+        return allTranslations.stream().filter(translation -> translation.status() == PUBLISHED)
+                .map(BlogTranslation::language).toList();
+    }
+
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     SharedPreview sharedPreview(long id) {
         BlogArticle article = article(id);
         var cover = cover(id);
-        return new SharedPreview(article, sharedRevision(article), cover);
+        var allTranslations = translations.findByArticleIdOrderByLanguageAsc(id);
+        var review = cover.isPresent() ? publishedCoverText(id, allTranslations) : List.<CoverText>of();
+        return new SharedPreview(article, wholeObjectRevision(article, allTranslations), cover, review);
     }
 
-    private String sharedRevision(BlogArticle article) {
-        return wholeObjectRevision(article, translations.findByArticleIdOrderByLanguageAsc(article.id()));
+    private List<CoverText> publishedCoverText(long id, List<BlogTranslation> allTranslations) {
+        var stored = media.articleCoverText(id);
+        return publishedLanguages(allTranslations).stream()
+                .map(language -> stored.getOrDefault(language, new CoverText(language, "", "")))
+                .toList();
     }
 
     Optional<MediaService.VariantMetadata> cover(Long id) {
@@ -197,26 +208,34 @@ public class BlogEditorService {
 
     @Transactional
     void updateShared(long id, String original, LocalDate date) {
-        updateShared(id, original, date, null);
+        updateShared(id, original, date, null, new CoverReview(List.of(), false), false);
     }
 
     @Transactional
-    void updateShared(long id, String original, LocalDate date, PreparedImage cover) {
+    void updateShared(long id, String original, LocalDate date, PreparedImage cover,
+                      CoverReview review, boolean removeCover) {
         BlogArticle article = lockArticle(id);
-        requireOriginal(original, sharedRevision(article));
+        var allTranslations = translations.findByArticleIdOrderByLanguageAsc(id);
+        requireOriginal(original, wholeObjectRevision(article, allTranslations));
         requireDate(date);
-        if (cover != null) {
-            if (cover(id).isPresent()) {
+        if (removeCover) {
+            if (cover != null || !media.removeArticleCover(id)) {
                 throw new CatalogEditException(INVALID_VALUE, "cover");
             }
-            media.addArticleCover(id, cover);
+        } else if (cover != null) {
+            if (cover(id).isEmpty()) {
+                media.addArticleCover(id, cover);
+            } else {
+                if (!publishedLanguages(allTranslations).equals(review.text().stream().map(CoverText::language).toList())) {
+                    throw new CatalogEditException(STALE_EDIT);
+                }
+                if (review.needsAcknowledgment()) {
+                    throw new CatalogEditException(INVALID_VALUE, "cover");
+                }
+                media.replaceArticleCover(id, cover, review.text());
+            }
         }
         article.changeDate(date);
-    }
-
-    @Transactional
-    void checkSharedRevision(long id, String original) {
-        requireOriginal(original, sharedRevision(lockArticle(id)));
     }
 
     @Transactional
@@ -294,7 +313,14 @@ public class BlogEditorService {
     record TranslationPreview(Optional<TranslationValues> values, String revision) {
     }
 
-    record SharedPreview(BlogArticle article, String revision, Optional<MediaService.VariantMetadata> cover) {
+    record SharedPreview(BlogArticle article, String revision, Optional<MediaService.VariantMetadata> cover,
+                         List<CoverText> publishedCoverText) {
+    }
+
+    record CoverReview(List<CoverText> text, boolean acknowledged) {
+        boolean needsAcknowledgment() {
+            return !text.isEmpty() && !acknowledged;
+        }
     }
 
     record DeletePreview(long id, String title, String creatorLogin, String revision) {
