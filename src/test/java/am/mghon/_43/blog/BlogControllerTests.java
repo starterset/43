@@ -2,9 +2,7 @@ package am.mghon._43.blog;
 
 import am.mghon._43.PostgresIntegrationTest;
 import am.mghon._43.catalog.TourLanguage;
-import am.mghon._43.media.MediaService;
-import am.mghon._43.media.MediaUpload;
-import am.mghon._43.media.MediaVariantKind;
+import am.mghon._43.media.*;
 import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
 import jakarta.persistence.EntityManager;
@@ -19,18 +17,21 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import javax.imageio.ImageIO;
-import java.awt.Color;
+import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -40,6 +41,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.ResourceBundle;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 
 import static am.mghon._43.catalog.TourLanguage.*;
@@ -79,6 +81,10 @@ class BlogControllerTests {
     StaffAccountRepository staffAccounts;
     @Autowired
     MediaService media;
+    @Autowired
+    MediaRetryList retryLists;
+    @MockitoSpyBean
+    MediaPreviewConfirmation previewConfirmations;
     @Autowired
     am.mghon._43.staff.StaffAccountService staffService;
 
@@ -149,6 +155,44 @@ class BlogControllerTests {
                 .cookie(new Cookie("language", "en"));
     }
 
+    private MockMultipartHttpServletRequestBuilder confirmInlineUpload(String path, String revision,
+                                                                       List<MockMultipartFile> files,
+                                                                       org.jsoup.nodes.Document preview) {
+        var request = inlineUploadRequest(path, revision, files, "confirm",
+                preview.select("input[name=inlineImageConfirmation]").eachAttr("value"));
+        request.param("inlineImageConfirmationPosition",
+                preview.select("input[name=inlineImageConfirmationPosition]").eachAttr("value").toArray(String[]::new));
+        List<String> errors = preview.select("input[name=inlineImageErrors]").eachAttr("value");
+        if (!errors.isEmpty()) {
+            request.param("inlineImageErrors", errors.toArray(String[]::new));
+        }
+        return request;
+    }
+
+    private MockMultipartHttpServletRequestBuilder retryUploadRequest(String path, String revision,
+                                                                      List<MockMultipartFile> files, String retryId,
+                                                                      List<String> confirmations,
+                                                                      List<String> priorConfirmations,
+                                                                      List<String> priorFilenames,
+                                                                      MockHttpSession session) {
+        var request = multipart(path + "/inline-image").param("revision", revision)
+                .param("title", "Article title").param("summary", "Article summary")
+                .param("body", "<p>Unsaved draft text</p>").param("inlineImageAction", "retry")
+                .param("inlineImageRetryId", retryId);
+        files.forEach(request::file);
+        if (confirmations != null) {
+            request.param("inlineImageRetryConfirmation", confirmations.toArray(String[]::new));
+        }
+        if (priorConfirmations != null) {
+            request.param("inlineImageConfirmation", priorConfirmations.toArray(String[]::new));
+        }
+        if (priorFilenames != null) {
+            request.param("inlineImageFilenames", priorFilenames.toArray(String[]::new));
+        }
+        return request.session(session).with(user("editor")).with(csrf()).locale(Locale.ENGLISH)
+                .cookie(new Cookie("language", "en"));
+    }
+
     @Test
     void shouldRejectAnInvalidCoverWithoutCreatingTheArticle() throws Exception {
         long count = articles.count();
@@ -179,6 +223,227 @@ class BlogControllerTests {
 
     private static String field(org.jsoup.nodes.Document document, String name) {
         return requireNonNull(document.selectFirst("input[name=" + name + "]")).val();
+    }
+
+    @Test
+    void shouldKeepTheSubmittedDraftWhenRetryingEarlyWithoutJavaScript() throws Exception {
+        long id = articles.save(new BlogArticle(DATE)).id();
+        String path = EDITOR + "/" + id + "/translations/EN";
+        var session = new MockHttpSession();
+        var pending = retryLists.recordFailure(session, "editor", MediaService.CoverOwner.ARTICLE, id,
+                List.of("remaining.png"), 60, java.time.Instant.now()).pending();
+
+        var response = mvc.perform(retryUploadRequest(path, revision(path),
+                        List.of(inlineImageFile("remaining.png", Color.BLUE)),
+                        pending.retryId(), null, null, null, session))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(header().exists("Retry-After"))
+                .andReturn();
+
+        var document = Jsoup.parse(response.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertThat(field(document, "inlineImageRetryId")).isEqualTo(pending.retryId());
+        assertThat(document.selectFirst("textarea[name=body]").val()).contains("Unsaved draft text");
+        assertThat(document.selectFirst("button[value=retry]").hasAttr("disabled")).isFalse();
+        assertThat(document.text()).doesNotContain("{0}");
+    }
+
+    @Test
+    void shouldFinishRetryWhenOneOfTheRemainingFilesIsEmpty() throws Exception {
+        long id = articles.save(new BlogArticle(DATE)).id();
+        String path = EDITOR + "/" + id + "/translations/EN";
+        var session = new MockHttpSession();
+        var pending = retryLists.recordFailure(session, "editor", MediaService.CoverOwner.ARTICLE, id,
+                List.of("empty.png", "remaining.png"), 0, java.time.Instant.now()).pending();
+        var empty = new MockMultipartFile("inlineImage", "empty.png", "image/png", new byte[0]);
+
+        var response = mvc.perform(retryUploadRequest(path, revision(path),
+                        List.of(empty, inlineImageFile("remaining.png", Color.BLUE)),
+                        pending.retryId(), null, null, null, session))
+                .andExpect(status().isOk()).andReturn();
+
+        var document = Jsoup.parse(response.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertThat(document.select("[data-inline-upload-result]").eachAttr("data-inline-upload-status"))
+                .containsExactly("error", "preview");
+        assertThat(document.select("input[name=inlineImageRetryId]")).isEmpty();
+    }
+
+    @Test
+    void shouldShowOrderedFilenamesAfterReloadAndCancelOnlyTheCurrentRetry() throws Exception {
+        long id = articles.save(new BlogArticle(DATE)).id();
+        String path = EDITOR + "/" + id + "/translations/EN";
+        var session = new MockHttpSession();
+        var startedAt = java.time.Instant.now();
+        var older = retryLists.recordFailure(session, "editor", MediaService.CoverOwner.ARTICLE, id,
+                List.of("same.png", "last.png"), 15, startedAt).pending();
+        var newer = retryLists.recordFailure(session, "editor", MediaService.CoverOwner.ARTICLE, id,
+                List.of("same.png", "last.png"), 15, startedAt.plusMillis(1)).pending();
+
+        var reloaded = mvc.perform(get(path).session(session).with(user("editor")))
+                .andExpect(status().isOk()).andReturn();
+        var page = Jsoup.parse(reloaded.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertThat(page.select("[data-inline-retry-list] li").eachText())
+                .containsExactly("same.png", "last.png");
+        assertThat(field(page, "inlineImageRetryId")).isEqualTo(newer.retryId());
+
+        for (var pending : List.of(older, newer)) {
+            var response = mvc.perform(post(path + "/inline-image").session(session).with(user("editor")).with(csrf())
+                            .param("revision", field(page, "revision")).param("inlineImageAction", "cancel")
+                            .param("inlineImageRetryId", pending.retryId())
+                            .param("body", "<p>Unsaved draft text</p>"))
+                    .andExpect(status().isOk()).andReturn();
+            var result = Jsoup.parse(response.getResponse().getContentAsString(StandardCharsets.UTF_8));
+            assertThat(result.selectFirst("textarea[name=body]").val()).contains("Unsaved draft text");
+            if (pending == older) {
+                assertThat(field(result, "inlineImageRetryId")).isEqualTo(newer.retryId());
+            } else {
+                assertThat(result.select("[data-inline-retry-list]")).isEmpty();
+            }
+        }
+    }
+
+    @Test
+    void shouldSaveCompletedImagesAndRetryOnlyInterruptedFiles() throws Exception {
+        long id = articles.save(new BlogArticle(DATE)).id();
+        String path = EDITOR + "/" + id + "/translations/EN";
+        String originalRevision = revision(path);
+        var transparentFile = inlineImageFile();
+        var files = List.of(inlineImageFile("one.png", Color.RED), inlineImageFile("two.png", Color.GREEN),
+                inlineImageFile("three.png", Color.BLUE),
+                new MockMultipartFile("inlineImage", "four.png", "image/png", transparentFile.getBytes()),
+                inlineImageFile("five.png", Color.MAGENTA));
+        var session = new MockHttpSession();
+
+        var preview = mvc.perform(inlineUploadRequest(path, originalRevision, files, "preview", null)
+                        .session(session))
+                .andExpect(status().isOk()).andReturn();
+        List<String> previewTokens = Jsoup.parse(preview.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                .select("input[name=inlineImageConfirmation]").eachAttr("value");
+        assertThat(previewTokens).hasSize(5);
+
+        var calls = new AtomicInteger();
+        var processingBusy = org.mockito.Mockito.mock(MediaUpload.ProcessingBusy.class);
+        org.mockito.Mockito.when(processingBusy.retrySeconds()).thenReturn(15);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            if (calls.incrementAndGet() == 4) {
+                throw processingBusy;
+            }
+            return invocation.callRealMethod();
+        }).when(previewConfirmations).reviewInline(org.mockito.ArgumentMatchers.any(MultipartFile.class),
+                org.mockito.ArgumentMatchers.nullable(String.class), org.mockito.ArgumentMatchers.eq("editor"),
+                org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean(),
+                org.mockito.ArgumentMatchers.any());
+
+        var interrupted = mvc.perform(inlineUploadRequest(path, originalRevision, files, "confirm", previewTokens)
+                        .session(session).header("HX-Request", "true"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(header().string("Retry-After", "15")).andReturn();
+        var interruptedDocument = Jsoup.parse(interrupted.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertThat(interruptedDocument.select("[data-inline-upload-result]").eachAttr("data-inline-upload-status"))
+                .containsExactly("saved", "saved", "saved", "unprocessed", "unprocessed");
+        assertThat(media.articleBodyImages(id, EN)).hasSize(3);
+        String retryId = field(interruptedDocument, "inlineImageRetryId");
+        String revisionAfterPartialSave = field(interruptedDocument, "revision");
+        List<String> retryConfirmations = interruptedDocument.select("input[name=inlineImageRetryConfirmation]")
+                .eachAttr("value");
+        assertThat(retryConfirmations).hasSize(2);
+
+        mvc.perform(retryUploadRequest(path, revisionAfterPartialSave, files.subList(3, 5), retryId,
+                        retryConfirmations, null, null, session))
+                .andExpect(status().isServiceUnavailable()).andExpect(header().exists("Retry-After"));
+        Thread.sleep(15_000);
+
+        var retried = mvc.perform(retryUploadRequest(path, revisionAfterPartialSave, files.subList(3, 5), retryId,
+                        retryConfirmations, null, null, session))
+                .andExpect(status().isOk()).andReturn();
+        var retryDocument = Jsoup.parse(retried.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertThat(retryDocument.select("[data-inline-upload-result]").eachAttr("data-inline-upload-status"))
+                .containsExactly("preview", "preview");
+        assertThat(media.articleBodyImages(id, EN)).hasSize(3);
+
+        int callsAfterRetry = calls.get();
+        mvc.perform(retryUploadRequest(path, revisionAfterPartialSave, files.subList(3, 5), retryId,
+                        retryConfirmations, null, null, session))
+                .andExpect(status().isConflict());
+        assertThat(calls.get()).isEqualTo(callsAfterRetry);
+
+        List<String> refreshedConfirmations = retryDocument.select("input[name=inlineImageConfirmation]")
+                .eachAttr("value");
+        mvc.perform(inlineUploadRequest(path, revisionAfterPartialSave, files.subList(3, 5), "confirm",
+                        refreshedConfirmations).session(session))
+                .andExpect(status().isOk());
+        assertThat(media.articleBodyImages(id, EN)).hasSize(5);
+        var page = mvc.perform(get(path).session(session).with(user("editor")).locale(Locale.ENGLISH))
+                .andExpect(status().isOk()).andReturn();
+        assertThat(Jsoup.parse(page.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                .select("input[name=inlineImageRetryId]")).isEmpty();
+    }
+
+    @Test
+    void shouldPreservePreviewedFilesWhenRetryingAnInterruptedPreview() throws Exception {
+        long id = articles.save(new BlogArticle(DATE)).id();
+        String path = EDITOR + "/" + id + "/translations/EN";
+        String revision = revision(path);
+        var files = List.of(inlineImageFile("one.png", Color.RED), inlineImageFile("two.png", Color.GREEN),
+                inlineImageFile("three.png", Color.BLUE), inlineImageFile("four.png", Color.ORANGE),
+                inlineImageFile("five.png", Color.MAGENTA));
+        var session = new MockHttpSession();
+        var calls = new AtomicInteger();
+        var processingBusy = org.mockito.Mockito.mock(MediaUpload.ProcessingBusy.class);
+        org.mockito.Mockito.when(processingBusy.retrySeconds()).thenReturn(1);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            if (calls.incrementAndGet() == 4) {
+                throw processingBusy;
+            }
+            return invocation.callRealMethod();
+        }).when(previewConfirmations).reviewInline(org.mockito.ArgumentMatchers.any(MultipartFile.class),
+                org.mockito.ArgumentMatchers.nullable(String.class), org.mockito.ArgumentMatchers.eq("editor"),
+                org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean(),
+                org.mockito.ArgumentMatchers.any());
+
+        var interrupted = mvc.perform(inlineUploadRequest(path, revision, files, "preview", null).session(session)
+                        .header("HX-Request", "true"))
+                .andExpect(status().isServiceUnavailable()).andExpect(header().exists("Retry-After")).andReturn();
+        var interruptedDocument = Jsoup.parse(interrupted.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertThat(interruptedDocument.select("[data-inline-upload-result]").eachAttr("data-inline-upload-status"))
+                .containsExactly("preview", "preview", "preview", "unprocessed", "unprocessed");
+        List<String> previewTokens = interruptedDocument.select("input[name=inlineImageConfirmation]")
+                .eachAttr("value");
+        List<String> previewFilenames = interruptedDocument.select("input[name=inlineImageFilenames]")
+                .eachAttr("value");
+        String retryId = field(interruptedDocument, "inlineImageRetryId");
+
+        mvc.perform(retryUploadRequest(path, revision, files.subList(3, 5), retryId, null, previewTokens,
+                        previewFilenames, session).header("HX-Request", "true"))
+                .andExpect(status().isServiceUnavailable()).andExpect(header().exists("Retry-After"));
+        Thread.sleep(1_100);
+
+        var retried = mvc.perform(retryUploadRequest(path, revision, files.subList(3, 5), retryId, null,
+                        previewTokens, previewFilenames, session).header("HX-Request", "true"))
+                .andExpect(status().isOk()).andReturn();
+        var retryDocument = Jsoup.parse(retried.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertThat(retryDocument.select("[data-inline-upload-result]").eachAttr("data-inline-upload-status"))
+                .containsExactly("preview", "preview", "preview", "preview", "preview");
+        List<String> refreshedTokens = retryDocument.select("input[name=inlineImageConfirmation]")
+                .eachAttr("value");
+        assertThat(refreshedTokens).hasSize(5);
+
+        mvc.perform(inlineUploadRequest(path, revision, files, "confirm", refreshedTokens).session(session))
+                .andExpect(status().isOk());
+        assertThat(media.articleBodyImages(id, EN)).hasSize(5);
+    }
+
+    @Test
+    void shouldDiscardRetryFilesWhenStaffLogsOut() throws Exception {
+        var session = new MockHttpSession();
+        retryLists.recordFailure(session, "editor", MediaService.CoverOwner.ARTICLE, 12,
+                List.of("pending.png"), 15, java.time.Instant.now());
+
+        mvc.perform(post("/staff/logout").session(session).with(user("editor")).with(csrf()))
+                .andExpect(status().is3xxRedirection());
+
+        assertThat(session.isInvalid()).isTrue();
     }
 
     @Test
@@ -1113,15 +1378,10 @@ class BlogControllerTests {
                 .anySatisfy(text -> assertThat(text).contains("corrupt.png"))
                 .anySatisfy(text -> assertThat(text).contains("last.png"));
         List<String> confirmations = previewPage.select("input[name=inlineImageConfirmation]").eachAttr("value");
-        assertThat(confirmations).hasSize(4);
-        assertThat(confirmations.get(0)).isNotBlank();
-        assertThat(confirmations.get(1)).isBlank();
-        assertThat(confirmations.get(2)).isBlank();
-        assertThat(confirmations.get(3)).isNotBlank();
+        assertThat(confirmations).hasSize(2).allSatisfy(token -> assertThat(token).isNotBlank());
         assertThat(media.articleBodyImages(id, EN)).isEmpty();
 
-        String confirmedResponse = mvc.perform(inlineUploadRequest(path, original,
-                        List.of(first, duplicate, corrupt, last), "confirm", confirmations))
+        String confirmedResponse = mvc.perform(confirmInlineUpload(path, original, List.of(first, last), previewPage))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         var confirmedPage = Jsoup.parse(confirmedResponse);
@@ -1147,13 +1407,11 @@ class BlogControllerTests {
         assertThat(previewPage.select("[data-inline-upload-result]").eachAttr("data-inline-upload-status"))
                 .containsExactly("error", "preview");
         assertThat(previewPage.text()).contains("Choose an image no larger than 5 MiB.");
-        List<String> confirmations = previewPage.select("input[name=inlineImageConfirmation]").eachAttr("value");
 
-        var confirmedPage = Jsoup.parse(mvc.perform(inlineUploadRequest(path, original, List.of(oversized, valid),
-                        "confirm", confirmations))
+        var confirmedPage = Jsoup.parse(mvc.perform(confirmInlineUpload(path, original, List.of(valid), previewPage))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
         assertThat(confirmedPage.select("[data-inline-upload-result]").eachAttr("data-inline-upload-status"))
-                .containsExactly("error", "saved");
+                .containsExactly("saved", "error");
         assertThat(media.articleBodyImages(id, EN)).extracting(MediaService.BodyImage::sourceDigest)
                 .containsExactly(sourceDigest(valid));
     }
@@ -1225,12 +1483,11 @@ class BlogControllerTests {
                 .anySatisfy(text -> assertThat(text).contains("The gallery is full."));
         assertThat(media.articleBodyImages(id, EN)).hasSize(11);
 
-        List<String> confirmations = previewPage.select("input[name=inlineImageConfirmation]").eachAttr("value");
-        var confirmedPage = Jsoup.parse(mvc.perform(inlineUploadRequest(path, original, finalBatch,
-                        "confirm", confirmations))
+        var confirmedPage = Jsoup.parse(mvc.perform(confirmInlineUpload(path, original, List.of(finalBatch.get(1)),
+                        previewPage))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
         assertThat(confirmedPage.select("[data-inline-upload-result]").eachAttr("data-inline-upload-status"))
-                .containsExactly("error", "saved", "error");
+                .containsExactly("saved", "error", "error");
         assertThat(media.articleBodyImages(id, EN)).hasSize(12);
     }
 

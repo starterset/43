@@ -25,6 +25,11 @@ public final class ImageUpload {
         return upload == null || (upload.isEmpty() && "".equals(upload.getOriginalFilename()));
     }
 
+    static String filename(String original) {
+        String path = original == null ? "" : original.replace('\\', '/');
+        return path.substring(path.lastIndexOf('/') + 1);
+    }
+
     static <T> T read(MultipartFile upload, Processing<T> operation) throws IOException {
         byte[] bytes;
         try (var source = upload.getInputStream()) {

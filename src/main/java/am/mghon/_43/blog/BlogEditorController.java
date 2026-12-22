@@ -3,15 +3,19 @@ package am.mghon._43.blog;
 import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.foundation.DeleteConfirmationForm;
-import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.RichText;
-import am.mghon._43.media.*;
+import am.mghon._43.media.CoverEditor;
+import am.mghon._43.media.InlineImageService;
 import am.mghon._43.media.InlineImageService.GalleryAction;
+import am.mghon._43.media.MediaRetryList;
+import am.mghon._43.media.MediaService;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.util.MultiValueMap;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.*;
@@ -36,11 +40,16 @@ class BlogEditorController {
     private final BlogEditorService editor;
     private final CoverEditor covers;
     private final InlineImageService inlineImages;
+    private final MediaRetryList retryLists;
+    private final BlogInlineUploads inlineUploads;
 
-    BlogEditorController(BlogEditorService editor, CoverEditor covers, InlineImageService inlineImages) {
+    BlogEditorController(BlogEditorService editor, CoverEditor covers, InlineImageService inlineImages,
+                         MediaRetryList retryLists, BlogInlineUploads inlineUploads) {
         this.editor = editor;
         this.covers = covers;
         this.inlineImages = inlineImages;
+        this.retryLists = retryLists;
+        this.inlineUploads = inlineUploads;
     }
 
     private static void showError(CatalogEditException error, Model model, HttpServletResponse response) {
@@ -169,15 +178,36 @@ class BlogEditorController {
         return deletePage(id, editor.deletePreview(id, TourLanguage.fromLocale(locale)), model);
     }
 
+    private static BlogInlineUploads.Submission uploadSubmission(MultiValueMap<String, String> parameters,
+                                                                 List<MultipartFile> files, String action,
+                                                                 String alt, String caption) {
+        return new BlogInlineUploads.Submission(files, parameters.get("inlineImageConfirmation"),
+                parameters.get("inlineImageFilenames"), parameters.get("inlineImageConfirmationPosition"),
+                parameters.get("inlineImageRetryConfirmation"), parameters.get("inlineImageRetryPosition"),
+                parameters.get("inlineImageErrors"), parameters.getFirst("inlineImageRetryId"), action, alt, caption);
+    }
+
+    private static void addUploadResults(Model model, InlineImageService.BatchReview review) {
+        model.addAttribute("inlineUploadResults", review.outcomes());
+        model.addAttribute("inlineBatchHasConfirmation", review.outcomes().stream()
+                .anyMatch(outcome -> outcome.status().equals("preview")));
+        model.addAttribute("inlineBatchHasRetry", review.outcomes().stream()
+                .anyMatch(outcome -> outcome.status().equals("unprocessed")));
+        if (review.errorKey() != null) {
+            model.addAttribute("inlineBatchError", review.errorKey());
+        }
+    }
+
     @GetMapping(TRANSLATION_PATH)
-    String editTranslation(@PathVariable long id, @PathVariable TourLanguage language, Model model) {
-        return translationPage(id, language, model);
+    String editTranslation(@PathVariable long id, @PathVariable TourLanguage language, Principal principal,
+                           HttpSession session, Model model) {
+        return translationPage(id, language, principal, session, model);
     }
 
     @PostMapping(TRANSLATION_PATH)
     String saveTranslation(@PathVariable long id, @PathVariable TourLanguage language,
                            @Valid @ModelAttribute("form") Translation form, BindingResult binding,
-                           Model model, HttpServletResponse response) {
+                           Principal principal, HttpSession session, Model model, HttpServletResponse response) {
         if (!binding.hasErrors()) {
             try {
                 editor.saveTranslation(id, language, form.revision(), form.copy(), form.inlineAltTexts(),
@@ -187,7 +217,7 @@ class BlogEditorController {
                 showError(error, model, response);
             }
         }
-        return translationPage(id, language, model);
+        return translationPage(id, language, principal, session, model);
     }
 
     @PostMapping(TRANSLATION_PATH + "/inline-image")
@@ -196,77 +226,49 @@ class BlogEditorController {
                            @RequestParam(name = "inlineImage", required = false) List<MultipartFile> inlineImageFiles,
                            @RequestParam(required = false) String inlineImageAlt,
                            @RequestParam(required = false) String inlineImageCaption,
-                           @RequestParam(name = "inlineImageConfirmation", required = false)
-                           List<String> inlineImageConfirmations,
-                           @RequestParam(required = false) List<String> inlineImageFilenames,
+                           @RequestParam MultiValueMap<String, String> parameters,
                            @RequestParam(required = false) String inlineImageAction,
                            @RequestHeader(name = "HX-Request", defaultValue = "false") boolean htmx,
-                           Principal principal, Model model, HttpServletResponse response) {
+                           Principal principal, HttpSession session, Model model, HttpServletResponse response) {
         response.setHeader("Cache-Control", "private, no-store");
         model.addAttribute("inlineImageAlt", inlineImageAlt == null ? "" : inlineImageAlt);
         model.addAttribute("inlineImageCaption", inlineImageCaption == null ? "" : inlineImageCaption);
-        List<MultipartFile> files = inlineImageFiles == null ? List.of() : inlineImageFiles;
-        List<String> confirmations = inlineImageConfirmations == null ? List.of() : inlineImageConfirmations;
-        List<String> filenames = inlineImageFilenames == null ? List.of() : inlineImageFilenames;
-        if (binding.hasErrors()) {
-            addUploadResults(model, inlineImages.restoreUploads(confirmations, filenames, principal.getName()));
-        } else if ("cancel".equals(inlineImageAction)) {
-            confirmations.forEach(token -> inlineImages.discardPreview(token, principal.getName()));
+        var upload = uploadSubmission(parameters, inlineImageFiles, inlineImageAction, inlineImageAlt, inlineImageCaption);
+        model.addAttribute("inlineRetryTokenId", upload.retryId());
+        if (binding.hasErrors() && !"cancel".equals(inlineImageAction)) {
+            addUploadResults(model, inlineUploads.restore(id, session, upload, principal.getName()));
         } else {
             try {
-                if (!EditorRevision.matches(form.revision(), editor.translationPreview(id, language).revision())) {
-                    throw new CatalogEditException(STALE_EDIT);
+                var result = inlineUploads.submit(id, language, form, upload, session, principal.getName());
+                if (result.revision() != null) {
+                    model.addAttribute("form", new Translation(form.title(), form.summary(), form.body(),
+                            result.revision(), form.inlineAltTexts(), form.inlineCaptions()));
                 }
-                if ("confirm".equals(inlineImageAction) && !confirmations.isEmpty()
-                        && files.size() != confirmations.size()) {
-                    addUploadResults(model, inlineImages.restoreUploads(confirmations, filenames, principal.getName()));
-                    model.addAttribute("inlineBatchError", "editor.blog.inline.reselectRequired");
-                } else {
-                    var review = inlineImages.reviewUploads(files, confirmations, principal.getName(), id,
-                            form.revision(), Arrays.asList(form.title(), form.summary(), form.body(),
-                                    form.inlineAltTexts(), form.inlineCaptions(), inlineImageAlt, inlineImageCaption),
-                            !"confirm".equals(inlineImageAction));
-                    List<MediaUpload.PreparedImage> approvedImages = review.approvedImages();
-                    if (approvedImages.isEmpty()) {
-                        addUploadResults(model, review);
-                    } else {
-                        String revision = editor.addArticleBodyImages(id, language, form.revision(),
-                                approvedImages, inlineImageAlt, inlineImageCaption);
-                        model.addAttribute("form", new Translation(form.title(), form.summary(), form.body(), revision,
-                                form.inlineAltTexts(), form.inlineCaptions()));
-                        addUploadResults(model, review.saved());
-                    }
-                    if (review.errorKey() != null) {
-                        model.addAttribute("inlineBatchError", review.errorKey());
-                    }
+                if (result.retryAfter() > 0) {
+                    response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
+                    response.setHeader("Retry-After", Integer.toString(result.retryAfter()));
+                } else if (result.conflict()) {
+                    response.setStatus(HttpStatus.CONFLICT.value());
                 }
-            } catch (MediaUpload.ProcessingBusy error) {
-                response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
-                response.setHeader("Retry-After", Integer.toString(error.retrySeconds()));
-                model.addAttribute("inlineImageError", "editor.blog.inline.busy");
-                addUploadResults(model, inlineImages.restoreUploads(confirmations, filenames, principal.getName()));
+                addUploadResults(model, result.review());
+                model.addAttribute("inlineImageError", result.feedback());
+                model.addAttribute("inlineRetryReset", result.resetRetryFiles());
+                model.addAttribute("inlineRetryFilesId", result.retryFilesId());
+                if (result.retryFilesId() != null || result.resetRetryFiles()) {
+                    model.addAttribute("inlineRetryTokenId", result.retryFilesId());
+                }
+                model.addAttribute("inlineUploadPreviewPrefix", result.previewPrefix());
             } catch (CatalogEditException error) {
                 showError(error, model, response);
-                if (!confirmations.isEmpty() || !filenames.isEmpty()) {
-                    addUploadResults(model, inlineImages.restoreUploads(confirmations, filenames, principal.getName()));
-                }
+                addUploadResults(model, inlineUploads.restore(id, session, upload, principal.getName()));
                 if (htmx && error.code() == CatalogEditException.Code.INVALID_VALUE) {
                     model.addAttribute("inlineImageError", "editor.gallery.invalid");
                 }
             }
         }
         model.addAttribute("galleryRequest", htmx);
-        String page = translationPage(id, language, model);
+        String page = translationPage(id, language, principal, session, model);
         return htmx ? page + " :: gallery" : page;
-    }
-
-    private static void addUploadResults(Model model, InlineImageService.BatchReview review) {
-        model.addAttribute("inlineUploadResults", review.outcomes());
-        model.addAttribute("inlineBatchHasConfirmation", review.outcomes().stream()
-                .anyMatch(outcome -> outcome.confirmation() != null));
-        if (review.errorKey() != null) {
-            model.addAttribute("inlineBatchError", review.errorKey());
-        }
     }
 
     @PostMapping(TRANSLATION_PATH + "/gallery/{imageId}/{action}")
@@ -275,7 +277,8 @@ class BlogEditorController {
                          BindingResult binding, @RequestParam(required = false) String galleryConfirmation,
                          @RequestParam(required = false) String inlineImageAlt,
                          @RequestParam(required = false) String inlineImageCaption,
-                         @RequestParam(required = false) String inlineImageConfirmation, Principal principal,
+                         @RequestParam MultiValueMap<String, String> parameters, Principal principal,
+                         HttpSession session,
                          @RequestHeader(name = "HX-Request", defaultValue = "false") boolean htmx,
                          Model model, HttpServletResponse response) {
         response.setHeader("Cache-Control", "private, no-store");
@@ -307,18 +310,17 @@ class BlogEditorController {
         model.addAttribute("galleryActionRequest", true);
         model.addAttribute("inlineImageAlt", inlineImageAlt);
         model.addAttribute("inlineImageCaption", inlineImageCaption);
-        inlineImages.previewUrl(inlineImageConfirmation, principal.getName()).ifPresent(url -> {
-            model.addAttribute("inlineImageConfirmation", inlineImageConfirmation);
-            model.addAttribute("inlineImagePreview", url);
-        });
-        String page = translationPage(id, language, model);
+        var upload = uploadSubmission(parameters, null, null, inlineImageAlt, inlineImageCaption);
+        model.addAttribute("inlineRetryTokenId", upload.retryId());
+        addUploadResults(model, inlineUploads.restore(id, session, upload, principal.getName()));
+        String page = translationPage(id, language, principal, session, model);
         return htmx ? page + " :: gallery" : page;
     }
 
     @PostMapping(TRANSLATION_PATH + "/{action:publish|withdraw}")
     String transition(@PathVariable long id, @PathVariable TourLanguage language, @PathVariable String action,
                       @Valid @ModelAttribute("transition") Transition form, BindingResult binding,
-                      Model model, HttpServletResponse response) {
+                      Principal principal, HttpSession session, Model model, HttpServletResponse response) {
         if (!binding.hasErrors()) {
             try {
                 editor.transition(id, language, form.revision(), "publish".equals(action) ? PUBLISHED : WITHDRAWN);
@@ -327,7 +329,7 @@ class BlogEditorController {
                 showError(error, model, response);
             }
         }
-        return translationPage(id, language, model);
+        return translationPage(id, language, principal, session, model);
     }
 
     private String sharedPage(BlogArticle article, Model model) {
@@ -358,7 +360,8 @@ class BlogEditorController {
         return "editor/delete-confirmation";
     }
 
-    private String translationPage(long id, TourLanguage language, Model model) {
+    private String translationPage(long id, TourLanguage language, Principal principal, HttpSession session,
+                                   Model model) {
         var preview = editor.translationPreview(id, language);
         var current = preview.values();
         String revision = preview.revision();
@@ -386,6 +389,10 @@ class BlogEditorController {
         var imageForm = (Translation) model.getAttribute("form");
         model.addAttribute("inlineImages", inlineImages.editorImages(id, language, imageForm.inlineAltTexts(),
                 imageForm.inlineCaptions()));
+        var retryList = retryLists.current(session, principal.getName(), MediaService.CoverOwner.ARTICLE, id);
+        model.addAttribute("inlineRetryList", retryList.orElse(null));
+        model.addAttribute("inlineRetryId", retryList.map(MediaRetryList.Pending::retryId).orElse(null));
+        model.addAttribute("inlineRetryDelaySeconds", retryList.map(retryLists::remainingSeconds).orElse(0));
         model.addAttribute("translationStatus", current.map(TranslationValues::status).orElse(null));
         model.addAttribute("currentRevision", revision);
         return "editor/translation";

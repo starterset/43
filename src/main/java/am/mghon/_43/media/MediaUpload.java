@@ -241,10 +241,15 @@ public class MediaUpload {
             if (processing.tryAcquire(0, TimeUnit.SECONDS)) {
                 return;
             }
-            if (waiting.tryAcquire()) {
+            if (waitSeconds > 0 && waiting.tryAcquire()) {
                 try {
-                    if (processing.tryAcquire(waitSeconds, TimeUnit.SECONDS)) {
-                        return;
+                    long waitNanos = TimeUnit.SECONDS.toNanos(waitSeconds);
+                    long startedAt = System.nanoTime();
+                    if (processing.tryAcquire(waitNanos, TimeUnit.NANOSECONDS)) {
+                        if (System.nanoTime() - startedAt < waitNanos) {
+                            return;
+                        }
+                        processing.release();
                     }
                 } finally {
                     waiting.release();

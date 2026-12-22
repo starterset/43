@@ -22,6 +22,10 @@ import static am.mghon._43.catalog.CatalogEditException.Code.REQUIRED_FOR_PUBLIC
 @Service
 public class InlineImageService {
     private static final int MAX_UPLOAD_BATCH_SIZE = 5;
+    private static final Set<String> RETAINED_ERRORS = Set.of(
+            "editor.blog.inline.bytes", "editor.blog.inline.type", "editor.blog.inline.corrupt",
+            "editor.blog.inline.dimensions", "editor.blog.inline.orientation", "editor.blog.inline.minimum",
+            "editor.blog.inline.encoding", "editor.blog.inline.capacity", "editor.blog.inline.duplicate");
     private final MediaService media;
     private final MediaPreviewConfirmation confirmations;
     private final BlogService blog;
@@ -75,8 +79,33 @@ public class InlineImageService {
         }).toList();
     }
 
+    public static int confirmationPosition(List<String> positions, int index, int fallback) {
+        if (index < positions.size()) {
+            String position = positions.get(index);
+            if (position.matches("[1-9][0-9]?")) {
+                return Integer.parseInt(position);
+            }
+        }
+        return fallback;
+    }
+
+    public static List<String> uploadFilenames(List<MultipartFile> files) {
+        return files.stream().filter(file -> !ImageUpload.missing(file))
+                .map(file -> ImageUpload.filename(file.getOriginalFilename())).toList();
+    }
+
     public BatchReview reviewUploads(List<MultipartFile> files, List<String> tokens, String editor, long articleId,
                                      String revision, Object formValues, boolean previewRequested) {
+        return reviewUploads(files, tokens, List.of(), editor, articleId, revision, formValues, previewRequested, 0);
+    }
+
+    private static UploadOutcome error(int position, String filename, String messageKey, Long duplicateImageId) {
+        return new UploadOutcome(position, filename, "error", messageKey, null, null, duplicateImageId, null);
+    }
+
+    public BatchReview reviewUploads(List<MultipartFile> files, List<String> tokens, List<String> positions,
+                                     String editor, long articleId, String revision, Object formValues,
+                                     boolean previewRequested, int positionOffset) {
         List<MultipartFile> batch = files == null ? List.of() : files;
         if (batch.size() > MAX_UPLOAD_BATCH_SIZE) {
             return new BatchReview(List.of(), "editor.blog.inline.batchLimit");
@@ -93,7 +122,7 @@ public class InlineImageService {
                 continue;
             }
             int position = index + 1;
-            String filename = Objects.toString(file.getOriginalFilename(), "");
+            String filename = ImageUpload.filename(file.getOriginalFilename());
             String token = index < submittedTokens.size() ? submittedTokens.get(index) : null;
             if (accepted >= remaining) {
                 discardSubmitted(token, editor);
@@ -101,9 +130,10 @@ public class InlineImageService {
                 continue;
             }
             boolean confirmThisFile = !previewRequested && token != null && !token.isBlank();
+            int confirmationPosition = confirmationPosition(positions, index, position + positionOffset);
             try {
                 Review review = confirmations.reviewInline(file, token, editor, articleId, revision,
-                        Arrays.asList(formValues, position), !confirmThisFile, digest -> {
+                        Arrays.asList(formValues, confirmationPosition), !confirmThisFile, digest -> {
                             if (acceptedDigests.contains(digest)) {
                                 throw new DuplicateBatchImage();
                             }
@@ -114,13 +144,25 @@ public class InlineImageService {
                 }
                 if (review.previewUrl() != null) {
                     results.add(new UploadOutcome(position, filename, "preview", "editor.blog.inline.previewReady",
-                            review.previewUrl(), review.token(), null, null));
+                            review.previewUrl(), review.token(), null, null, confirmationPosition));
                     accepted++;
                 } else if (review.approved() != null) {
                     results.add(new UploadOutcome(position, filename, "ready", "editor.blog.inline.saved", null,
                             null, null, review.approved()));
                     accepted++;
                 }
+            } catch (MediaUpload.ProcessingBusy error) {
+                for (int retryIndex = index; retryIndex < batch.size(); retryIndex++) {
+                    MultipartFile unprocessed = batch.get(retryIndex);
+                    if (ImageUpload.missing(unprocessed)) {
+                        continue;
+                    }
+                    String retryToken = retryIndex < submittedTokens.size() ? submittedTokens.get(retryIndex) : null;
+                    results.add(UploadOutcome.unprocessed(retryIndex + 1,
+                            ImageUpload.filename(unprocessed.getOriginalFilename()), retryToken,
+                            confirmationPosition(positions, retryIndex, retryIndex + 1 + positionOffset)));
+                }
+                return new BatchReview(results, null, error.retrySeconds());
             } catch (DuplicateBatchImage error) {
                 discardSubmitted(token, editor);
                 results.add(error(position, filename, "editor.blog.inline.duplicate", null));
@@ -135,7 +177,7 @@ public class InlineImageService {
         return new BatchReview(results, null);
     }
 
-    public BatchReview restoreUploads(List<String> tokens, List<String> filenames, String editor) {
+    public BatchReview restoreUploads(List<String> tokens, List<String> filenames, List<String> positions, String editor) {
         List<String> submittedTokens = tokens == null ? List.of() : tokens;
         List<String> submittedNames = filenames == null ? List.of() : filenames;
         int count = Math.max(submittedTokens.size(), submittedNames.size());
@@ -146,7 +188,7 @@ public class InlineImageService {
             Optional<String> preview = previewUrl(token, editor);
             if (preview.isPresent()) {
                 results.add(new UploadOutcome(index + 1, filename, "preview", "editor.blog.inline.previewReady",
-                        preview.orElseThrow(), token, null, null));
+                        preview.orElseThrow(), token, null, null, confirmationPosition(positions, index, index + 1)));
             } else if (!filename.isBlank()) {
                 results.add(error(index + 1, filename, "editor.blog.inline.reselectRequired", null));
             }
@@ -154,8 +196,12 @@ public class InlineImageService {
         return new BatchReview(results, null);
     }
 
-    private static UploadOutcome error(int position, String filename, String messageKey, Long duplicateImageId) {
-        return new UploadOutcome(position, filename, "error", messageKey, null, null, duplicateImageId, null);
+    public List<UploadOutcome> restoreErrors(List<String> errors) {
+        return errors.stream().limit(MAX_UPLOAD_BATCH_SIZE).map(value -> value.split(":", 3))
+                .filter(parts -> parts.length == 3 && parts[0].matches("[1-9][0-9]?")
+                        && RETAINED_ERRORS.contains(parts[1]))
+                .map(parts -> error(Integer.parseInt(parts[0]), ImageUpload.filename(parts[2]), parts[1], null))
+                .toList();
     }
 
     private void discardSubmitted(String token, String editor) {
@@ -247,9 +293,13 @@ public class InlineImageService {
     public record GalleryField(TourLanguage language, String name, String html) {
     }
 
-    public record BatchReview(List<UploadOutcome> outcomes, String errorKey) {
+    public record BatchReview(List<UploadOutcome> outcomes, String errorKey, int retryAfterSeconds) {
         public BatchReview {
             outcomes = List.copyOf(outcomes);
+        }
+
+        public BatchReview(List<UploadOutcome> outcomes, String errorKey) {
+            this(outcomes, errorKey, 0);
         }
 
         public List<MediaUpload.PreparedImage> approvedImages() {
@@ -257,12 +307,33 @@ public class InlineImageService {
         }
 
         public BatchReview saved() {
-            return new BatchReview(outcomes.stream().map(UploadOutcome::saved).toList(), errorKey);
+            return new BatchReview(outcomes.stream().map(UploadOutcome::saved).toList(), errorKey, retryAfterSeconds);
+        }
+
+        public List<String> unprocessedFilenames() {
+            return outcomes.stream().filter(outcome -> outcome.status().equals("unprocessed"))
+                    .map(UploadOutcome::filename).toList();
         }
     }
 
     public record UploadOutcome(int position, String filename, String status, String messageKey, String previewUrl,
-                                String confirmation, Long duplicateImageId, MediaUpload.PreparedImage approved) {
+                                String confirmation, Long duplicateImageId, MediaUpload.PreparedImage approved,
+                                int confirmationPosition) {
+        UploadOutcome(int position, String filename, String status, String messageKey, String previewUrl,
+                      String confirmation, Long duplicateImageId, MediaUpload.PreparedImage approved) {
+            this(position, filename, status, messageKey, previewUrl, confirmation, duplicateImageId, approved, position);
+        }
+
+        public static UploadOutcome unprocessed(int position, String filename, String token, int confirmationPosition) {
+            return new UploadOutcome(position, filename, "unprocessed", "editor.blog.inline.unprocessed",
+                    null, token, null, null, confirmationPosition);
+        }
+
+        public UploadOutcome atPosition(int newPosition) {
+            return new UploadOutcome(newPosition, filename, status, messageKey, previewUrl, confirmation,
+                    duplicateImageId, approved, confirmationPosition);
+        }
+
         private UploadOutcome saved() {
             return approved == null ? this : new UploadOutcome(position, filename, "saved",
                     "editor.blog.inline.saved", null, null, duplicateImageId, null);

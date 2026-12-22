@@ -12,6 +12,7 @@
     <script defer th:src="@{/assets/site-header.js}"></script>
     <script defer th:if="${editorShell == true}" th:src="@{/assets/rich-text.js}"></script>
     <script defer th:if="${editorShell == true}" th:src="@{/assets/cover-crop.js}"></script>
+    <script defer th:if="${editorShell == true}" th:src="@{/assets/media-gallery.js}"></script>
 </head>
 <body>
 <th:block th:fragment="header(path, mainId)">

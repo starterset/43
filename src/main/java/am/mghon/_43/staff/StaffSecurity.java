@@ -93,7 +93,8 @@ class StaffSecurity {
                         .requestMatchers("/staff", "/staff/").access(staffAccess(accounts, StaffRole.values()))
                         .anyRequest().denyAll())
                 .formLogin(login -> login.loginPage("/staff/login").defaultSuccessUrl("/staff"))
-                .logout(logout -> logout.logoutUrl("/staff/logout").logoutSuccessUrl("/"))
+                .logout(logout -> logout.logoutUrl("/staff/logout").logoutSuccessUrl("/")
+                        .invalidateHttpSession(true))
                 .build();
     }
 }

@@ -139,6 +139,7 @@
         <section class="space-y-2" hx-encoding="multipart/form-data" hx-include="closest form" hx-select="#inline-gallery"
                  hx-select-oob="unset" hx-swap="outerHTML" hx-sync="closest form:drop"
                  hx-target="#inline-gallery" id="inline-gallery" th:fragment="gallery"
+                 th:attr="data-preview-prefix=${inlineUploadPreviewPrefix},data-retry-files-id=${inlineRetryFilesId}"
                  th:if="${inlineImages != null}">
             <input id="revision" name="revision" th:value="${form.revision}" type="hidden">
             <div class="field-error" role="alert"
@@ -220,8 +221,7 @@
             <div class="space-y-2" th:if="${inlineImagePath != null}">
                 <label for="inlineImages" th:text="#{editor.blog.inline.uploadLabel}"></label>
                 <input accept="image/jpeg,image/png" class="field" id="inlineImages" multiple name="inlineImage"
-                       th:attr="hx-preserve=${galleryActionRequest == true or inlineBatchHasConfirmation == true ? 'true' : null}"
-                       type="file">
+                       hx-preserve type="file">
                 <label for="inlineImageAlt" th:text="#{editor.blog.inline.altLabel}"></label>
                 <input class="field" id="inlineImageAlt" maxlength="250" name="inlineImageAlt"
                        th:value="${inlineImageAlt}" type="text">
@@ -233,9 +233,22 @@
                    th:text="#{${inlineImageError}}"></p>
                 <p class="field-error" role="alert" th:if="${inlineBatchError != null}"
                    th:text="#{${inlineBatchError}}"></p>
-                <ol class="space-y-2" th:if="${inlineUploadResults != null}">
+                <span data-inline-retry-reset hidden th:if="${inlineRetryReset == true}"></span>
+                <input name="inlineImageRetryId" th:if="${inlineRetryId != null}" th:value="${inlineRetryId}"
+                       type="hidden">
+                <div class="space-y-2" data-inline-retry-list th:if="${inlineRetryList != null}">
+                    <p th:text="#{editor.blog.inline.retryFiles}"></p>
+                    <ol class="space-y-2">
+                        <li th:each="filename : ${inlineRetryList.filenames}" th:text="${filename}"></li>
+                    </ol>
+                    <p data-inline-retry-wait th:if="${inlineRetryDelaySeconds > 0}"
+                       th:text="#{editor.blog.inline.retryWait(${inlineRetryDelaySeconds})}"></p>
+                </div>
+                <ol class="space-y-2" th:if="${inlineUploadResults != null}"
+                    th:with="retryTokensCurrent=${inlineRetryTokenId != null and inlineRetryTokenId == inlineRetryId}">
                     <li th:each="result : ${inlineUploadResults}" data-inline-upload-result
-                        th:attr="data-inline-upload-status=${result.status}">
+                        th:attr="data-inline-upload-position=${result.position},
+                                 data-inline-upload-status=${result.status}">
                         <p><span th:text="${result.position}"></span>.
                             <span th:text="${result.filename}"></span>:
                             <span th:text="#{${result.messageKey}}"></span>
@@ -249,25 +262,56 @@
                             <img class="w-32" th:alt="${image.altText}" th:src="@{${image.previewUrl}}">
                             <code th:text="${image.marker}"></code>
                         </div>
-                        <input name="inlineImageConfirmation" th:value="${result.confirmation}" type="hidden">
-                        <input name="inlineImageFilenames" th:value="${result.filename}" type="hidden">
+                        <input name="inlineImageConfirmation"
+                               th:if="${result.status == 'preview'}"
+                               th:value="${result.confirmation == null ? '' : result.confirmation}" type="hidden">
+                        <input name="inlineImageFilenames"
+                               th:if="${result.status == 'preview'}"
+                               th:value="${result.filename}" type="hidden">
+                        <input name="inlineImageConfirmationPosition" th:if="${result.status == 'preview'}"
+                               th:value="${result.confirmationPosition}" type="hidden">
+                        <input name="inlineImageErrors" th:if="${result.status == 'error'}"
+                               th:value="|${result.position}:${result.messageKey}:${result.filename}|" type="hidden">
+                        <input name="inlineImageRetryConfirmation"
+                               th:if="${result.status == 'unprocessed' and retryTokensCurrent}"
+                               th:value="${result.confirmation == null ? '' : result.confirmation}" type="hidden">
+                        <input name="inlineImageRetryPosition"
+                               th:if="${result.status == 'unprocessed' and retryTokensCurrent}"
+                               th:value="${result.confirmationPosition}" type="hidden">
                     </li>
                 </ol>
-                <div class="editor-actions">
+                <div class="editor-actions"
+                     th:with="retryBlocked=${reloadRequired == true or (inlineRetryList != null and inlineRetryList.inProgress)
+                         or (inlineBatchHasConfirmation == true and (inlineBatchHasRetry != true or inlineRetryTokenId != inlineRetryId))}">
                     <button class="button-secondary" name="inlineImageAction" th:formaction="@{${inlineImagePath}}"
-                            formnovalidate hx-vals='{"inlineImageAction":"preview"}'
+                            data-inline-upload-action="preview" formnovalidate
+                            hx-vals='{"inlineImageAction":"preview"}'
                             th:if="${inlineBatchHasConfirmation != true}" th:text="#{editor.blog.inline.previewAction}"
                             th:attr="hx-post=@{${inlineImagePath}}" th:disabled="${reloadRequired == true or #lists.size(inlineImages) >= 12}"
                             type="submit" value="preview"></button>
                     <button class="button-primary" name="inlineImageAction" th:formaction="@{${inlineImagePath}}"
-                            formnovalidate hx-vals='{"inlineImageAction":"confirm"}'
+                            data-inline-upload-action="confirm" formnovalidate
+                            hx-vals='{"inlineImageAction":"confirm"}'
                             th:if="${inlineBatchHasConfirmation == true}" th:text="#{editor.blog.inline.confirm}"
                             th:attr="hx-post=@{${inlineImagePath}}" th:disabled="${reloadRequired == true}" type="submit"
                             value="confirm"></button>
                     <button class="button-secondary" name="inlineImageAction" th:formaction="@{${inlineImagePath}}"
-                            formnovalidate hx-vals='{"inlineImageAction":"cancel"}'
-                            th:if="${inlineBatchHasConfirmation == true}" th:text="#{editor.blog.inline.cancel}"
-                            th:attr="hx-post=@{${inlineImagePath}}" type="submit" value="cancel"></button>
+                            data-inline-upload-action="retry" formnovalidate
+                            hx-vals='{"inlineImageAction":"retry"}'
+                            th:attr="data-retry-blocked=${retryBlocked},
+                                     data-retry-delay=${inlineRetryDelaySeconds}, hx-post=@{${inlineImagePath}}" th:disabled="${retryBlocked}"
+                            th:if="${inlineRetryId != null}"
+                            th:text="#{editor.blog.inline.retry}"
+                            type="submit" value="retry"></button>
+                    <button class="button-secondary" data-inline-upload-action="cancel" formenctype="application/x-www-form-urlencoded"
+                            formnovalidate hx-params="not inlineImage"
+                            hx-vals='{"inlineImageAction":"cancel"}'
+                            name="inlineImageAction"
+                            th:attr="hx-post=@{${inlineImagePath}}"
+                            th:disabled="${inlineRetryList != null and inlineRetryList.inProgress}" th:formaction="@{${inlineImagePath}}"
+                            th:if="${inlineBatchHasConfirmation == true or inlineRetryId != null}"
+                            th:text="${inlineRetryId != null} ? #{editor.blog.inline.retryCancel} : #{editor.blog.inline.cancel}"
+                            type="submit" value="cancel"></button>
                 </div>
             </div>
         </section>

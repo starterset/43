@@ -520,7 +520,7 @@
 
     document.addEventListener("htmx:afterSwap", (event) => {
         const {elt, xhr} = event.detail;
-        if (elt.id === "inline-gallery" && xhr.status < 400) {
+        if (elt.id === "inline-gallery" && (xhr.status < 400 || xhr.status === 503)) {
             const revision = elt.querySelector("input[name=revision]").value;
             elt.closest("form").parentElement.querySelectorAll("[data-gallery-transition-revision]")
                 .forEach((field) => {
@@ -532,7 +532,8 @@
     document.addEventListener("htmx:afterSettle", (event) => {
         const {elt} = event.detail;
         if (elt.id === "inline-gallery") {
-            const hasFiles = (elt.querySelector("#inlineImages")?.files.length ?? 0) > 0;
+            const hasFiles = elt.hasAttribute("data-inline-preview-in-memory")
+                || (elt.querySelector("#inlineImages")?.files.length ?? 0) > 0;
             elt.querySelectorAll("[data-gallery-reselect]").forEach((reselect) => {
                 reselect.hidden = hasFiles;
             });
