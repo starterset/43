@@ -262,6 +262,7 @@ class ServiceShowcaseTests {
     void shouldOpenAnExplicitCoverBeforePublishedInlineImagesAndKeepDirectLinks() throws Exception {
         var visa = templates.save(new ServiceTemplate("visa", 0));
         var translation = publish(visa, EN, "Visa");
+        publish(visa, HY, "Վիզայի աջակցություն");
         var russian = publish(visa, RU, "Виза");
         long imageId = media.addBodyImage(MediaService.CoverOwner.SERVICE, visa.id(), EN,
                 inlineImage("c".repeat(64)), "Visa document checklist", "Keep documents together");
@@ -287,6 +288,14 @@ class ServiceShowcaseTests {
                 .isEqualTo("Keep documents together");
         assertThat(page.select("dialog[data-gallery-dialog]")).hasSize(1);
         assertThat(page.select("dialog [data-gallery-position].image-lightbox-position[aria-live=polite]")).hasSize(1);
+        assertThat(requireNonNull(page.selectFirst("dialog [data-gallery-share]")).text()).isEqualTo("Share photo");
+        assertThat(page.select("dialog [data-gallery-share-status][aria-live=polite]")).hasSize(1);
+        assertThat(requireNonNull(page.selectFirst("dialog [data-gallery-share-status]"))
+                .attr("data-share-success")).isEqualTo("Photo link shared.");
+        assertThat(requireNonNull(page.selectFirst("dialog [data-gallery-share-status]"))
+                .attr("data-copy-failure"))
+                .isEqualTo("Could not copy the photo link. Select the link below to copy it manually.");
+        assertThat(page.select("dialog [data-gallery-share-fallback][hidden] input[readonly]")).hasSize(1);
         assertThat(page.select("script[src=/assets/inline-lightbox.js]")).hasSize(1);
 
         var russianPage = Jsoup.parse(mvc.perform(get("/services/{id}", visa.id()).param("lang", "ru"))
@@ -298,6 +307,17 @@ class ServiceShowcaseTests {
                 .isEqualTo("Соберите документы вместе");
         assertThat(requireNonNull(russianPage.selectFirst("dialog[data-gallery-dialog]"))
                 .attr("data-gallery-position-format")).isEqualTo("Изображение {0} из {1}");
+        assertThat(requireNonNull(russianPage.selectFirst("dialog [data-gallery-share]")).text())
+                .isEqualTo("Поделиться фотографией");
+        assertThat(requireNonNull(russianPage.selectFirst("dialog [data-gallery-share-status]"))
+                .attr("data-copy-success")).isEqualTo("Ссылка на фотографию скопирована в буфер обмена.");
+
+        var armenianPage = Jsoup.parse(mvc.perform(get("/services/{id}", visa.id()).param("lang", "hy"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(requireNonNull(armenianPage.selectFirst("dialog [data-gallery-share]")).text())
+                .isEqualTo("Կիսվել լուսանկարով");
+        assertThat(requireNonNull(armenianPage.selectFirst("dialog [data-gallery-share-status]"))
+                .attr("data-share-failure")).isEqualTo("Չհաջողվեց կիսվել լուսանկարի հղմամբ։");
     }
 
     @Test

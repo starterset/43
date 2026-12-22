@@ -1,4 +1,5 @@
 (() => {
+    const HISTORY_STATE_KEY = "galleryLightbox";
     const gallery = document.querySelector("[data-image-gallery]");
     const dialog = gallery?.querySelector("[data-gallery-dialog]");
     if (!gallery || !dialog || typeof dialog.showModal !== "function") {
@@ -11,14 +12,88 @@
     const closeButton = dialog.querySelector("[data-gallery-close]");
     const previousButton = dialog.querySelector("[data-gallery-previous]");
     const nextButton = dialog.querySelector("[data-gallery-next]");
-    if (!image || !caption || !position || !closeButton || !previousButton || !nextButton) {
+    const shareButton = dialog.querySelector("[data-gallery-share]");
+    const shareStatus = dialog.querySelector("[data-gallery-share-status]");
+    const shareFallback = dialog.querySelector("[data-gallery-share-fallback]");
+    const shareLink = dialog.querySelector("[data-gallery-share-link]");
+    if (!image || !caption || !position || !closeButton || !previousButton || !nextButton
+        || !shareButton || !shareStatus || !shareFallback || !shareLink) {
         return;
     }
 
     let galleryItems = [];
     let currentIndex = -1;
     let returnFocus = null;
+    let returnImageId = null;
+    let returnScrollY = null;
+    let hasLightboxEntry = false;
     let swipeStart = null;
+
+    function imageIdFor(source) {
+        if (!source) {
+            return null;
+        }
+        try {
+            const url = new URL(source.href, window.location.href);
+            const match = url.origin === window.location.origin
+                ? url.pathname.match(/^\/media\/([1-9]\d*)\//) : null;
+            return match?.[1] ?? null;
+        } catch {
+            return null;
+        }
+    }
+
+    function renderedImages() {
+        return Array.from(gallery.querySelectorAll("a[data-gallery-image]"))
+            .filter(source => imageIdFor(source) !== null);
+    }
+
+    function findSource(imageId) {
+        return renderedImages().find(source => imageIdFor(source) === imageId) || null;
+    }
+
+    function fragmentImageId() {
+        return window.location.hash.match(/^#image-([1-9]\d*)$/)?.[1] ?? null;
+    }
+
+    function lightboxState(state = window.history.state) {
+        if (!state || typeof state !== "object") {
+            return null;
+        }
+        const value = state[HISTORY_STATE_KEY];
+        return value && typeof value === "object" && typeof value.imageId === "string" ? value : null;
+    }
+
+    function urlForImage(imageId) {
+        const url = new URL(window.location.href);
+        url.hash = `image-${imageId}`;
+        return url;
+    }
+
+    function historyStateFor(imageId) {
+        const currentState = window.history.state;
+        return {
+            ...(currentState && typeof currentState === "object" ? currentState : {}),
+            [HISTORY_STATE_KEY]: {
+                imageId,
+                originImageId: returnImageId || imageId,
+                scrollY: returnScrollY ?? window.scrollY
+            }
+        };
+    }
+
+    function updateHistoryForSelection() {
+        const imageId = imageIdFor(galleryItems[currentIndex]);
+        if (imageId && hasLightboxEntry) {
+            window.history.replaceState(historyStateFor(imageId), "", urlForImage(imageId).href);
+        }
+    }
+
+    function showManualLink() {
+        shareFallback.hidden = false;
+        shareLink.focus({preventScroll: true});
+        shareLink.select();
+    }
 
     function render(index) {
         currentIndex = (index + galleryItems.length) % galleryItems.length;
@@ -36,30 +111,105 @@
             .replace("{1}", String(galleryItems.length));
         previousButton.hidden = galleryItems.length < 2;
         nextButton.hidden = galleryItems.length < 2;
+        shareStatus.textContent = "";
+        shareFallback.hidden = true;
+        const imageId = imageIdFor(source);
+        if (imageId) {
+            shareLink.value = urlForImage(imageId).href;
+        }
     }
 
     function move(step) {
         if (galleryItems.length > 1) {
             render(currentIndex + step);
+            updateHistoryForSelection();
         }
     }
 
-    function openAt(source) {
-        galleryItems = Array.from(gallery.querySelectorAll("a[data-gallery-image]"));
+    function openAt(source, savedState = null) {
+        galleryItems = renderedImages();
         currentIndex = galleryItems.indexOf(source);
         if (currentIndex < 0 || galleryItems.length === 0) {
+            return false;
+        }
+        const imageId = imageIdFor(source);
+        if (!imageId) {
+            return false;
+        }
+        if (savedState) {
+            const saved = lightboxState(savedState);
+            if (!saved || saved.imageId !== imageId) {
+                return false;
+            }
+            returnScrollY = Number.isFinite(saved.scrollY) ? saved.scrollY : window.scrollY;
+            returnImageId = typeof saved.originImageId === "string" ? saved.originImageId : imageId;
+            returnFocus = findSource(returnImageId) || source;
+        } else {
+            returnFocus = source;
+            returnImageId = imageId;
+            returnScrollY = window.scrollY;
+            window.history.pushState(historyStateFor(imageId), "", urlForImage(imageId).href);
+        }
+        hasLightboxEntry = true;
+        render(currentIndex);
+        if (!dialog.open) {
+            dialog.showModal();
+        }
+        closeButton.focus({preventScroll: true});
+        return true;
+    }
+
+    function closeFromHistory() {
+        if (hasLightboxEntry && lightboxState()?.imageId === fragmentImageId()) {
+            window.history.back();
+        } else if (dialog.open) {
+            hasLightboxEntry = false;
+            dialog.close();
+        }
+    }
+
+    async function shareCurrentImage() {
+        const imageId = imageIdFor(galleryItems[currentIndex]);
+        if (!imageId) {
             return;
         }
-        returnFocus = source;
-        render(currentIndex);
-        dialog.showModal();
-        closeButton.focus({preventScroll: true});
+        const url = urlForImage(imageId).href;
+        shareLink.value = url;
+        shareStatus.textContent = "";
+        shareFallback.hidden = true;
+
+        if (typeof navigator.share === "function") {
+            try {
+                await navigator.share({title: document.title, url});
+                shareStatus.textContent = shareStatus.dataset.shareSuccess;
+            } catch (error) {
+                if (error?.name !== "AbortError") {
+                    shareStatus.textContent = shareStatus.dataset.shareFailure;
+                    showManualLink();
+                }
+            }
+            return;
+        }
+
+        try {
+            if (typeof navigator.clipboard?.writeText !== "function") {
+                throw new Error("Clipboard unavailable");
+            }
+            await navigator.clipboard.writeText(url);
+            shareStatus.textContent = shareStatus.dataset.copySuccess;
+        } catch {
+            shareStatus.textContent = shareStatus.dataset.copyFailure;
+            showManualLink();
+        }
     }
 
     gallery.addEventListener("click", event => {
         const source = event.target instanceof Element
             ? event.target.closest("a[data-gallery-image]") : null;
         if (!source || !gallery.contains(source)) {
+            return;
+        }
+        if (!imageIdFor(source)) {
             return;
         }
         event.preventDefault();
@@ -70,12 +220,36 @@
         const control = event.target instanceof Element
             ? event.target.closest("[data-gallery-close], [data-gallery-previous], [data-gallery-next]") : null;
         if (control === closeButton) {
-            dialog.close();
+            closeFromHistory();
         } else if (control === previousButton) {
             move(-1);
         } else if (control === nextButton) {
             move(1);
         }
+    });
+
+    dialog.addEventListener("cancel", event => {
+        event.preventDefault();
+        closeFromHistory();
+    });
+
+    window.addEventListener("popstate", event => {
+        const saved = lightboxState(event.state);
+        const imageId = fragmentImageId();
+        if (saved && saved.imageId === imageId) {
+            const source = findSource(saved.imageId);
+            if (source && openAt(source, event.state)) {
+                return;
+            }
+        }
+        hasLightboxEntry = false;
+        if (dialog.open) {
+            dialog.close();
+        }
+    });
+
+    shareButton.addEventListener("click", () => {
+        void shareCurrentImage();
     });
 
     dialog.addEventListener("keydown", event => {
@@ -113,18 +287,55 @@
     });
 
     dialog.addEventListener("close", () => {
+        if (dialog.open) {
+            return;
+        }
         image.removeAttribute("src");
         image.alt = "";
         caption.textContent = "";
         caption.hidden = true;
         position.textContent = "";
+        shareStatus.textContent = "";
+        shareFallback.hidden = true;
         galleryItems = [];
         currentIndex = -1;
         swipeStart = null;
         const target = returnFocus;
+        const scrollY = returnScrollY;
         returnFocus = null;
+        returnImageId = null;
+        returnScrollY = null;
+        hasLightboxEntry = false;
         if (target?.isConnected) {
             target.focus({preventScroll: true});
         }
+        if (Number.isFinite(scrollY)) {
+            window.scrollTo(0, scrollY);
+        }
     });
+
+    function initializeHistory() {
+        const imageId = fragmentImageId();
+        const saved = lightboxState();
+        if (saved && saved.imageId === imageId) {
+            const source = findSource(saved.imageId);
+            if (source) {
+                openAt(source, window.history.state);
+            }
+            return;
+        }
+        if (!imageId) {
+            return;
+        }
+        const source = findSource(imageId);
+        if (!source) {
+            return;
+        }
+        const pageUrl = new URL(window.location.href);
+        pageUrl.hash = "";
+        window.history.replaceState(window.history.state, "", pageUrl.href);
+        openAt(source);
+    }
+
+    initializeHistory();
 })();

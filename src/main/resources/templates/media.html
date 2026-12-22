@@ -26,9 +26,13 @@
             <div class="image-lightbox-toolbar">
                 <h2 class="image-lightbox-visually-hidden" id="gallery-dialog-title"
                     th:text="#{media.lightbox.title}"></h2>
-                <button class="image-lightbox-control" data-gallery-close
-                        th:aria-label="#{media.lightbox.close}" type="button">×
-                </button>
+                <div class="image-lightbox-toolbar-actions">
+                    <button class="image-lightbox-control image-lightbox-share" data-gallery-share
+                            th:text="#{media.lightbox.share}" type="button"></button>
+                    <button class="image-lightbox-control" data-gallery-close
+                            th:aria-label="#{media.lightbox.close}" type="button">×
+                    </button>
+                </div>
             </div>
             <div class="image-lightbox-stage">
                 <button class="image-lightbox-control" data-gallery-previous hidden
@@ -47,6 +51,14 @@
             </div>
             <p aria-atomic="true" aria-live="polite" class="image-lightbox-position"
                data-gallery-position></p>
+            <p aria-atomic="true" aria-live="polite" class="image-lightbox-share-status"
+               data-gallery-share-status
+               th:attr="data-share-success=#{media.lightbox.share.success},data-copy-success=#{media.lightbox.copy.success},data-share-failure=#{media.lightbox.share.failure},data-copy-failure=#{media.lightbox.copy.failure}"></p>
+            <div class="image-lightbox-share-fallback" data-gallery-share-fallback hidden>
+                <label for="gallery-share-link" th:text="#{media.lightbox.share.manualLink}"></label>
+                <input autocomplete="off" class="image-lightbox-share-link" data-gallery-share-link
+                       id="gallery-share-link" readonly spellcheck="false" type="text">
+            </div>
         </div>
     </dialog>
 </th:block>
