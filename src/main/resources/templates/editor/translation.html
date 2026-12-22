@@ -31,7 +31,9 @@
                 <div class="rich-text-field space-y-2" data-rich-text-field
                      th:attr="data-field=${field},
                               data-label-id=${'editor-label-' + field},
-                              data-invalid-link-message=#{editor.richText.error.invalidLink}">
+                              data-invalid-link-message=#{editor.richText.error.invalidLink},
+                              data-inline-caption-label=#{editor.blog.inline.captionLabel},
+                              data-inline-remove-label=#{editor.gallery.removePlacement}">
                     <p class="text-small" data-rich-text-source-help th:id="${'editor-source-help-' + field}"
                        th:text="#{editor.richText.sourceHelp}"></p>
                     <div class="rich-text-shell" data-rich-text-shell hidden>
@@ -180,11 +182,15 @@
             <p class="text-small" role="status"
                th:text="#{editor.gallery.capacity(${12 - #lists.size(inlineImages)})}"></p>
             <p class="text-small" th:if="${inlineImagePath != null}" th:text="#{editor.blog.inline.help}"></p>
-            <div class="editor-actions" th:each="image, row : ${inlineImages}"
+            <div class="editor-actions" data-inline-gallery-image th:attr="data-image-id=${image.imageId}"
+                 th:each="image, row : ${inlineImages}"
                  th:with="galleryPath=${path + '/gallery/' + image.imageId + '/'}">
                 <img class="w-32" loading="lazy" th:alt="${image.altText}" th:height="${image.height}"
                      th:src="@{${image.previewUrl}}" th:width="${image.width}">
                 <code th:text="${image.marker}"></code>
+                <button class="button-secondary" data-inline-image-insert hidden
+                        th:attr="data-image-id=${image.imageId}"
+                        th:text="#{editor.gallery.insertPlacement}" type="button"></button>
                 <label th:for="${'inline-alt-' + image.imageId}" th:text="#{editor.blog.inline.altLabel}"></label>
                 <input class="field" hx-preserve maxlength="250" th:id="${'inline-alt-' + image.imageId}"
                        th:attr="aria-invalid=${domainError == 'editor.error.REQUIRED_FOR_PUBLICATION' and image.altMissing ? true : null},

@@ -1617,6 +1617,7 @@ class BlogControllerTests {
     void shouldRenderLocalizedSourceEditorWithBootstrapOutsideSwapTarget() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
         String path = EDITOR + "/" + id + "/translations/EN";
+        long imageId = addGalleryImage(id, 1);
 
         for (String lang : List.of("hy", "en", "ru")) {
             var bundle = ResourceBundle.getBundle("messages",
@@ -1632,6 +1633,15 @@ class BlogControllerTests {
             assertThat(page.select("label[for=body][id=editor-label-body]")).hasSize(1);
             assertThat(page.select("textarea#body[name=body][data-rich-text-source]:not([hidden])"
                     + "[aria-describedby=editor-source-help-body]")).hasSize(1);
+            Element richTextField = requireNonNull(page.selectFirst("[data-rich-text-field]"));
+            assertThat(richTextField.attr("data-inline-caption-label"))
+                    .isEqualTo(bundle.getString("editor.blog.inline.captionLabel"));
+            assertThat(richTextField.attr("data-inline-remove-label"))
+                    .isEqualTo(bundle.getString("editor.gallery.removePlacement"));
+            Element insertImage = requireNonNull(page.selectFirst("[data-inline-image-insert]"));
+            assertThat(insertImage.attr("type")).isEqualTo("button");
+            assertThat(insertImage.attr("data-image-id")).isEqualTo(Long.toString(imageId));
+            assertThat(insertImage.text()).isEqualTo(bundle.getString("editor.gallery.insertPlacement"));
             assertThat(page.select("[data-rich-text-shell][hidden]")).hasSize(1);
             Element toolbar = page.selectFirst("[role=toolbar]");
             assertThat(toolbar).isNotNull();

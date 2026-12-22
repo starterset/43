@@ -7,11 +7,14 @@
         "list",
         "blockquote",
         "link",
-        "softbreak"
+        "softbreak",
+        "inlineImage"
     ];
 
     const assetBase = document.currentScript.src;
     const scheduledFields = new WeakSet();
+    const editorStates = new WeakMap();
+    let activeEditorState;
     let quillAssets;
 
     function registerQuillFormats(Quill) {
@@ -51,8 +54,70 @@
             }
         }
 
+        const BlockEmbed = Quill.import("blots/block/embed");
+
+        class InlineImageBlot extends BlockEmbed {
+            static blotName = "inlineImage";
+            static tagName = "FIGURE";
+            static className = "ql-inline-image";
+
+            static create(value) {
+                const node = super.create();
+                node.dataset.imageId = value.imageId;
+                node.setAttribute("contenteditable", "false");
+                node.classList.add("space-y-2", "w-full");
+
+                const image = document.createElement("img");
+                image.className = "block max-w-full";
+                image.src = value.previewUrl;
+                image.alt = value.altText ?? "";
+                image.loading = "lazy";
+
+                const caption = document.createElement("input");
+                caption.className = "field";
+                caption.type = "text";
+                caption.maxLength = 500;
+                caption.value = value.caption ?? "";
+                caption.dataset.inlinePreviewCaption = "true";
+                caption.dataset.imageId = value.imageId;
+
+                const label = document.createElement("label");
+                label.textContent = value.captionLabel;
+                label.append(caption);
+
+                const figcaption = document.createElement("figcaption");
+                figcaption.append(label);
+
+                const remove = document.createElement("button");
+                remove.className = "button-secondary";
+                remove.type = "button";
+                remove.dataset.inlineImageRemove = "true";
+                remove.setAttribute("aria-label", `${value.removeLabel} ${value.imageId}`);
+                remove.textContent = "×";
+
+                node.append(image, figcaption, remove);
+                return node;
+            }
+
+            static value(node) {
+                return {
+                    imageId: node.dataset.imageId,
+                    previewUrl: node.dataset.previewUrl,
+                    altText: node.dataset.altText,
+                    caption: node.dataset.caption,
+                    captionLabel: node.dataset.captionLabel,
+                    removeLabel: node.dataset.removeLabel
+                };
+            }
+
+            html() {
+                return `<figure class="${InlineImageBlot.className}" data-image-id="${this.domNode.dataset.imageId}"></figure>`;
+            }
+        }
+
         Quill.register(SoftBreakBlot, true);
         Quill.register(SafeHttpLink, true);
+        Quill.register(InlineImageBlot, true);
     }
 
     function validateHttpUrl(raw) {
@@ -89,11 +154,143 @@
 
     function exportHtml(quill) {
         const raw = quill.getSemanticHTML();
-        const normalized = raw.replace(/((?:&nbsp;)*)&nbsp;/g, "$1 ");
+        const normalized = serializeInlineImages(raw).replace(/((?:&nbsp;)*)&nbsp;/g, "$1 ");
         if (isBlankHtml(normalized)) {
             return "";
         }
         return normalized;
+    }
+
+    function serializeInlineImages(html) {
+        if (!html.includes("ql-inline-image")) {
+            return html;
+        }
+        const template = document.createElement("template");
+        template.innerHTML = html;
+        template.content.querySelectorAll("figure.ql-inline-image[data-image-id]").forEach((figure) => {
+            const imageId = figure.dataset.imageId;
+            if (!/^[1-9][0-9]*$/.test(imageId ?? "")) {
+                return;
+            }
+            const marker = document.createElement("p");
+            marker.textContent = `[image:${imageId}]`;
+            const parent = figure.parentElement;
+            if (parent?.tagName === "P" && parent.childNodes.length === 1) {
+                parent.replaceWith(marker);
+            } else {
+                figure.replaceWith(marker);
+            }
+        });
+        return template.innerHTML;
+    }
+
+    function galleryCaptionField(imageId) {
+        const gallery = document.getElementById("inline-gallery");
+        return Array.from(gallery?.querySelectorAll("input[name]") ?? [])
+            .find((input) => input.name === `inlineCaptions[${imageId}]`);
+    }
+
+    function galleryImageValue(imageId, container) {
+        const gallery = document.getElementById("inline-gallery");
+        const row = Array.from(gallery?.querySelectorAll("[data-inline-gallery-image]") ?? [])
+            .find((candidate) => candidate.dataset.imageId === String(imageId));
+        const image = row?.querySelector("img");
+        if (!image) {
+            return null;
+        }
+        return {
+            imageId: String(imageId),
+            previewUrl: image.getAttribute("src"),
+            altText: image.alt,
+            caption: galleryCaptionField(imageId)?.value ?? "",
+            captionLabel: container.dataset.inlineCaptionLabel,
+            removeLabel: container.dataset.inlineRemoveLabel
+        };
+    }
+
+    function editorHtml(source, container) {
+        const template = document.createElement("template");
+        template.innerHTML = source;
+        Array.from(template.content.children).forEach((paragraph) => {
+            if (paragraph.tagName !== "P" || paragraph.childNodes.length !== 1
+                || paragraph.firstChild.nodeType !== Node.TEXT_NODE) {
+                return;
+            }
+            const marker = paragraph.textContent.trim().match(/^\[image:([1-9][0-9]*)\]$/);
+            if (!marker) {
+                return;
+            }
+            const image = galleryImageValue(marker[1], container);
+            if (!image) {
+                return;
+            }
+            const figure = document.createElement("figure");
+            figure.className = "ql-inline-image";
+            figure.dataset.imageId = image.imageId;
+            figure.dataset.previewUrl = image.previewUrl;
+            figure.dataset.altText = image.altText;
+            figure.dataset.caption = image.caption;
+            figure.dataset.captionLabel = image.captionLabel;
+            figure.dataset.removeLabel = image.removeLabel;
+            paragraph.replaceWith(figure);
+        });
+        return template.innerHTML;
+    }
+
+    function syncPreviewCaption(imageId, value) {
+        document.querySelectorAll("[data-inline-preview-caption]").forEach((input) => {
+            if (input.dataset.imageId === imageId) {
+                input.value = value;
+            }
+        });
+    }
+
+    function syncGalleryCaptions() {
+        document.querySelectorAll("[data-inline-preview-caption]").forEach((input) => {
+            const galleryInput = galleryCaptionField(input.dataset.imageId);
+            if (galleryInput && input.value !== galleryInput.value) {
+                input.value = galleryInput.value;
+            }
+        });
+    }
+
+    function currentEditorState() {
+        if (activeEditorState?.container.isConnected) {
+            return activeEditorState;
+        }
+        for (const container of document.querySelectorAll("[data-rich-text-field]")) {
+            const state = editorStates.get(container);
+            if (state) {
+                activeEditorState = state;
+                return state;
+            }
+        }
+        return null;
+    }
+
+    function insertGalleryImage(button) {
+        const state = currentEditorState();
+        if (!state) {
+            return;
+        }
+        const image = galleryImageValue(button.dataset.imageId, state.container);
+        if (!image) {
+            return;
+        }
+        const quill = state.quill;
+        const currentRange = state.range ?? quill.getSelection();
+        const range = currentRange ?? {index: Math.max(0, quill.getLength() - 1), length: 0};
+        const index = Math.max(0, Math.min(range.index, quill.getLength() - 1));
+        const length = Math.max(0, Math.min(range.length, quill.getLength() - index - 1));
+        quill.focus({preventScroll: true});
+        quill.setSelection(index, length, "silent");
+        if (length > 0) {
+            quill.deleteText(index, length, "user");
+        }
+        quill.insertEmbed(index, "inlineImage", image, "user");
+        quill.setSelection(index + 1, 0, "silent");
+        state.range = {index: index + 1, length: 0};
+        state.textarea.value = exportHtml(quill);
     }
 
     function insertSoftBreak(quill, range) {
@@ -174,9 +371,15 @@
             }
         });
 
+        const editorState = {container, quill, textarea, range: null};
+        editorStates.set(container, editorState);
+        if (!activeEditorState?.container.isConnected) {
+            activeEditorState = editorState;
+        }
+
         const initialHtml = textarea.value;
         if (initialHtml && !isBlankHtml(initialHtml)) {
-            const delta = quill.clipboard.convert({html: initialHtml});
+            const delta = quill.clipboard.convert({html: editorHtml(initialHtml, container)});
             quill.setContents(delta, "silent");
         }
 
@@ -419,9 +622,40 @@
 
         quill.on("text-change", () => {
             textarea.value = exportHtml(quill);
+            const range = quill.getSelection();
+            if (range) {
+                editorState.range = range;
+                activeEditorState = editorState;
+            }
             updateToolbarState();
         });
-        quill.on("selection-change", updateToolbarState);
+        quill.on("selection-change", (range) => {
+            if (range) {
+                editorState.range = range;
+                activeEditorState = editorState;
+            }
+            updateToolbarState();
+        });
+        quill.root.addEventListener("focusin", () => {
+            activeEditorState = editorState;
+        });
+        editorHost.addEventListener("click", (event) => {
+            const button = event.target instanceof Element
+                ? event.target.closest("[data-inline-image-remove]") : null;
+            if (!button || !editorHost.contains(button)) {
+                return;
+            }
+            event.preventDefault();
+            const figure = button.closest("figure.ql-inline-image");
+            const blot = figure ? Quill.find(figure) : null;
+            if (!blot) {
+                return;
+            }
+            const index = quill.getIndex(blot);
+            quill.deleteText(index, blot.length(), "user");
+            quill.setSelection(index, 0, "silent");
+            editorState.range = {index, length: 0};
+        });
 
         updateToolbarState();
         document.getElementById(labelId)?.addEventListener("click", (event) => {
@@ -430,9 +664,13 @@
         });
         shell.hidden = false;
         textarea.hidden = true;
+        document.querySelectorAll("[data-inline-image-insert]").forEach((button) => {
+            button.hidden = false;
+        });
         if (sourceHelp) {
             sourceHelp.hidden = true;
         }
+        return true;
     }
 
     function loadAsset(element) {
@@ -518,6 +756,51 @@
         }
     });
 
+    document.addEventListener("input", (event) => {
+        const input = event.target;
+        if (!(input instanceof HTMLInputElement)) {
+            return;
+        }
+        if (input.matches("[data-inline-preview-caption]")) {
+            const imageId = input.dataset.imageId;
+            const galleryInput = galleryCaptionField(imageId);
+            if (galleryInput) {
+                galleryInput.value = input.value;
+            }
+            return;
+        }
+        if (!input.closest("#inline-gallery")) {
+            return;
+        }
+        const match = input.name.match(/^inlineCaptions\[([1-9][0-9]*)\]$/);
+        if (match) {
+            syncPreviewCaption(match[1], input.value);
+        }
+    });
+
+    document.addEventListener("click", (event) => {
+        const button = event.target instanceof Element
+            ? event.target.closest("[data-inline-image-insert]") : null;
+        if (!button) {
+            return;
+        }
+        event.preventDefault();
+        insertGalleryImage(button);
+    });
+
+    document.addEventListener("submit", (event) => {
+        const form = event.target;
+        if (!(form instanceof HTMLFormElement)) {
+            return;
+        }
+        form.querySelectorAll("[data-rich-text-field]").forEach((container) => {
+            const state = editorStates.get(container);
+            if (state) {
+                state.textarea.value = exportHtml(state.quill);
+            }
+        });
+    }, true);
+
     document.addEventListener("htmx:afterSwap", (event) => {
         const {elt, xhr} = event.detail;
         if (elt.id === "inline-gallery" && (xhr.status < 400 || xhr.status === 503)) {
@@ -527,6 +810,7 @@
                     field.value = revision;
                 });
         }
+        syncGalleryCaptions();
     });
 
     document.addEventListener("htmx:afterSettle", (event) => {
