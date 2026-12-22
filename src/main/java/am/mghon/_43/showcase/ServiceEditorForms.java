@@ -34,10 +34,12 @@ final class ServiceEditorForms {
 
     record Translation(String title, String summary, String description, String callToAction,
                        Map<Long, String> inlineAltTexts, Map<Long, String> inlineCaptions,
+                       Map<Long, String> captionConflictChoices,
                        @NotBlank(message = "{editor.validation.required}") String revision) {
         Translation {
             inlineAltTexts = inlineAltTexts == null ? Map.of() : inlineAltTexts;
             inlineCaptions = inlineCaptions == null ? Map.of() : inlineCaptions;
+            captionConflictChoices = captionConflictChoices == null ? Map.of() : captionConflictChoices;
         }
 
         ServiceEditorService.Copy copy() {
@@ -45,7 +47,12 @@ final class ServiceEditorForms {
         }
 
         Translation(String title, String summary, String description, String callToAction, String revision) {
-            this(title, summary, description, callToAction, Map.of(), Map.of(), revision);
+            this(title, summary, description, callToAction, Map.of(), Map.of(), Map.of(), revision);
+        }
+
+        Translation(String title, String summary, String description, String callToAction,
+                    Map<Long, String> inlineAltTexts, Map<Long, String> inlineCaptions, String revision) {
+            this(title, summary, description, callToAction, inlineAltTexts, inlineCaptions, Map.of(), revision);
         }
     }
 

@@ -139,6 +139,8 @@ class ServiceEditorTests {
         String hy = shared + "/translations/HY";
         String en = shared + "/translations/EN";
         String ru = shared + "/translations/RU";
+        assertThat(mvc.perform(get(en).with(user("editor"))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).contains("enctype=\"multipart/form-data\"");
         String publicPath = "/services/" + shared.substring(shared.lastIndexOf('/') + 1);
 
         mvc.perform(get(shared).with(user("both"))).andExpect(status().isOk())

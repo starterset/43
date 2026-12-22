@@ -3,12 +3,10 @@ package am.mghon._43.catalog;
 import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.inquiry.InquiryRepository;
-import am.mghon._43.media.ImageMarkers;
-import am.mghon._43.media.InlineImageService;
+import am.mghon._43.media.*;
 import am.mghon._43.media.InlineImageService.GalleryAction;
 import am.mghon._43.media.InlineImageService.GalleryField;
 import am.mghon._43.media.InlineImageService.GalleryResult;
-import am.mghon._43.media.MediaService;
 import am.mghon._43.media.MediaService.CoverChange;
 import am.mghon._43.media.MediaService.CoverState;
 import am.mghon._43.media.MediaUpload.PreparedImage;
@@ -204,14 +202,40 @@ public class TourEditorService {
     }
 
     String translationRevision(long id, Optional<TranslationValues> values) {
-        return InlineImageService.withBodyRevision(copyRevision(values), media.bodyRevision(TOUR, id));
+        return translationRevision(id, values, media.bodyRevision(TOUR, id));
+    }
+
+    private String translationRevision(long id, Optional<TranslationValues> values, String bodyRevision) {
+        return InlineImageService.withBodyRevision(copyRevision(values), bodyRevision);
     }
 
     @Transactional
     void saveTranslation(long templateId, TourLanguage language, String original, TranslationCopy copy,
                          Map<Long, String> altTexts, Map<Long, String> captions) {
-        var current = lockTranslationRevision(templateId, language, original);
-        saveTranslation(templateId, language, current, copy, altTexts, captions);
+        saveTranslation(templateId, language, original, copy, altTexts, captions, null, Map.of());
+    }
+
+    @Transactional
+    void saveTranslation(long templateId, TourLanguage language, String original, TranslationCopy copy,
+                         Map<Long, String> altTexts, Map<Long, String> submittedCaptions,
+                         InlineCaptionConflicts.State captionConflicts, Map<Long, String> captionChoices) {
+        TourTemplate template = lockTemplate(templateId);
+        Optional<TourTranslation> currentTranslation = translations.findByTemplateIdAndLanguage(templateId, language);
+        var current = currentTranslation.map(TranslationValues::from);
+        String currentRevision = translationRevision(templateId, current);
+        Map<Long, String> captions = submittedCaptions;
+        if (captionConflicts == null) {
+            if (!EditorRevision.matches(original, currentRevision)) {
+                throw new CatalogEditException(STALE_EDIT);
+            }
+        } else {
+            String normalizedBodyRevision = media.bodyRevision(TOUR, templateId,
+                    inlineImages.captionOverrides(captionConflicts, language));
+            String normalizedRevision = translationRevision(templateId, current, normalizedBodyRevision);
+            captions = inlineImages.resolveCaptionConflicts(TOUR, templateId, language, original, currentRevision,
+                    normalizedBodyRevision, normalizedRevision, captionConflicts, submittedCaptions, captionChoices);
+        }
+        saveTranslationLocked(template, templateId, language, currentTranslation, copy, altTexts, captions);
     }
 
     @Transactional
@@ -246,6 +270,12 @@ public class TourEditorService {
         if (!current.map(TranslationValues::from).equals(original)) {
             throw new CatalogEditException(STALE_EDIT);
         }
+        return saveTranslationLocked(template, templateId, language, current, copy, altTexts, captions);
+    }
+
+    private TranslationValues saveTranslationLocked(TourTemplate template, long templateId, TourLanguage language,
+                                                    Optional<TourTranslation> current, TranslationCopy copy,
+                                                    Map<Long, String> altTexts, Map<Long, String> captions) {
         copy = copy.sanitized();
         var placements = validateMarkers(copy);
         var imageIds = new LinkedHashSet<Long>();
@@ -459,6 +489,31 @@ public class TourEditorService {
                                 new GalleryField(translation.language(), "itinerary", translation.itinerary())))
                         .toList(),
                 () -> translationRevision(id, values));
+    }
+
+    @Transactional(readOnly = true)
+    List<GalleryField> publishedBodyFields(long id) {
+        return translations.findByTemplateIdOrderByLanguage(id).stream()
+                .filter(translation -> translation.status() == PUBLISHED)
+                .flatMap(translation -> Stream.of(
+                        new GalleryField(translation.language(), "signatureExperience", translation.signatureExperience()),
+                        new GalleryField(translation.language(), "itinerary", translation.itinerary())))
+                .toList();
+    }
+
+    @Transactional
+    InlineImageService.BodyReplacementResult replaceBodyImage(long id, TourLanguage language, String original,
+                                                              long imageId, String expectedContextRevision,
+                                                              PreparedImage prepared,
+                                                              Map<TourLanguage, BodyReplacementForm.ReviewText> review) {
+        lockTemplate(id);
+        var current = translations.findByTemplateIdAndLanguage(id, language).map(TranslationValues::from);
+        if (!EditorRevision.matches(original, translationRevision(id, current))) {
+            throw new CatalogEditException(STALE_EDIT);
+        }
+        var commit = inlineImages.replaceBodyImage(TOUR, id, imageId, expectedContextRevision, prepared,
+                review, publishedBodyFields(id));
+        return new InlineImageService.BodyReplacementResult(translationRevision(id, current), commit);
     }
 
     private TourTemplate lockTemplate(long templateId) {

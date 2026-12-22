@@ -3,12 +3,12 @@ package am.mghon._43.showcase;
 import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.foundation.DeleteConfirmationForm;
+import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.RichText;
-import am.mghon._43.media.CoverEditor;
-import am.mghon._43.media.InlineImageService;
+import am.mghon._43.media.*;
 import am.mghon._43.media.InlineImageService.GalleryAction;
-import am.mghon._43.media.MediaService;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
@@ -36,11 +36,14 @@ class ServiceEditorController {
 
     private final CoverEditor covers;
     private final InlineImageService inlineImages;
+    private final InlineCaptionConflicts captionConflicts;
 
-    ServiceEditorController(ServiceEditorService editor, CoverEditor covers, InlineImageService inlineImages) {
+    ServiceEditorController(ServiceEditorService editor, CoverEditor covers, InlineImageService inlineImages,
+                            InlineCaptionConflicts captionConflicts) {
         this.editor = editor;
         this.covers = covers;
         this.inlineImages = inlineImages;
+        this.captionConflicts = captionConflicts;
     }
 
     private static void showError(CatalogEditException error, Model model, HttpServletResponse response) {
@@ -178,24 +181,120 @@ class ServiceEditorController {
     }
 
     @GetMapping(TRANSLATION_PATH)
-    String editTranslation(@PathVariable long id, @PathVariable TourLanguage language, Model model) {
-        return translationPage(id, language, model);
+    String editTranslation(@PathVariable long id, @PathVariable TourLanguage language, Principal principal,
+                           HttpSession session, Model model) {
+        return translationPage(id, language, principal, session, model);
     }
 
     @PostMapping(TRANSLATION_PATH)
     String saveTranslation(@PathVariable long id, @PathVariable TourLanguage language,
                            @Valid @ModelAttribute("form") Translation form, BindingResult binding,
-                           Model model, HttpServletResponse response) {
+                           Principal principal, HttpSession session, Model model, HttpServletResponse response) {
         if (!binding.hasErrors()) {
             try {
+                var conflicts = captionConflicts.updateInput(session, principal.getName(), MediaService.CoverOwner.SERVICE,
+                        id, language, form.inlineCaptions(), form.captionConflictChoices());
                 editor.saveTranslation(id, language, form.revision(), form.copy(),
-                        form.inlineAltTexts(), form.inlineCaptions());
+                        form.inlineAltTexts(), form.inlineCaptions(), conflicts, form.captionConflictChoices());
+                captionConflicts.clear(session, principal.getName(), MediaService.CoverOwner.SERVICE, id, language);
                 return "redirect:" + translationPath(id, language);
+            } catch (InlineImageService.StaleCaptionConflictsException error) {
+                response.setStatus(HttpStatus.CONFLICT.value());
+                var current = editor.translation(id, language);
+                String revision = editor.translationRevision(id, current);
+                String bodyRevision = inlineImages.bodyRevision(MediaService.CoverOwner.SERVICE, id);
+                var choices = new LinkedHashMap<>(form.captionConflictChoices());
+                error.latestCaptions().keySet().forEach(choices::remove);
+                captionConflicts.refresh(session, principal.getName(), MediaService.CoverOwner.SERVICE, id, language,
+                        revision, bodyRevision, error.latestCaptions(), error.submittedCaptions(), choices);
+                model.addAttribute("captionConflictStale", true);
+                model.addAttribute("form", new Translation(form.title(), form.summary(), form.description(),
+                        form.callToAction(), form.inlineAltTexts(), error.submittedCaptions(), choices, revision));
             } catch (CatalogEditException error) {
                 showError(error, model, response);
             }
         }
-        return translationPage(id, language, model);
+        return translationPage(id, language, principal, session, model);
+    }
+
+    @PostMapping(TRANSLATION_PATH + "/media/{imageId}/replace")
+    String replaceBodyImage(@PathVariable long id, @PathVariable TourLanguage language, @PathVariable long imageId,
+                            @Valid @ModelAttribute("form") Translation form, BindingResult binding,
+                            @Valid @ModelAttribute("bodyReplacement") BodyReplacementForm replacement,
+                            BindingResult replacementBinding, Principal principal, HttpSession session,
+                            Model model, HttpServletResponse response) {
+        response.setHeader("Cache-Control", "private, no-store");
+        model.addAttribute("bodyReplacementImageId", imageId);
+        if (binding.hasErrors() || replacementBinding.hasErrors()) {
+            model.addAttribute("bodyReplacementError", "editor.mediaReplacement.invalid");
+            return translationPage(id, language, principal, session, model);
+        }
+        try {
+            var preview = inlineImages.reviewBodyReplacement(MediaService.CoverOwner.SERVICE, id, imageId,
+                    replacement, principal.getName(), form.revision(),
+                    Arrays.asList(form.title(), form.summary(), form.description(), form.callToAction(),
+                            form.inlineAltTexts(), form.inlineCaptions(), form.captionConflictChoices()),
+                    editor.publishedBodyFields(id));
+            if (preview.cancelled()) {
+                model.addAttribute("bodyReplacement", new BodyReplacementForm(null, null, "preview", Map.of()));
+                model.addAttribute("bodyReplacementImageId", null);
+                model.addAttribute("bodyReplacementLanguages", List.of());
+                model.addAttribute("bodyReplacementPreviewUrl", null);
+            } else {
+                model.addAttribute("bodyReplacementPreview", preview.review());
+                model.addAttribute("bodyReplacementLanguages", preview.languages());
+                model.addAttribute("bodyReplacementPreviewUrl",
+                        preview.review() == null ? null : preview.review().previewUrl());
+                model.addAttribute("bodyReplacementError", preview.errorKey());
+                model.addAttribute("bodyReplacementDuplicateImageId", preview.duplicateImageId());
+                model.addAttribute("bodyReplacement", new BodyReplacementForm(null,
+                        preview.review() == null ? null : preview.review().token(), "confirm",
+                        replacement.bodyReplacementReview()));
+                if ("confirm".equals(replacement.bodyReplacementAction())
+                        && preview.review() != null && preview.review().approved() == null
+                        && preview.review().previewUrl() != null) {
+                    response.setStatus(HttpStatus.CONFLICT.value());
+                }
+                if (preview.review() != null && preview.review().approved() != null) {
+                    var result = editor.replaceBodyImage(id, language, form.revision(), imageId,
+                            preview.contextRevision(), preview.review().approved(), replacement.bodyReplacementReview());
+                    String savedRevision = editor.translationRevision(id, editor.translation(id, language));
+                    String savedBodyRevision = inlineImages.bodyRevision(MediaService.CoverOwner.SERVICE, id);
+                    var changes = new LinkedHashMap<Long, InlineCaptionConflicts.CaptionChange>();
+                    var previous = result.commit().previous().get(language);
+                    var reviewed = result.commit().reviewed().get(language);
+                    if (previous != null && reviewed != null) {
+                        changes.put(imageId, new InlineCaptionConflicts.CaptionChange(previous.caption(),
+                                reviewed.caption()));
+                    }
+                    captionConflicts.recordReplacement(session, principal.getName(), MediaService.CoverOwner.SERVICE,
+                            id, language, savedRevision, savedBodyRevision, changes,
+                            form.inlineCaptions(), form.captionConflictChoices());
+                    model.addAttribute("form", new Translation(form.title(), form.summary(), form.description(),
+                            form.callToAction(), form.inlineAltTexts(), form.inlineCaptions(),
+                            form.captionConflictChoices(), savedRevision));
+                    model.addAttribute("bodyReplacement", new BodyReplacementForm(null, null, "preview", Map.of()));
+                    model.addAttribute("bodyReplacementImageId", null);
+                    model.addAttribute("bodyReplacementLanguages", List.of());
+                    model.addAttribute("bodyReplacementPreviewUrl", null);
+                    model.addAttribute("bodyReplacementPreview", null);
+                    model.addAttribute("bodyReplacementComplete", true);
+                }
+            }
+        } catch (MediaService.DuplicateBodyImage error) {
+            response.setStatus(HttpStatus.CONFLICT.value());
+            model.addAttribute("bodyReplacementError", "editor.blog.inline.duplicate");
+            model.addAttribute("bodyReplacementDuplicateImageId", error.imageId());
+        } catch (CatalogEditException error) {
+            showError(error, model, response);
+            if (error.code() == STALE_EDIT) {
+                model.addAttribute("bodyReplacementError", "editor.error.STALE_EDIT");
+            } else if (error.code() == CatalogEditException.Code.INVALID_VALUE
+                    && "confirm".equals(replacement.bodyReplacementAction())) {
+                model.addAttribute("bodyReplacementError", "editor.mediaReplacement.acknowledgmentRequired");
+            }
+        }
+        return translationPage(id, language, principal, session, model);
     }
 
     @PostMapping(TRANSLATION_PATH + "/gallery/{imageId}/{action}")
@@ -203,7 +302,7 @@ class ServiceEditorController {
                          @PathVariable GalleryAction action, @ModelAttribute("form") Translation form,
                          BindingResult binding, @RequestParam(required = false) String galleryConfirmation,
                          @RequestHeader(name = "HX-Request", defaultValue = "false") boolean htmx,
-                         Model model, HttpServletResponse response) {
+                         Principal principal, HttpSession session, Model model, HttpServletResponse response) {
         response.setHeader("Cache-Control", "private, no-store");
         if (!binding.hasErrors()) {
             try {
@@ -213,8 +312,17 @@ class ServiceEditorController {
                                 "description", Objects.toString(form.description(), ""),
                                 "callToAction", Objects.toString(form.callToAction(), "")),
                         form.inlineCaptions());
+                String savedRevision = editor.translationRevision(id, editor.translation(id, language));
                 model.addAttribute("form", new Translation(form.title(), form.summary(), form.description(), form.callToAction(), result.retained(form.inlineAltTexts(), imageId),
-                        result.retained(form.inlineCaptions(), imageId), result.revision()));
+                        result.retained(form.inlineCaptions(), imageId), form.captionConflictChoices(), savedRevision));
+                String bodyRevision = inlineImages.bodyRevision(MediaService.CoverOwner.SERVICE, id);
+                if (result.deleted()) {
+                    captionConflicts.removeImage(session, principal.getName(), MediaService.CoverOwner.SERVICE, id,
+                            language, imageId, savedRevision, bodyRevision);
+                } else {
+                    captionConflicts.rebase(session, principal.getName(), MediaService.CoverOwner.SERVICE, id,
+                            language, savedRevision, bodyRevision);
+                }
                 model.addAttribute("galleryResult", result);
                 model.addAttribute("galleryImageId", imageId);
                 if (action == GalleryAction.CONFIRM && !result.references().isEmpty()) {
@@ -231,14 +339,14 @@ class ServiceEditorController {
             model.addAttribute("galleryInvalid", true);
         }
         model.addAttribute("galleryRequest", true);
-        String page = translationPage(id, language, model);
+        String page = translationPage(id, language, principal, session, model);
         return htmx ? page + " :: gallery" : page;
     }
 
     @PostMapping(TRANSLATION_PATH + "/{action:publish|withdraw}")
     String transition(@PathVariable long id, @PathVariable TourLanguage language, @PathVariable String action,
                       @Valid @ModelAttribute("transition") Transition form, BindingResult binding,
-                      Model model, HttpServletResponse response) {
+                      Principal principal, HttpSession session, Model model, HttpServletResponse response) {
         if (!binding.hasErrors()) {
             try {
                 editor.transition(id, language, form.revision(), "publish".equals(action) ? PUBLISHED : WITHDRAWN);
@@ -247,7 +355,7 @@ class ServiceEditorController {
                 showError(error, model, response);
             }
         }
-        return translationPage(id, language, model);
+        return translationPage(id, language, principal, session, model);
     }
 
     private String sharedPage(ServiceTemplate template, Model model) {
@@ -280,7 +388,8 @@ class ServiceEditorController {
         return "editor/delete-confirmation";
     }
 
-    private String translationPage(long id, TourLanguage language, Model model) {
+    private String translationPage(long id, TourLanguage language, Principal principal, HttpSession session,
+                                   Model model) {
         var current = editor.translation(id, language);
         String revision = editor.translationRevision(id, current);
         Translation form;
@@ -301,6 +410,10 @@ class ServiceEditorController {
                 "callToAction", RichText.sanitizeForRender(copy.callToAction()));
         model.addAttribute("language", language);
         model.addAttribute("path", translationPath(id, language));
+        model.addAttribute("bodyReplacementPath", translationPath(id, language) + "/media");
+        if (!model.containsAttribute("bodyReplacement")) {
+            model.addAttribute("bodyReplacement", new BodyReplacementForm(null, null, "preview", Map.of()));
+        }
         model.addAttribute("translationStatus", current.map(TranslationValues::status).orElse(null));
         model.addAttribute("currentRevision", revision);
         model.addAttribute("richTextCopy", richTextCopy);
@@ -308,6 +421,14 @@ class ServiceEditorController {
         model.addAttribute("inlineMarkerFields", List.of("description"));
         model.addAttribute("inlineImages", inlineImages.editorImages(MediaService.CoverOwner.SERVICE, id, language,
                 form.inlineAltTexts(), form.inlineCaptions()));
+        var state = captionConflicts.current(session, principal.getName(), MediaService.CoverOwner.SERVICE,
+                id, language);
+        String bodyRevision = inlineImages.bodyRevision(MediaService.CoverOwner.SERVICE, id);
+        if (state != null && EditorRevision.matches(state.bodyRevision(), bodyRevision)) {
+            state = captionConflicts.rebase(session, principal.getName(), MediaService.CoverOwner.SERVICE,
+                    id, language, revision, bodyRevision);
+        }
+        model.addAttribute("captionConflicts", state == null ? List.of() : state.conflicts().values());
         return "editor/translation";
     }
 

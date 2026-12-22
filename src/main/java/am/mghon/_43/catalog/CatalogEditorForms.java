@@ -97,10 +97,12 @@ final class CatalogEditorForms {
     public record TranslationForm(
             String title, String summary, String whomItSuits, String signatureExperience, String itinerary,
             Map<Long, String> inlineAltTexts, Map<Long, String> inlineCaptions,
+            Map<Long, String> captionConflictChoices,
             @NotBlank(message = "{editor.error.STALE_EDIT}") String revision) {
         public TranslationForm {
             inlineAltTexts = inlineAltTexts == null ? Map.of() : inlineAltTexts;
             inlineCaptions = inlineCaptions == null ? Map.of() : inlineCaptions;
+            captionConflictChoices = captionConflictChoices == null ? Map.of() : captionConflictChoices;
         }
 
         TranslationCopy copy() {
@@ -109,7 +111,15 @@ final class CatalogEditorForms {
 
         public TranslationForm(String title, String summary, String whomItSuits, String signatureExperience,
                                String itinerary, String revision) {
-            this(title, summary, whomItSuits, signatureExperience, itinerary, Map.of(), Map.of(), revision);
+            this(title, summary, whomItSuits, signatureExperience, itinerary,
+                    Map.of(), Map.of(), Map.of(), revision);
+        }
+
+        public TranslationForm(String title, String summary, String whomItSuits, String signatureExperience,
+                               String itinerary, Map<Long, String> inlineAltTexts,
+                               Map<Long, String> inlineCaptions, String revision) {
+            this(title, summary, whomItSuits, signatureExperience, itinerary,
+                    inlineAltTexts, inlineCaptions, Map.of(), revision);
         }
     }
 

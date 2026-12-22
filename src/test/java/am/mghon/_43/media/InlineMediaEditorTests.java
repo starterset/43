@@ -1,0 +1,430 @@
+package am.mghon._43.media;
+
+import am.mghon._43.PostgresIntegrationTest;
+import am.mghon._43.catalog.TourLanguage;
+import am.mghon._43.staff.StaffAccountFixtures;
+import am.mghon._43.staff.StaffAccountRepository;
+import jakarta.servlet.http.Cookie;
+import org.jsoup.Jsoup;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+import javax.imageio.ImageIO;
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.time.LocalDate;
+import java.util.*;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest(properties = {
+        "inquiry.retention.cron=-",
+        "inquiry.submission-secret=test-only-key-with-at-least-32-bytes",
+        "inquiry.notifications.scheduled=false"
+})
+@AutoConfigureMockMvc
+@PostgresIntegrationTest
+class InlineMediaEditorTests {
+    @Container
+    static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
+    private static final String BLOG = "/staff/editor/blog";
+    private static final String EDITOR = "editor";
+    private static final LocalDate DATE = LocalDate.of(2030, 1, 1);
+
+    @Autowired
+    MockMvc mvc;
+    @Autowired
+    StaffAccountRepository staffAccounts;
+    @Autowired
+    MediaService media;
+    @Autowired
+    InlineCaptionConflicts captionConflicts;
+    MockHttpSession session;
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry properties) {
+        properties.add("spring.datasource.url", postgres::getJdbcUrl);
+        properties.add("spring.datasource.username", postgres::getUsername);
+        properties.add("spring.datasource.password", postgres::getPassword);
+    }
+
+    private static Map<Long, String> pendingCaptions(List<Long> imageIds) {
+        var captions = new LinkedHashMap<Long, String>();
+        for (int index = 0; index < imageIds.size(); index++) {
+            captions.put(imageIds.get(index), "Pending caption " + (index + 1));
+        }
+        return captions;
+    }
+
+    private static MockMultipartFile replacementFile(String filename, Color color) throws Exception {
+        return replacementFile(filename, color, "bodyReplacementFile");
+    }
+
+    private static MockMultipartFile replacementFile(String filename, Color color, String field) throws Exception {
+        var image = new BufferedImage(800, 600, BufferedImage.TYPE_INT_RGB);
+        var graphics = image.createGraphics();
+        try {
+            graphics.setColor(color);
+            graphics.fillRect(0, 0, image.getWidth(), image.getHeight());
+        } finally {
+            graphics.dispose();
+        }
+        var bytes = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", bytes);
+        return new MockMultipartFile(field, filename, "image/png", bytes.toByteArray());
+    }
+
+    private static String translationPath(long articleId, TourLanguage language) {
+        return BLOG + "/" + articleId + "/translations/" + language.name();
+    }
+
+    @BeforeEach
+    void setUpEditor() {
+        session = new MockHttpSession();
+        if (staffAccounts.findByLogin(EDITOR).isEmpty()) {
+            staffAccounts.save(StaffAccountFixtures.editor());
+        }
+    }
+
+    @Test
+    void shouldReviewAndConfirmReplacementWithoutChangingImageIdentityOrPendingCaptions() throws Exception {
+        Fixture fixture = createPublishedFixture();
+        long imageId = fixture.imageIds().getFirst();
+        long duplicateId = fixture.imageIds().getLast();
+        String oldDigest = media.articleBodyImages(fixture.articleId(), TourLanguage.EN).getFirst().sourceDigest();
+        Map<Long, String> pendingCaptions = pendingCaptions(fixture.imageIds());
+
+        var duplicate = mvc.perform(replacementRequest(fixture, imageId, revision(fixture.english()), Color.GREEN,
+                        "preview", null, pendingCaptions, Map.of(), session))
+                .andExpect(status().isOk()).andReturn();
+        assertThat(Jsoup.parse(duplicate.getResponse().getContentAsString()).text())
+                .contains("This file matches an image already in this gallery");
+        assertThat(Jsoup.parse(duplicate.getResponse().getContentAsString())
+                .select("[data-body-replacement-language]")).hasSize(2);
+
+        var firstPreview = mvc.perform(replacementRequest(fixture, imageId, revision(fixture.english()), Color.BLUE,
+                        "preview", null, pendingCaptions, Map.of(), session))
+                .andExpect(status().isOk()).andReturn();
+        var firstPage = Jsoup.parse(firstPreview.getResponse().getContentAsString());
+        assertThat(firstPage.select("[data-body-replacement-language]")
+                .eachAttr("data-body-replacement-language")).containsExactly("EN", "HY");
+        assertThat(firstPage.select("input[name='bodyReplacementReview[EN].altText']").val())
+                .isEqualTo("English alt 1");
+        assertThat(firstPage.select("input[name='bodyReplacementReview[HY].altText']").val())
+                .isEqualTo("Armenian alt 1");
+        String firstToken = firstPage.select("input[name=bodyReplacementConfirmation]").val();
+
+        Map<TourLanguage, ReviewInput> review = Map.of(
+                TourLanguage.EN, new ReviewInput("Updated English alt", "Reviewed English caption", true),
+                TourLanguage.HY, new ReviewInput("Updated Armenian alt", "Reviewed Armenian caption", true));
+        var refreshedPreview = mvc.perform(replacementRequest(fixture, imageId, revision(fixture.english()),
+                        Color.BLUE, "preview", firstToken, pendingCaptions, review, session))
+                .andExpect(status().isOk()).andReturn();
+        var refreshedPage = Jsoup.parse(refreshedPreview.getResponse().getContentAsString());
+        assertThat(refreshedPage.select("input[name='bodyReplacementReview[EN].caption']").val())
+                .isEqualTo("Reviewed English caption");
+        String confirmation = refreshedPage.select("input[name=bodyReplacementConfirmation]").val();
+
+        var confirmed = mvc.perform(replacementRequest(fixture, imageId, revision(fixture.english()), Color.BLUE,
+                        "confirm", confirmation, pendingCaptions, review, session))
+                .andExpect(status().isOk()).andReturn();
+        var confirmedPage = Jsoup.parse(confirmed.getResponse().getContentAsString());
+        assertThat(confirmedPage.text()).contains("The photograph was replaced");
+        assertThat(confirmedPage.select("input[name='inlineCaptions[" + imageId + "]']").val())
+                .isEqualTo(pendingCaptions.get(imageId));
+        assertThat(confirmedPage.select("[data-caption-conflict]")).hasSize(1);
+
+        var englishImages = media.articleBodyImages(fixture.articleId(), TourLanguage.EN);
+        var armenianImages = media.articleBodyImages(fixture.articleId(), TourLanguage.HY);
+        assertThat(englishImages).extracting(MediaService.BodyImage::imageId).contains(imageId, duplicateId);
+        assertThat(englishImages.getFirst().imageId()).isEqualTo(imageId);
+        assertThat(englishImages.getFirst().sourceDigest()).isNotEqualTo(oldDigest);
+        assertThat(englishImages.getFirst().altText()).isEqualTo("Updated English alt");
+        assertThat(englishImages.getFirst().caption()).isEqualTo("Reviewed English caption");
+        assertThat(armenianImages.getFirst().imageId()).isEqualTo(imageId);
+        assertThat(armenianImages.getFirst().altText()).isEqualTo("Updated Armenian alt");
+        assertThat(armenianImages.getFirst().caption()).isEqualTo("Reviewed Armenian caption");
+        String savedBody = mvc.perform(get(fixture.english()).with(user(EDITOR)).session(session)
+                        .locale(Locale.ENGLISH))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(savedBody).contains("[image:" + imageId + "]", "[image:" + duplicateId + "]");
+
+        String revision = Jsoup.parse(confirmed.getResponse().getContentAsString())
+                .selectFirst("input[name=revision]").val();
+        var state = captionConflicts.current(session, EDITOR, MediaService.CoverOwner.ARTICLE,
+                fixture.articleId(), TourLanguage.EN);
+        assertThat(state).isNotNull();
+        assertThat(state.revision()).isEqualTo(revision);
+        assertThat(state.bodyRevision()).isEqualTo(media.bodyRevision(MediaService.CoverOwner.ARTICLE,
+                fixture.articleId()));
+        mvc.perform(translationSave(fixture, revision, "Must not persist", pendingCaptions, Map.of(), session))
+                .andExpect(status().isOk());
+        assertThat(Jsoup.parse(mvc.perform(get("/blog/" + fixture.articleId()).locale(Locale.ENGLISH)
+                        .cookie(new Cookie("language", "en")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).text())
+                .contains("English story").doesNotContain("Must not persist");
+
+        var saved = mvc.perform(translationSave(fixture, revision, "English story", pendingCaptions,
+                Map.of(imageId, "KEEP_MY_EDIT"), session)).andReturn();
+        assertThat(saved.getResponse().getStatus())
+                .as(Jsoup.parse(saved.getResponse().getContentAsString()).select("#editor-domain-error").text())
+                .isBetween(300, 399);
+        assertThat(media.articleBodyImages(fixture.articleId(), TourLanguage.EN).getFirst().caption())
+                .isEqualTo(pendingCaptions.get(imageId));
+    }
+
+    @Test
+    void shouldReturn409AndReopenOnlyTheCaptionChangedConcurrently() throws Exception {
+        Fixture fixture = createPublishedFixture();
+        long firstImage = fixture.imageIds().getFirst();
+        long secondImage = fixture.imageIds().getLast();
+        Map<Long, String> pending = pendingCaptions(fixture.imageIds());
+
+        replaceAndReview(fixture, firstImage, Color.BLUE, "Reviewed first", pending);
+        replaceAndReview(fixture, secondImage, Color.MAGENTA, "Reviewed second", pending);
+        String baselineRevision = revision(fixture.english());
+
+        var partial = mvc.perform(translationSave(fixture, baselineRevision, "Must not persist", pending,
+                        Map.of(firstImage, "KEEP_MY_EDIT"), session))
+                .andExpect(status().isOk()).andReturn();
+        var partialPage = Jsoup.parse(partial.getResponse().getContentAsString());
+        assertThat(partialPage.select("#editor-domain-error").text()).isNotBlank();
+        assertThat(partialPage.select("[data-caption-conflict]")).hasSize(2);
+
+        MockHttpSession otherSession = new MockHttpSession();
+        String otherRevision = revision(fixture.english(), otherSession);
+        mvc.perform(translationSave(fixture, otherRevision, "English story", Map.of(firstImage, "Concurrent caption"),
+                        Map.of(), Map.of(firstImage, "Updated Reviewed first alt EN",
+                                secondImage, "Updated Reviewed second alt EN"), otherSession))
+                .andExpect(status().is3xxRedirection());
+
+        var stale = mvc.perform(translationSave(fixture, baselineRevision, "English story", pending,
+                        Map.of(firstImage, "KEEP_MY_EDIT", secondImage, "USE_REVIEWED"), session))
+                .andExpect(status().isConflict()).andReturn();
+        var refreshedState = captionConflicts.current(session, EDITOR, MediaService.CoverOwner.ARTICLE,
+                fixture.articleId(), TourLanguage.EN);
+        assertThat(refreshedState.conflicts().get(secondImage).choice()).as("second caption resolution")
+                .isEqualTo("USE_REVIEWED");
+        var stalePage = Jsoup.parse(stale.getResponse().getContentAsString());
+        assertThat(stalePage.select("[data-caption-conflict]")).hasSize(2);
+        assertThat(stalePage.select("select[name='captionConflictChoices[" + firstImage + "]']").val())
+                .isEmpty();
+        var reviewedChoice = stalePage.selectFirst("select[name='captionConflictChoices[" + secondImage + "]'] "
+                + "option[value=USE_REVIEWED]");
+        assertThat(reviewedChoice).isNotNull();
+        assertThat(reviewedChoice.hasAttr("selected")).isTrue();
+        assertThat(stalePage.select("input[name='inlineCaptions[" + firstImage + "]']").val())
+                .isEqualTo(pending.get(firstImage));
+
+        String refreshedRevision = stalePage.selectFirst("input[name=revision]").val();
+        var saved = mvc.perform(translationSave(fixture, refreshedRevision, "English story", pending,
+                Map.of(firstImage, "KEEP_MY_EDIT", secondImage, "USE_REVIEWED"), session)).andReturn();
+        assertThat(saved.getResponse().getStatus())
+                .as(Jsoup.parse(saved.getResponse().getContentAsString()).select("#editor-domain-error").text())
+                .isBetween(300, 399);
+        var resolved = media.articleBodyImages(fixture.articleId(), TourLanguage.EN);
+        assertThat(resolved.getFirst().caption()).isEqualTo(pending.get(firstImage));
+        assertThat(resolved.getLast().caption()).isEqualTo("Reviewed second EN");
+    }
+
+    private long createArticle() throws Exception {
+        String target = mvc.perform(post(BLOG).param("articleDate", DATE.toString()).with(user(EDITOR)).with(csrf())
+                        .locale(Locale.ENGLISH).cookie(new Cookie("language", "en")).session(session))
+                .andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl();
+        return Long.parseLong(Objects.requireNonNull(target).substring(target.lastIndexOf('/') + 1));
+    }
+
+    private Fixture createPublishedFixture() throws Exception {
+        long articleId = createArticle();
+        String english = translationPath(articleId, TourLanguage.EN);
+        String armenian = translationPath(articleId, TourLanguage.HY);
+        createAndPublishTranslation(english, "English story");
+        createAndPublishTranslation(armenian, "Armenian story");
+        var imageIds = new java.util.ArrayList<Long>();
+        imageIds.add(uploadBodyImage(articleId, english, "first.png", Color.RED, "English alt 1", "English caption 1"));
+        imageIds.add(uploadBodyImage(articleId, english, "second.png", Color.GREEN, "English alt 2", "English caption 2"));
+        saveImageReferences(english, imageIds, "English story", TourLanguage.EN);
+        saveImageReferences(armenian, imageIds, "Armenian story", TourLanguage.HY);
+        return new Fixture(articleId, english, armenian, List.copyOf(imageIds));
+    }
+
+    private void createAndPublishTranslation(String path, String title) throws Exception {
+        mvc.perform(submit(path).param("revision", revision(path)).param("title", title)
+                        .param("summary", title + " summary").param("body", "<p>Article body</p>"))
+                .andExpect(status().is3xxRedirection());
+        mvc.perform(submit(path + "/publish").param("revision", revision(path)))
+                .andExpect(status().is3xxRedirection());
+    }
+
+    private long uploadBodyImage(long articleId, String path, String filename, Color color, String alt, String caption)
+            throws Exception {
+        String original = revision(path);
+        MockMultipartFile image = replacementFile(filename, color, "inlineImage");
+        var preview = mvc.perform(inlineUpload(path, original, image, "preview", null, alt, caption))
+                .andExpect(status().isOk()).andReturn();
+        String token = Jsoup.parse(preview.getResponse().getContentAsString())
+                .selectFirst("input[name=inlineImageConfirmation]").val();
+        mvc.perform(inlineUpload(path, original, image, "confirm", token, alt, caption))
+                .andExpect(status().isOk());
+        return media.articleBodyImages(articleId, TourLanguage.EN).getLast().imageId();
+    }
+
+    private void saveImageReferences(String path, List<Long> imageIds, String title, TourLanguage language)
+            throws Exception {
+        String body = "<p>Article body</p>" + imageIds.stream()
+                .map(imageId -> "<p>[image:" + imageId + "]</p>").collect(java.util.stream.Collectors.joining());
+        var request = submit(path).param("revision", revision(path)).param("title", title)
+                .param("summary", title + " summary").param("body", body);
+        for (int index = 0; index < imageIds.size(); index++) {
+            long imageId = imageIds.get(index);
+            String languageLabel = language == TourLanguage.EN ? "English" : "Armenian";
+            request.param("inlineAltTexts[" + imageId + "]", languageLabel + " alt " + (index + 1))
+                    .param("inlineCaptions[" + imageId + "]", languageLabel + " caption " + (index + 1));
+        }
+        mvc.perform(request).andExpect(status().is3xxRedirection());
+    }
+
+    private MockMultipartHttpServletRequestBuilder inlineUpload(String path, String revision,
+                                                                MockMultipartFile image, String action,
+                                                                String token, String alt, String caption) {
+        var request = multipart(path + "/inline-image").file(image).param("revision", revision)
+                .param("title", "English story").param("summary", "English story summary")
+                .param("body", "<p>Article body</p>").param("inlineImageAction", action)
+                .param("inlineImageAlt", alt).param("inlineImageCaption", caption)
+                .with(user(EDITOR)).with(csrf()).locale(Locale.ENGLISH).cookie(new Cookie("language", "en"))
+                .session(session);
+        if (token != null) {
+            request.param("inlineImageConfirmation", token);
+        }
+        return request;
+    }
+
+    private MockMultipartHttpServletRequestBuilder replacementRequest(Fixture fixture, long imageId, String revision,
+                                                                      Color color, String action, String token,
+                                                                      Map<Long, String> pendingCaptions,
+                                                                      Map<TourLanguage, ReviewInput> review,
+                                                                      MockHttpSession requestSession) throws Exception {
+        String body = "<p>Article body</p>" + fixture.imageIds().stream()
+                .map(id -> "<p>[image:" + id + "]</p>").collect(java.util.stream.Collectors.joining());
+        var request = multipart(fixture.english() + "/media/" + imageId + "/replace")
+                .file(replacementFile("replacement.png", color)).param("revision", revision)
+                .param("title", "English story").param("summary", "English story summary")
+                .param("body", body).param("bodyReplacementAction", action)
+                .with(user(EDITOR)).with(csrf()).locale(Locale.ENGLISH).cookie(new Cookie("language", "en"))
+                .session(requestSession);
+        for (int index = 0; index < fixture.imageIds().size(); index++) {
+            long id = fixture.imageIds().get(index);
+            request.param("inlineAltTexts[" + id + "]", "English alt " + (index + 1));
+            if (pendingCaptions.containsKey(id)) {
+                request.param("inlineCaptions[" + id + "]", pendingCaptions.get(id));
+            }
+        }
+        if (token != null) {
+            request.param("bodyReplacementConfirmation", token);
+        }
+        if (review != null) {
+            for (TourLanguage language : List.of(TourLanguage.EN, TourLanguage.HY)) {
+                ReviewInput input = review.get(language);
+                if (input != null) {
+                    String prefix = "bodyReplacementReview[" + language.name() + "]";
+                    request.param(prefix + ".altText", input.altText()).param(prefix + ".caption", input.caption());
+                    if (input.acknowledged()) {
+                        request.param(prefix + ".acknowledged", "true");
+                    }
+                }
+            }
+        }
+        return request;
+    }
+
+    private MockHttpServletRequestBuilder translationSave(Fixture fixture, String revision, String title,
+                                                          Map<Long, String> captions, Map<Long, String> choices,
+                                                          MockHttpSession requestSession) {
+        return translationSave(fixture, revision, title, captions, choices, null, requestSession);
+    }
+
+    private MockHttpServletRequestBuilder translationSave(Fixture fixture, String revision, String title,
+                                                          Map<Long, String> captions, Map<Long, String> choices,
+                                                          Map<Long, String> altTexts, MockHttpSession requestSession) {
+        String body = "<p>Article body</p>" + fixture.imageIds().stream()
+                .map(id -> "<p>[image:" + id + "]</p>").collect(java.util.stream.Collectors.joining());
+        var request = submit(fixture.english(), requestSession).param("revision", revision).param("title", title)
+                .param("summary", title + " summary").param("body", body);
+        for (int index = 0; index < fixture.imageIds().size(); index++) {
+            long imageId = fixture.imageIds().get(index);
+            request.param("inlineAltTexts[" + imageId + "]", altTexts != null && altTexts.containsKey(imageId)
+                    ? altTexts.get(imageId) : "English alt " + (index + 1));
+            if (captions.containsKey(imageId)) {
+                request.param("inlineCaptions[" + imageId + "]", captions.get(imageId));
+            }
+            if (choices.containsKey(imageId)) {
+                request.param("captionConflictChoices[" + imageId + "]", choices.get(imageId));
+            }
+        }
+        return request;
+    }
+
+    private void replaceAndReview(Fixture fixture, long imageId, Color color, String captionPrefix,
+                                  Map<Long, String> pendingCaptions) throws Exception {
+        var firstPreview = mvc.perform(replacementRequest(fixture, imageId, revision(fixture.english()), color,
+                        "preview", null, pendingCaptions, Map.of(), session))
+                .andExpect(status().isOk()).andReturn();
+        String firstToken = Jsoup.parse(firstPreview.getResponse().getContentAsString())
+                .select("input[name=bodyReplacementConfirmation]").val();
+        Map<TourLanguage, ReviewInput> review = Map.of(
+                TourLanguage.EN, new ReviewInput("Updated " + captionPrefix + " alt EN",
+                        captionPrefix + " EN", true),
+                TourLanguage.HY, new ReviewInput("Updated " + captionPrefix + " alt HY",
+                        captionPrefix + " HY", true));
+        var updatedPreview = mvc.perform(replacementRequest(fixture, imageId, revision(fixture.english()), color,
+                        "preview", firstToken, pendingCaptions, review, session))
+                .andExpect(status().isOk()).andReturn();
+        String token = Jsoup.parse(updatedPreview.getResponse().getContentAsString())
+                .select("input[name=bodyReplacementConfirmation]").val();
+        mvc.perform(replacementRequest(fixture, imageId, revision(fixture.english()), color, "confirm", token,
+                pendingCaptions, review, session)).andExpect(status().isOk());
+    }
+
+    private String revision(String path) throws Exception {
+        return revision(path, session);
+    }
+
+    private String revision(String path, MockHttpSession requestSession) throws Exception {
+        String html = mvc.perform(get(path).with(user(EDITOR)).locale(Locale.ENGLISH).session(requestSession))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        return Objects.requireNonNull(Jsoup.parse(html).selectFirst("input[name=revision]")).val();
+    }
+
+    private MockHttpServletRequestBuilder submit(String path) {
+        return submit(path, session);
+    }
+
+    private MockHttpServletRequestBuilder submit(String path, MockHttpSession requestSession) {
+        return post(path).with(user(EDITOR)).with(csrf()).locale(Locale.ENGLISH)
+                .cookie(new Cookie("language", "en")).session(requestSession);
+    }
+
+    private record Fixture(long articleId, String english, String armenian, List<Long> imageIds) {
+    }
+
+    private record ReviewInput(String altText, String caption, boolean acknowledged) {
+    }
+}

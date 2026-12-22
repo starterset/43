@@ -16,8 +16,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
-import static am.mghon._43.catalog.CatalogEditException.Code.INVALID_VALUE;
-import static am.mghon._43.catalog.CatalogEditException.Code.REQUIRED_FOR_PUBLICATION;
+import static am.mghon._43.catalog.CatalogEditException.Code.*;
 
 @Service
 public class InlineImageService {
@@ -55,9 +54,172 @@ public class InlineImageService {
         return confirmations.previewUrl(token, editor);
     }
 
+    public BodyReplacementPreview reviewBodyReplacement(MediaService.CoverOwner owner, long ownerId, long imageId,
+                                                        BodyReplacementForm form, String editor, String revision,
+                                                        Object formValues, List<GalleryField> publishedFields) {
+        if ("cancel".equals(form.bodyReplacementAction())) {
+            confirmations.discard(form.bodyReplacementConfirmation(), editor);
+            return new BodyReplacementPreview(null, List.of(), null, null, null, 0, true);
+        }
+        media.requireBodyImage(owner, ownerId, imageId);
+        List<ReplacementLanguage> languages = replacementLanguages(owner, ownerId, imageId, publishedFields,
+                form.bodyReplacementReview());
+        String contextRevision = replacementContextRevision(owner, ownerId, imageId, publishedFields);
+        var reviewed = languages.stream().map(language -> List.of(language.language(), language.altText(),
+                language.caption(), language.acknowledged())).toList();
+        try {
+            Review review = confirmations.reviewInline(form.bodyReplacementFile(),
+                    form.bodyReplacementConfirmation(), editor, ownerId, revision,
+                    Arrays.asList(owner, imageId, contextRevision, formValues, reviewed),
+                    !"confirm".equals(form.bodyReplacementAction()),
+                    digest -> media.checkBodyReplacementDuplicate(owner, ownerId, imageId, digest));
+            String errorKey = review.previewUrl() == null && review.approved() == null
+                    ? "editor.mediaReplacement.reselectRequired" : null;
+            return new BodyReplacementPreview(review, languages, contextRevision, errorKey, null, 0, false);
+        } catch (MediaService.DuplicateBodyImage error) {
+            confirmations.discard(form.bodyReplacementConfirmation(), editor);
+            return new BodyReplacementPreview(null, languages, contextRevision,
+                    "editor.blog.inline.duplicate", error.imageId(), 0, false);
+        } catch (ImageUpload.InvalidImage error) {
+            confirmations.discard(form.bodyReplacementConfirmation(), editor);
+            return new BodyReplacementPreview(null, languages, contextRevision,
+                    "editor.blog.inline." + error.reason(), null, 0, false);
+        } catch (MediaUpload.ProcessingBusy error) {
+            confirmations.discard(form.bodyReplacementConfirmation(), editor);
+            return new BodyReplacementPreview(null, languages, contextRevision,
+                    "editor.blog.inline.busy", null, error.retrySeconds(), false);
+        }
+    }
+
+    public ReplacementCommit replaceBodyImage(MediaService.CoverOwner owner, long ownerId, long imageId,
+                                              String expectedContextRevision, MediaUpload.PreparedImage prepared,
+                                              Map<TourLanguage, BodyReplacementForm.ReviewText> submittedReview,
+                                              List<GalleryField> publishedFields) {
+        String currentContextRevision = replacementContextRevision(owner, ownerId, imageId, publishedFields);
+        if (!EditorRevision.matches(expectedContextRevision, currentContextRevision)) {
+            throw new CatalogEditException(STALE_EDIT);
+        }
+        var languages = replacementLanguages(owner, ownerId, imageId, publishedFields, submittedReview);
+        Set<TourLanguage> expectedLanguages = languages.stream().map(ReplacementLanguage::language)
+                .collect(Collectors.toSet());
+        if (submittedReview == null || !submittedReview.keySet().equals(expectedLanguages)
+                || languages.stream().anyMatch(language -> !language.acknowledged())) {
+            throw new CatalogEditException(INVALID_VALUE, "body");
+        }
+        var reviewed = new LinkedHashMap<TourLanguage, MediaService.BodyText>();
+        for (ReplacementLanguage language : languages) {
+            if (!ImageMarkers.hasVisibleText(language.altText()) || language.altText().length() > 250
+                    || language.caption().length() > 500) {
+                throw new CatalogEditException(language.altText().isBlank() ? REQUIRED_FOR_PUBLICATION : INVALID_VALUE,
+                        "body");
+            }
+            reviewed.put(language.language(), new MediaService.BodyText(language.altText(), language.caption()));
+        }
+        Map<TourLanguage, MediaService.BodyText> previous = media.replaceBodyImage(owner, ownerId, imageId,
+                prepared, reviewed);
+        return new ReplacementCommit(previous, reviewed, media.bodyRevision(owner, ownerId));
+    }
+
     public void addArticleImage(long articleId, TourLanguage language, MediaUpload.PreparedImage prepared,
                                 String altText, String caption) {
         media.addArticleBodyImage(articleId, language, prepared, altText, caption);
+    }
+
+    private List<ReplacementLanguage> replacementLanguages(MediaService.CoverOwner owner, long ownerId,
+                                                           long imageId, List<GalleryField> publishedFields,
+                                                           Map<TourLanguage, BodyReplacementForm.ReviewText> submitted) {
+        Map<TourLanguage, List<String>> affected = publishedFields.stream()
+                .filter(field -> ImageMarkers.references(RichText.sanitizeForRender(field.html()), imageId, false))
+                .collect(Collectors.groupingBy(GalleryField::language,
+                        Collectors.mapping(GalleryField::name, Collectors.toList())));
+        return affected.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey(Comparator.comparing(TourLanguage::name)))
+                .map(entry -> {
+                    var stored = media.bodyImage(owner, ownerId, imageId, entry.getKey())
+                            .orElseThrow(() -> new CatalogEditException(CatalogEditException.Code.NOT_FOUND));
+                    var review = submitted == null ? null : submitted.get(entry.getKey());
+                    return new ReplacementLanguage(entry.getKey(), entry.getValue(),
+                            review == null ? stored.altText() : review.altText(),
+                            review == null ? stored.caption() : review.caption(),
+                            review != null && review.isAcknowledged());
+                }).toList();
+    }
+
+    public String replacementContextRevision(MediaService.CoverOwner owner, long ownerId, long imageId,
+                                             List<GalleryField> publishedFields) {
+        List<Object> references = publishedFields.stream()
+                .filter(field -> ImageMarkers.references(RichText.sanitizeForRender(field.html()), imageId, false))
+                .map(field -> (Object) List.of(field.language(), field.name(),
+                        RichText.sanitizeForRender(field.html())))
+                .toList();
+        return EditorRevision.revision(owner, ownerId, imageId, media.bodyRevision(owner, ownerId), references);
+    }
+
+    public Map<MediaService.BodyCaptionKey, String> captionOverrides(InlineCaptionConflicts.State conflicts,
+                                                                     TourLanguage language) {
+        if (conflicts == null) {
+            return Map.of();
+        }
+        return conflicts.conflicts().values().stream().collect(Collectors.toMap(
+                conflict -> new MediaService.BodyCaptionKey(conflict.imageId(), language),
+                InlineCaptionConflicts.Conflict::reviewedCaption));
+    }
+
+    public Map<Long, String> resolveCaptionConflicts(MediaService.CoverOwner owner, long ownerId,
+                                                     TourLanguage language, String originalRevision,
+                                                     String currentRevision, String normalizedBodyRevision,
+                                                     String revisionWithNormalizedBody,
+                                                     InlineCaptionConflicts.State conflicts,
+                                                     Map<Long, String> captions, Map<Long, String> choices) {
+        Map<Long, String> pending = captions == null ? Map.of() : captions;
+        if (conflicts == null) {
+            return pending;
+        }
+        if (!EditorRevision.matches(originalRevision, conflicts.revision())) {
+            throw new CatalogEditException(STALE_EDIT);
+        }
+        var resolved = new LinkedHashMap<>(pending);
+        for (InlineCaptionConflicts.Conflict conflict : conflicts.conflicts().values()) {
+            String choice = choices == null ? conflict.choice() : choices.getOrDefault(conflict.imageId(),
+                    conflict.choice());
+            if (choice == null || choice.isBlank()) {
+                throw new CatalogEditException(CAPTION_CONFLICT);
+            }
+            switch (choice) {
+                case "KEEP_MY_EDIT" -> resolved.put(conflict.imageId(), pending.getOrDefault(conflict.imageId(),
+                        conflict.pendingCaption()));
+                case "USE_REVIEWED" -> resolved.put(conflict.imageId(), conflict.reviewedCaption());
+                case "EDIT_MANUALLY" -> {
+                    if (!pending.containsKey(conflict.imageId())) {
+                        throw new CatalogEditException(CAPTION_CONFLICT);
+                    }
+                }
+                default -> throw new CatalogEditException(CAPTION_CONFLICT);
+            }
+        }
+        if (!EditorRevision.matches(normalizedBodyRevision, conflicts.bodyRevision())
+                || !EditorRevision.matches(revisionWithNormalizedBody, conflicts.revision())) {
+            throw new CatalogEditException(STALE_EDIT);
+        }
+        if (!EditorRevision.matches(currentRevision, originalRevision)) {
+            var latest = new LinkedHashMap<Long, String>();
+            for (InlineCaptionConflicts.Conflict conflict : conflicts.conflicts().values()) {
+                String caption;
+                try {
+                    caption = media.bodyCaption(owner, ownerId, conflict.imageId(), language);
+                } catch (CatalogEditException error) {
+                    throw new CatalogEditException(STALE_EDIT);
+                }
+                if (!caption.equals(conflict.reviewedCaption())) {
+                    latest.put(conflict.imageId(), caption);
+                }
+            }
+            if (latest.isEmpty()) {
+                throw new CatalogEditException(STALE_EDIT);
+            }
+            throw new StaleCaptionConflictsException(latest, resolved);
+        }
+        return resolved;
     }
 
     public List<EditorImage> editorImages(long articleId, TourLanguage language, Map<Long, String> altOverrides,
@@ -291,6 +453,51 @@ public class InlineImageService {
     }
 
     public record GalleryField(TourLanguage language, String name, String html) {
+    }
+
+    public record ReplacementLanguage(TourLanguage language, List<String> fields, String altText, String caption,
+                                      boolean acknowledged) {
+        public ReplacementLanguage {
+            fields = List.copyOf(fields);
+        }
+    }
+
+    public record BodyReplacementPreview(Review review, List<ReplacementLanguage> languages,
+                                         String contextRevision, String errorKey, Long duplicateImageId,
+                                         int retryAfterSeconds, boolean cancelled) {
+        public BodyReplacementPreview {
+            languages = List.copyOf(languages);
+        }
+    }
+
+    public record ReplacementCommit(Map<TourLanguage, MediaService.BodyText> previous,
+                                    Map<TourLanguage, MediaService.BodyText> reviewed, String bodyRevision) {
+        public ReplacementCommit {
+            previous = Map.copyOf(previous);
+            reviewed = Map.copyOf(reviewed);
+        }
+    }
+
+    public record BodyReplacementResult(String revision, ReplacementCommit commit) {
+    }
+
+    public static final class StaleCaptionConflictsException extends RuntimeException {
+        private final Map<Long, String> latestCaptions;
+        private final Map<Long, String> submittedCaptions;
+
+        public StaleCaptionConflictsException(Map<Long, String> latestCaptions,
+                                              Map<Long, String> submittedCaptions) {
+            this.latestCaptions = Map.copyOf(latestCaptions);
+            this.submittedCaptions = Map.copyOf(submittedCaptions);
+        }
+
+        public Map<Long, String> latestCaptions() {
+            return latestCaptions;
+        }
+
+        public Map<Long, String> submittedCaptions() {
+            return submittedCaptions;
+        }
     }
 
     public record BatchReview(List<UploadOutcome> outcomes, String errorKey, int retryAfterSeconds) {

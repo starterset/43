@@ -91,6 +91,48 @@ public class MediaService {
         rejectDuplicate(bodyImages(CoverOwner.ARTICLE, articleId), sourceDigest);
     }
 
+    public void checkBodyReplacementDuplicate(CoverOwner owner, long ownerId, long imageId, String sourceDigest) {
+        bodyImages(owner, ownerId).stream().filter(image -> image.id != imageId)
+                .filter(image -> image.sourceSha256.equals(sourceDigest)).findFirst()
+                .ifPresent(image -> {
+                    throw new DuplicateBodyImage(image.id);
+                });
+    }
+
+    public void requireBodyImage(CoverOwner owner, long ownerId, long imageId) {
+        images.findByIdAndRole(imageId, MediaImage.Role.BODY)
+                .filter(found -> bodyOwner(found).filter(ownerRef -> ownerRef.equals(new BodyOwner(owner, ownerId)))
+                        .isPresent())
+                .orElseThrow(() -> new CatalogEditException(CatalogEditException.Code.NOT_FOUND));
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Map<TourLanguage, BodyText> replaceBodyImage(CoverOwner owner, long ownerId, long imageId,
+                                                        MediaUpload.PreparedImage prepared,
+                                                        Map<TourLanguage, BodyText> reviewed) {
+        MediaImage image = images.findByIdAndRole(imageId, MediaImage.Role.BODY)
+                .filter(found -> bodyOwner(found).filter(ownerRef -> ownerRef.equals(new BodyOwner(owner, ownerId)))
+                        .isPresent())
+                .orElseThrow(() -> new CatalogEditException(CatalogEditException.Code.NOT_FOUND));
+        checkBodyReplacementDuplicate(owner, ownerId, imageId, prepared.sourceDigest());
+        var previous = new LinkedHashMap<TourLanguage, BodyText>();
+        for (var entry : reviewed.entrySet()) {
+            var old = translations.findById(new MediaTranslation.Id(imageId, entry.getKey()));
+            previous.put(entry.getKey(), new BodyText(old.map(text -> text.altText).orElse(""),
+                    old.map(text -> text.caption == null ? "" : text.caption).orElse("")));
+            BodyText text = entry.getValue();
+            if (text.altText().length() > 250 || !ImageMarkers.hasVisibleText(text.altText())
+                    || text.caption().length() > 500) {
+                throw new CatalogEditException(INVALID_VALUE, "body");
+            }
+        }
+        image.recordUpload(prepared, Instant.now());
+        storage.replace(image, prepared);
+        reviewed.forEach((language, text) -> translations.save(new MediaTranslation(image, language,
+                plainText(text.altText()), optionalPlainText(text.caption()))));
+        return Map.copyOf(previous);
+    }
+
     @Transactional(propagation = Propagation.MANDATORY)
     void moveBodyImage(CoverOwner owner, long ownerId, long imageId, int direction) {
         var gallery = bodyImages(owner, ownerId);
@@ -218,13 +260,27 @@ public class MediaService {
     }
 
     public String bodyRevision(CoverOwner owner, long ownerId) {
+        return bodyRevision(owner, ownerId, Map.of());
+    }
+
+    public String bodyRevision(CoverOwner owner, long ownerId, Map<BodyCaptionKey, String> captionOverrides) {
         var snapshot = bodyImages(owner, ownerId).stream()
                 .map(image -> Arrays.asList(image.id, image.displayOrder, image.role, image.sourceSha256,
                         image.modifiedAt, variants.findVariants(image.id),
                         translations.findByIdImageIdOrderByIdLanguage(image.id).stream()
-                                .map(text -> Arrays.asList(text.id.language(), text.altText, text.caption)).toList()))
+                                .map(text -> Arrays.asList(text.id.language(), text.altText,
+                                        captionOverrides.containsKey(new BodyCaptionKey(image.id, text.id.language()))
+                                                ? optionalPlainText(captionOverrides.get(
+                                                new BodyCaptionKey(image.id, text.id.language())))
+                                                : text.caption))
+                                .toList()))
                 .toList();
         return snapshot.isEmpty() ? null : EditorRevision.revision(snapshot);
+    }
+
+    public String bodyCaption(CoverOwner owner, long ownerId, long imageId, TourLanguage language) {
+        return bodyImage(owner, ownerId, imageId, language).map(BodyImage::caption)
+                .orElseThrow(() -> new CatalogEditException(CatalogEditException.Code.NOT_FOUND));
     }
 
     public boolean ownsArticleBodyImage(long articleId, long imageId) {
@@ -381,6 +437,9 @@ public class MediaService {
     public record BodyOwner(CoverOwner owner, long id) {
     }
 
+    public record BodyCaptionKey(long imageId, TourLanguage language) {
+    }
+
     public record CoverState(Optional<VariantMetadata> detail, List<CoverText> publishedText,
                              Optional<String> revision) {
     }
@@ -430,6 +489,13 @@ public class MediaService {
                             String altText, String caption, List<VariantMetadata> variants) {
         public BodyImage {
             variants = List.copyOf(variants);
+        }
+    }
+
+    public record BodyText(String altText, String caption) {
+        public BodyText {
+            altText = plainText(altText);
+            caption = plainText(caption);
         }
     }
 

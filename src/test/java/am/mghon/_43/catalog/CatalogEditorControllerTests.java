@@ -532,11 +532,14 @@ class CatalogEditorControllerTests {
 
     @Test
     void shouldSavePartialTranslationAndRejectStaleEdits() throws Exception {
+        assertTrue(formHtml(TRANSLATION).contains("enctype=\"multipart/form-data\""));
         String revision = revision(TRANSLATION);
         mvc.perform(submit(TRANSLATION).param("revision", revision).param("title", "Walking tour"))
                 .andExpect(redirectedUrl(TRANSLATION));
         verify(tours).saveTranslation(3, TourLanguage.EN, revision,
-                new TranslationCopy("Walking tour", "", "", "", ""), Map.of(), Map.of());
+                new TranslationCopy("Walking tour", "", "", "", ""), Map.of(), Map.of(), null, Map.of());
+        doThrow(new CatalogEditException(STALE_EDIT)).when(tours).saveTranslation(eq(3L), eq(TourLanguage.EN),
+                eq("old"), any(TranslationCopy.class), eq(Map.of()), eq(Map.of()), isNull(), eq(Map.of()));
         mvc.perform(submit(TRANSLATION).param("revision", "old").param("title", "Unsaved copy"))
                 .andExpect(status().isConflict())
                 .andExpect(content().string(containsString("Reload the page")))
@@ -546,6 +549,8 @@ class CatalogEditorControllerTests {
                 .andExpect(content().string(containsString("value=\"Unsaved copy\"")));
         mvc.perform(submit(TRANSLATION).param("title", "No revision"))
                 .andExpect(status().isOk()).andExpect(content().string(containsString("Reload the page")));
+        verify(tours).saveTranslation(3, TourLanguage.EN, "old",
+                new TranslationCopy("Unsaved copy", "", "", "", ""), Map.of(), Map.of(), null, Map.of());
         verifyNoMoreInteractions(tours);
     }
 

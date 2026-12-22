@@ -5,12 +5,10 @@ import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.catalog.TranslationStatus;
 import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.RichText;
-import am.mghon._43.media.ImageMarkers;
-import am.mghon._43.media.InlineImageService;
+import am.mghon._43.media.*;
 import am.mghon._43.media.InlineImageService.GalleryAction;
 import am.mghon._43.media.InlineImageService.GalleryField;
 import am.mghon._43.media.InlineImageService.GalleryResult;
-import am.mghon._43.media.MediaService;
 import am.mghon._43.media.MediaService.CoverChange;
 import am.mghon._43.media.MediaService.CoverState;
 import am.mghon._43.media.MediaUpload.PreparedImage;
@@ -111,9 +109,12 @@ public class BlogEditorService {
     }
 
     private String translationRevision(long articleId, Optional<TranslationValues> values) {
+        return translationRevision(articleId, values, bodyRevision(articleId));
+    }
+
+    private String translationRevision(long articleId, Optional<TranslationValues> values, String bodyRevision) {
         String copyRevision = translationRevision(values);
         var cover = coverRevision(articleId);
-        String bodyRevision = bodyRevision(articleId);
         if (cover.isEmpty() && bodyRevision == null) {
             return copyRevision;
         }
@@ -250,9 +251,27 @@ public class BlogEditorService {
     @Transactional
     void saveTranslation(long id, TourLanguage language, String original, Copy copy,
                          Map<Long, String> submittedAltTexts, Map<Long, String> submittedCaptions) {
+        saveTranslation(id, language, original, copy, submittedAltTexts, submittedCaptions, null, Map.of());
+    }
+
+    @Transactional
+    void saveTranslation(long id, TourLanguage language, String original, Copy copy,
+                         Map<Long, String> submittedAltTexts, Map<Long, String> submittedCaptions,
+                         InlineCaptionConflicts.State captionConflicts, Map<Long, String> captionChoices) {
         BlogArticle article = lockArticle(id);
         var current = currentTranslation(id, language);
-        requireOriginal(original, translationRevision(id, current.map(TranslationValues::from)));
+        String currentRevision = translationRevision(id, current.map(TranslationValues::from));
+        Map<Long, String> captions = submittedCaptions;
+        if (captionConflicts == null) {
+            requireOriginal(original, currentRevision);
+        } else {
+            String normalizedBodyRevision = media.bodyRevision(ARTICLE, id,
+                    inlineImages.captionOverrides(captionConflicts, language));
+            String normalizedRevision = translationRevision(id, current.map(TranslationValues::from),
+                    normalizedBodyRevision);
+            captions = inlineImages.resolveCaptionConflicts(ARTICLE, id, language, original, currentRevision,
+                    normalizedBodyRevision, normalizedRevision, captionConflicts, submittedCaptions, captionChoices);
+        }
         Copy canonical = new Copy(copy.title(), copy.summary(), RichText.sanitize(copy.body()));
         if (ImageMarkers.containsCandidate(canonical.title())) {
             throw new CatalogEditException(INVALID_VALUE, "title");
@@ -262,14 +281,14 @@ public class BlogEditorService {
         }
         var parsedBody = ImageMarkers.parse(canonical.body(), "body");
         if (inlineImages != null) {
-            inlineImages.validateArticleBody(id, language, parsedBody.imageIds(), submittedAltTexts, submittedCaptions,
+            inlineImages.validateArticleBody(id, language, parsedBody.imageIds(), submittedAltTexts, captions,
                     current.map(translation -> translation.status() == PUBLISHED).orElse(false));
         }
         if (current.isEmpty()) {
             translations.save(new BlogTranslation(article, language, canonical.title(), canonical.summary(),
                     canonical.body()));
             if (inlineImages != null) {
-                inlineImages.saveArticleText(id, language, submittedAltTexts, submittedCaptions);
+                inlineImages.saveArticleText(id, language, submittedAltTexts, captions);
             }
             return;
         }
@@ -280,7 +299,7 @@ public class BlogEditorService {
         }
         translation.changeCopy(canonical.title(), canonical.summary(), canonical.body());
         if (inlineImages != null) {
-            inlineImages.saveArticleText(id, language, submittedAltTexts, submittedCaptions);
+            inlineImages.saveArticleText(id, language, submittedAltTexts, captions);
         }
     }
 
@@ -386,6 +405,26 @@ public class BlogEditorService {
                 submittedFields, captions, () -> translations.findByArticleIdOrderByLanguageAsc(id).stream()
                         .map(translation -> new GalleryField(translation.language(), "body", translation.body())).toList(),
                 () -> translationRevision(id, values));
+    }
+
+    @Transactional(readOnly = true)
+    List<GalleryField> publishedBodyFields(long id) {
+        return translations.findByArticleIdOrderByLanguageAsc(id).stream()
+                .filter(translation -> translation.status() == PUBLISHED)
+                .map(translation -> new GalleryField(translation.language(), "body", translation.body())).toList();
+    }
+
+    @Transactional
+    InlineImageService.BodyReplacementResult replaceBodyImage(long id, TourLanguage language, String original,
+                                                              long imageId, String expectedContextRevision,
+                                                              PreparedImage prepared,
+                                                              Map<TourLanguage, BodyReplacementForm.ReviewText> review) {
+        lockArticle(id);
+        var current = currentTranslation(id, language).map(TranslationValues::from);
+        requireOriginal(original, translationRevision(id, current));
+        var commit = inlineImages.replaceBodyImage(ARTICLE, id, imageId, expectedContextRevision, prepared,
+                review, publishedBodyFields(id));
+        return new InlineImageService.BodyReplacementResult(translationRevision(id, current), commit);
     }
 
     record TranslationValues(TranslationStatus status, Copy copy) {

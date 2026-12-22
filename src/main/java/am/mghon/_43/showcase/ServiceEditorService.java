@@ -6,12 +6,10 @@ import am.mghon._43.catalog.TranslationStatus;
 import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.inquiry.InquiryRepository;
-import am.mghon._43.media.ImageMarkers;
-import am.mghon._43.media.InlineImageService;
+import am.mghon._43.media.*;
 import am.mghon._43.media.InlineImageService.GalleryAction;
 import am.mghon._43.media.InlineImageService.GalleryField;
 import am.mghon._43.media.InlineImageService.GalleryResult;
-import am.mghon._43.media.MediaService;
 import am.mghon._43.media.MediaService.CoverChange;
 import am.mghon._43.media.MediaService.CoverState;
 import am.mghon._43.media.MediaUpload.PreparedImage;
@@ -67,7 +65,11 @@ public class ServiceEditorService {
     }
 
     String translationRevision(long id, Optional<TranslationValues> values) {
-        return InlineImageService.withBodyRevision(translationRevision(values), media.bodyRevision(SERVICE, id));
+        return translationRevision(id, values, media.bodyRevision(SERVICE, id));
+    }
+
+    private String translationRevision(long id, Optional<TranslationValues> values, String bodyRevision) {
+        return InlineImageService.withBodyRevision(translationRevision(values), bodyRevision);
     }
 
     private static void requireOriginal(String original, String current) {
@@ -222,9 +224,27 @@ public class ServiceEditorService {
     @Transactional
     void saveTranslation(long id, TourLanguage language, String original, Copy copy,
                          Map<Long, String> altTexts, Map<Long, String> captions) {
+        saveTranslation(id, language, original, copy, altTexts, captions, null, Map.of());
+    }
+
+    @Transactional
+    void saveTranslation(long id, TourLanguage language, String original, Copy copy,
+                         Map<Long, String> altTexts, Map<Long, String> submittedCaptions,
+                         InlineCaptionConflicts.State captionConflicts, Map<Long, String> captionChoices) {
         ServiceTemplate template = lockTemplate(id);
         var current = currentTranslation(id, language);
-        requireOriginal(original, translationRevision(id, current.map(TranslationValues::from)));
+        var currentValues = current.map(TranslationValues::from);
+        String currentRevision = translationRevision(id, currentValues);
+        Map<Long, String> captions = submittedCaptions;
+        if (captionConflicts == null) {
+            requireOriginal(original, currentRevision);
+        } else {
+            String normalizedBodyRevision = media.bodyRevision(SERVICE, id,
+                    inlineImages.captionOverrides(captionConflicts, language));
+            String normalizedRevision = translationRevision(id, currentValues, normalizedBodyRevision);
+            captions = inlineImages.resolveCaptionConflicts(SERVICE, id, language, original, currentRevision,
+                    normalizedBodyRevision, normalizedRevision, captionConflicts, submittedCaptions, captionChoices);
+        }
         copy = copy.sanitized();
         var parsedDescription = validateMarkers(copy);
         inlineImages.validateBody(SERVICE, id, language, parsedDescription.imageIds(), altTexts, captions,
@@ -326,6 +346,27 @@ public class ServiceEditorService {
                         .map(translation -> new GalleryField(translation.language(), "description", translation.description()))
                         .toList(),
                 () -> translationRevision(id, values));
+    }
+
+    @Transactional(readOnly = true)
+    List<GalleryField> publishedBodyFields(long id) {
+        return translations.findByTemplateIdOrderByLanguageAsc(id).stream()
+                .filter(translation -> translation.status() == PUBLISHED)
+                .map(translation -> new GalleryField(translation.language(), "description", translation.description()))
+                .toList();
+    }
+
+    @Transactional
+    InlineImageService.BodyReplacementResult replaceBodyImage(long id, TourLanguage language, String original,
+                                                              long imageId, String expectedContextRevision,
+                                                              PreparedImage prepared,
+                                                              Map<TourLanguage, BodyReplacementForm.ReviewText> review) {
+        lockTemplate(id);
+        var current = currentTranslation(id, language).map(TranslationValues::from);
+        requireOriginal(original, translationRevision(id, current));
+        var commit = inlineImages.replaceBodyImage(SERVICE, id, imageId, expectedContextRevision, prepared,
+                review, publishedBodyFields(id));
+        return new InlineImageService.BodyReplacementResult(translationRevision(id, current), commit);
     }
 
     private ServiceTemplate lockTemplate(long id) {
