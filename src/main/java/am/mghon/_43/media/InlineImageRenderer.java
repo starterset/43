@@ -7,11 +7,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.TreeMap;
+import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -74,7 +70,8 @@ public class InlineImageRenderer {
                 .collect(java.util.stream.Collectors.joining(", "));
 
         var figure = new Element("figure").addClass("rich-text-figure");
-        var link = new Element("a").addClass("rich-text-image-link").attr("href", largest.publicUrl());
+        var link = new Element("a").addClass("rich-text-image-link design-focus")
+                .attr("data-gallery-image", "").attr("href", largest.publicUrl());
         var img = new Element("img").attr("src", preview.publicUrl()).attr("srcset", srcset)
                 .attr("sizes", "(min-width: 48rem) 48rem, 100vw")
                 .attr("width", Integer.toString(preview.width())).attr("height", Integer.toString(preview.height()))

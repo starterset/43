@@ -39,6 +39,7 @@ class BlogController {
         media.articleCover(id).ifPresent(cover -> {
             model.addAttribute("cover", cover);
             model.addAttribute("coverAlt", media.altText(cover.imageId(), article.language()));
+            model.addAttribute("coverCaption", media.coverCaption(cover.imageId(), article.language()));
         });
         model.addAttribute("bodyHtml", inlineImages.renderArticleBody(id, article.language(), article.body()));
         return "blog-detail";

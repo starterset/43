@@ -33,6 +33,7 @@ import java.util.regex.Pattern;
 import static am.mghon._43.catalog.TourLanguage.*;
 import static am.mghon._43.catalog.TranslationStatus.PUBLISHED;
 import static am.mghon._43.catalog.TranslationStatus.WITHDRAWN;
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
@@ -242,11 +243,61 @@ class ServiceShowcaseTests {
                         "/callback?serviceId=" + visa.id() + "&amp;lang=en\">Request a callback</a>")));
     }
 
+    private static MediaUpload.PreparedImage coverImage(String sourceDigest) {
+        byte[] bytes = inlineBytes();
+        return new MediaUpload.PreparedImage(bytes.length, sourceDigest, false, List.of(
+                new MediaUpload.Variant(MediaVariantKind.SMALL, 320, 180, 80, bytes),
+                new MediaUpload.Variant(MediaVariantKind.CARD, 640, 360, 80, bytes),
+                new MediaUpload.Variant(MediaVariantKind.DETAIL, 1280, 720, 80, bytes)), null);
+    }
+
     private static MediaUpload.PreparedImage inlineImage(String sourceDigest) {
         byte[] bytes = inlineBytes();
         return new MediaUpload.PreparedImage(bytes.length, sourceDigest, false, List.of(
                 new MediaUpload.Variant(MediaVariantKind.INLINE_SMALL, 640, 800, 80, bytes),
                 new MediaUpload.Variant(MediaVariantKind.INLINE, 1280, 1600, 80, bytes)), null);
+    }
+
+    @Test
+    void shouldOpenAnExplicitCoverBeforePublishedInlineImagesAndKeepDirectLinks() throws Exception {
+        var visa = templates.save(new ServiceTemplate("visa", 0));
+        var translation = publish(visa, EN, "Visa");
+        var russian = publish(visa, RU, "Виза");
+        long imageId = media.addBodyImage(MediaService.CoverOwner.SERVICE, visa.id(), EN,
+                inlineImage("c".repeat(64)), "Visa document checklist", "Keep documents together");
+        long russianImageId = media.addBodyImage(MediaService.CoverOwner.SERVICE, visa.id(), RU,
+                inlineImage("7".repeat(64)), "Список документов", "Соберите документы вместе");
+        translation.changeCopy(translation.title(), translation.summary(),
+                "<p>Prepare for the appointment.</p><p>[image:" + imageId + "]</p>", translation.callToAction());
+        russian.changeCopy(russian.title(), russian.summary(),
+                "<p>Подготовьте документы.</p><p>[image:" + russianImageId + "]</p>", russian.callToAction());
+        media.addCover(MediaService.CoverOwner.SERVICE, visa.id(), coverImage("d".repeat(64)));
+
+        var page = Jsoup.parse(mvc.perform(get("/services/{id}", visa.id()).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        var links = page.select("main article a[data-gallery-image]");
+
+        assertThat(links).hasSize(2);
+        assertThat(links.get(0).attr("href")).contains("/detail/");
+        assertThat(links.get(1).attr("href")).contains("/inline/");
+        assertThat(links.get(1).attr("href")).startsWith("/media/");
+        assertThat(requireNonNull(links.get(1).selectFirst("img")).attr("alt"))
+                .isEqualTo("Visa document checklist");
+        assertThat(requireNonNull(page.selectFirst("figure.rich-text-figure figcaption")).text())
+                .isEqualTo("Keep documents together");
+        assertThat(page.select("dialog[data-gallery-dialog]")).hasSize(1);
+        assertThat(page.select("dialog [data-gallery-position].image-lightbox-position[aria-live=polite]")).hasSize(1);
+        assertThat(page.select("script[src=/assets/inline-lightbox.js]")).hasSize(1);
+
+        var russianPage = Jsoup.parse(mvc.perform(get("/services/{id}", visa.id()).param("lang", "ru"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        var russianFigure = russianPage.select("figure.rich-text-figure").last();
+        assertThat(russianFigure).isNotNull();
+        assertThat(requireNonNull(russianFigure.selectFirst("img")).attr("alt")).isEqualTo("Список документов");
+        assertThat(requireNonNull(russianFigure.selectFirst("figcaption")).text())
+                .isEqualTo("Соберите документы вместе");
+        assertThat(requireNonNull(russianPage.selectFirst("dialog[data-gallery-dialog]"))
+                .attr("data-gallery-position-format")).isEqualTo("Изображение {0} из {1}");
     }
 
     @Test

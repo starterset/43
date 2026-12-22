@@ -50,6 +50,17 @@ interface MediaVariantRepository extends JpaRepository<MediaVariant, Long> {
             """)
     Optional<MediaService.VariantMetadata> findArticleCover(long articleId, MediaImage.Role role, MediaVariantKind kind);
 
+    @Query(METADATA + """
+            where image.serviceTemplateId = :serviceId and image.role = :role and variant.kind = :kind
+            """)
+    Optional<MediaService.VariantMetadata> findServiceCover(long serviceId, MediaImage.Role role,
+                                                            MediaVariantKind kind);
+
+    @Query(METADATA + """
+            where image.tourTemplateId = :tourId and image.role = :role and variant.kind = :kind
+            """)
+    Optional<MediaService.VariantMetadata> findTourCover(long tourId, MediaImage.Role role, MediaVariantKind kind);
+
     @Query("""
             select new am.mghon._43.media.MediaService$CoverCandidate(
                 image.blogArticleId, image.id, variant.kind, payload.id, payload.sha256,

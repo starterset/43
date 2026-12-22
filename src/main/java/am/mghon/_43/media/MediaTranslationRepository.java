@@ -15,4 +15,10 @@ interface MediaTranslationRepository extends JpaRepository<MediaTranslation, Med
             where translation.id.imageId = :imageId and translation.id.language = :language
             """)
     Optional<String> findAlt(long imageId, TourLanguage language);
+
+    @Query("""
+            select coalesce(translation.caption, '') from MediaTranslation translation
+            where translation.id.imageId = :imageId and translation.id.language = :language
+            """)
+    Optional<String> findCaption(long imageId, TourLanguage language);
 }

@@ -1,6 +1,7 @@
 package am.mghon._43.showcase;
 
 import am.mghon._43.media.InlineImageService;
+import am.mghon._43.media.MediaService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -16,10 +17,13 @@ import java.util.Locale;
 class ServiceShowcaseController {
     private final ServiceShowcaseService showcase;
     private final InlineImageService inlineImages;
+    private final MediaService media;
 
-    ServiceShowcaseController(ServiceShowcaseService showcase, InlineImageService inlineImages) {
+    ServiceShowcaseController(ServiceShowcaseService showcase, InlineImageService inlineImages,
+                              MediaService media) {
         this.showcase = showcase;
         this.inlineImages = inlineImages;
+        this.media = media;
     }
 
     @GetMapping
@@ -32,6 +36,11 @@ class ServiceShowcaseController {
     String detail(@PathVariable long id, Locale locale, Model model) {
         var service = showcase.detail(id, locale)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        media.serviceCover(id).ifPresent(cover -> {
+            model.addAttribute("cover", cover);
+            model.addAttribute("coverAlt", media.altText(cover.imageId(), service.language()));
+            model.addAttribute("coverCaption", media.coverCaption(cover.imageId(), service.language()));
+        });
         model.addAttribute("service", new ServiceShowcaseService.ServiceDetail(service.id(), service.language(),
                 service.title(), inlineImages.renderServiceDescription(service.id(), service.language(), service.description()),
                 service.callToAction()));

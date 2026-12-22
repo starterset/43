@@ -6,3 +6,47 @@
     <span aria-hidden="true" class="flex aspect-video w-full items-center justify-center bg-obsidian text-white"
           th:if="${cover == null}" th:text="#{home.tours.coverFallback}"></span>
 </th:block>
+
+<th:block th:fragment="galleryCover(cover, altText, caption)" xmlns:th="http://www.thymeleaf.org">
+    <figure class="image-gallery-cover rich-text-figure">
+        <a class="rich-text-image-link design-focus" data-gallery-image
+           th:aria-label="${altText != null and !#strings.isEmpty(altText)} ? ${altText} : #{media.lightbox.open}"
+           th:href="${cover.publicUrl()}">
+            <img class="w-full" decoding="async" th:alt="${altText}" th:height="${cover.height()}"
+                 th:src="${cover.publicUrl()}" th:width="${cover.width()}">
+        </a>
+        <figcaption th:if="${caption != null and !caption.isBlank()}" th:text="${caption}"></figcaption>
+    </figure>
+</th:block>
+
+<th:block th:fragment="lightbox" xmlns:th="http://www.thymeleaf.org">
+    <dialog aria-labelledby="gallery-dialog-title" class="image-lightbox" data-gallery-dialog
+            th:attr="data-gallery-position-format=#{media.lightbox.position}">
+        <div class="image-lightbox-content">
+            <div class="image-lightbox-toolbar">
+                <h2 class="image-lightbox-visually-hidden" id="gallery-dialog-title"
+                    th:text="#{media.lightbox.title}"></h2>
+                <button class="image-lightbox-control" data-gallery-close
+                        th:aria-label="#{media.lightbox.close}" type="button">×
+                </button>
+            </div>
+            <div class="image-lightbox-stage">
+                <button class="image-lightbox-control" data-gallery-previous hidden
+                        th:aria-label="#{media.lightbox.previous}" type="button">
+                    <span aria-hidden="true">←</span>
+                </button>
+                <figure class="image-lightbox-figure">
+                    <img alt="" class="image-lightbox-image" data-gallery-current-image>
+                    <figcaption aria-atomic="true" aria-live="polite" class="image-lightbox-caption"
+                                data-gallery-current-caption hidden></figcaption>
+                </figure>
+                <button class="image-lightbox-control" data-gallery-next hidden
+                        th:aria-label="#{media.lightbox.next}" type="button">
+                    <span aria-hidden="true">→</span>
+                </button>
+            </div>
+            <p aria-atomic="true" aria-live="polite" class="image-lightbox-position"
+               data-gallery-position></p>
+        </div>
+    </dialog>
+</th:block>

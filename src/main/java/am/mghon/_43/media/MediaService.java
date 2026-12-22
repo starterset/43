@@ -357,6 +357,14 @@ public class MediaService {
         return variants.findArticleCover(articleId, MediaImage.Role.COVER, MediaVariantKind.DETAIL);
     }
 
+    public Optional<VariantMetadata> serviceCover(long serviceId) {
+        return variants.findServiceCover(serviceId, MediaImage.Role.COVER, MediaVariantKind.DETAIL);
+    }
+
+    public Optional<VariantMetadata> tourCover(long tourId) {
+        return variants.findTourCover(tourId, MediaImage.Role.COVER, MediaVariantKind.DETAIL);
+    }
+
     public Map<Long, PublicCover> articleCovers(List<Long> articleIds) {
         return publicCovers(articleIds, ids -> variants.findArticleCovers(ids, MediaImage.Role.COVER,
                 MediaVariantKind.DETAIL));
@@ -450,6 +458,10 @@ public class MediaService {
 
     public String altText(long imageId, TourLanguage language) {
         return translations.findAlt(imageId, language).orElse("");
+    }
+
+    public String coverCaption(long imageId, TourLanguage language) {
+        return translations.findCaption(imageId, language).orElse("");
     }
 
     public record CoverText(TourLanguage language, String altText, String caption) {

@@ -8,8 +8,8 @@ import java.util.List;
 
 import static am.mghon._43.media.MediaVariantKind.INLINE;
 import static am.mghon._43.media.MediaVariantKind.INLINE_SMALL;
-import static org.assertj.core.api.Assertions.assertThat;
 import static java.util.Objects.requireNonNull;
+import static org.assertj.core.api.Assertions.assertThat;
 
 class InlineImageRendererTests {
     private final InlineImageRenderer renderer = new InlineImageRenderer();
@@ -31,6 +31,7 @@ class InlineImageRendererTests {
         assertThat(img.attr("src")).isEqualTo(small.publicUrl());
         assertThat(img.attr("srcset")).isEqualTo(small.publicUrl() + " 640w");
         assertThat(link.attr("href")).isEqualTo(large.publicUrl());
+        assertThat(link.hasAttr("data-gallery-image")).isTrue();
         assertThat(img.attr("alt")).isEqualTo("A \"view\" <script>");
         assertThat(figure.select("script")).isEmpty();
         assertThat(requireNonNull(figure.selectFirst("figcaption")).text())

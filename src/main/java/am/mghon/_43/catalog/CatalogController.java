@@ -1,7 +1,7 @@
 package am.mghon._43.catalog;
 
 import am.mghon._43.media.InlineImageService;
-
+import am.mghon._43.media.MediaService;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -26,11 +26,14 @@ public class CatalogController {
     private final CatalogService catalog;
     private final CatalogPricing pricing;
     private final InlineImageService inlineImages;
+    private final MediaService media;
 
-    public CatalogController(CatalogService catalog, CatalogPricing pricing, InlineImageService inlineImages) {
+    public CatalogController(CatalogService catalog, CatalogPricing pricing, InlineImageService inlineImages,
+                             MediaService media) {
         this.catalog = catalog;
         this.pricing = pricing;
         this.inlineImages = inlineImages;
+        this.media = media;
     }
 
     private static ResponseEntity<byte[]> cover(DestinationCover cover) {
@@ -95,6 +98,12 @@ public class CatalogController {
         var tour = catalog.detail(id, locale)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         var language = TourLanguage.fromLocale(locale);
+        var galleryCover = media.tourCover(id);
+        model.addAttribute("galleryCover", galleryCover.orElse(null));
+        galleryCover.ifPresent(cover -> {
+            model.addAttribute("galleryCoverAlt", media.altText(cover.imageId(), language));
+            model.addAttribute("galleryCoverCaption", media.coverCaption(cover.imageId(), language));
+        });
         model.addAttribute("tour", new CatalogService.TourDetail(tour.id(), tour.title(), tour.summary(),
                 tour.whomItSuits(), tour.pace(),
                 inlineImages.renderTourField(id, language, tour.signatureExperience()),

@@ -3,12 +3,15 @@
 <head th:replace="~{layout :: head(${service.title})}"></head>
 <body th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
 <th:block th:replace="~{layout :: header(${'/services/' + service.id}, 'main-content')}"></th:block>
-<main class="design-container design-body py-12 wrap-anywhere" id="main-content" tabindex="-1">
+<main class="design-container design-body py-12 wrap-anywhere" data-image-gallery id="main-content" tabindex="-1">
     <div class="mx-auto max-w-reading space-y-8">
         <a class="design-focus underline" th:href="@{/services(lang=${#locale.language})}"
            th:text="#{services.back}"></a>
         <article class="max-w-reading space-y-6">
             <h1 class="display-heading text-headline" th:text="${service.title}"></h1>
+            <th:block th:if="${cover != null}">
+                <th:block th:replace="~{media :: galleryCover(${cover}, ${coverAlt}, ${coverCaption})}"></th:block>
+            </th:block>
             <div class="rich-text" th:utext="${service.description}"></div>
             <div class="design-card surface-alabaster space-y-4">
                 <div class="rich-text" th:utext="${service.callToAction}"></div>
@@ -17,6 +20,8 @@
             </div>
         </article>
     </div>
+    <th:block th:replace="~{media :: lightbox}"></th:block>
+    <script defer th:src="@{/assets/inline-lightbox.js}"></script>
 </main>
 <footer th:replace="~{layout :: publicFooter}"></footer>
 </body>

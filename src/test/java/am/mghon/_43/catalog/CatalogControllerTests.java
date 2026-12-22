@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -379,11 +380,53 @@ class CatalogControllerTests {
                 .andExpect(content().string(not(containsString("Request a quote"))));
     }
 
+    private static MediaUpload.PreparedImage coverImage(String sourceDigest) {
+        byte[] bytes = {1, 2, 3, 4};
+        return new MediaUpload.PreparedImage(bytes.length, sourceDigest, false, List.of(
+                new MediaUpload.Variant(MediaVariantKind.SMALL, 320, 180, 80, bytes),
+                new MediaUpload.Variant(MediaVariantKind.CARD, 640, 360, 80, bytes),
+                new MediaUpload.Variant(MediaVariantKind.DETAIL, 1280, 720, 80, bytes)), null);
+    }
+
+    @Test
+    void shouldKeepTourCountryAndBrandedFallbacksOutsideTheLightboxGallery() throws Exception {
+        destination.update(destination.names(), destination.displayOrder(),
+                new DestinationCover(new byte[]{1}, "image/jpeg", 480, 320));
+        countries.saveAndFlush(destination);
+        media.addCover(MediaService.CoverOwner.COUNTRY, destination.id(), coverImage("e".repeat(64)));
+        var countryFallback = Jsoup.parse(mvc.perform(get("/tours/{id}", fixtures.fullMonth().id()).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(countryFallback.select("main a[data-gallery-image]")).isEmpty();
+        assertThat(countryFallback.select("main img[src^=/media/]")).hasSize(1);
+
+        media.changeCountryCover(destination.id(), null);
+        destination.update(destination.names(), destination.displayOrder(), null);
+        countries.saveAndFlush(destination);
+        var brandedFallback = Jsoup.parse(mvc.perform(get("/tours/{id}", fixtures.fullMonth().id()).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(brandedFallback.select("main a[data-gallery-image]")).isEmpty();
+        assertThat(brandedFallback.select("main span[aria-hidden=true]")).isNotEmpty();
+    }
+
     private static MediaUpload.PreparedImage inlineImage(String sourceDigest) {
         byte[] bytes = {1, 2, 3, 4};
         return new MediaUpload.PreparedImage(bytes.length, sourceDigest, false, List.of(
                 new MediaUpload.Variant(MediaVariantKind.INLINE_SMALL, 640, 800, 80, bytes),
                 new MediaUpload.Variant(MediaVariantKind.INLINE, 1280, 1600, 80, bytes)), null);
+    }
+
+    @Test
+    void shouldExposeAnExplicitTourCoverAsAHighQualityGalleryLink() throws Exception {
+        long id = fixtures.fullMonth().id();
+        media.addCover(MediaService.CoverOwner.TOUR, id, coverImage("f".repeat(64)));
+
+        var page = Jsoup.parse(mvc.perform(get("/tours/{id}", id).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        var link = page.selectFirst("main a[data-gallery-image]");
+
+        assertThat(link).isNotNull();
+        assertThat(requireNonNull(link).attr("href")).contains("/detail/");
+        assertThat(page.select("dialog[data-gallery-dialog]")).hasSize(1);
     }
 
     @Test
@@ -590,7 +633,7 @@ class CatalogControllerTests {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         var document = Jsoup.parse(html);
         assertThat(document.select("figure.rich-text-figure")).hasSize(2);
-        assertThat(document.select("figure img").eachAttr("alt"))
+        assertThat(document.select("figure.rich-text-figure img").eachAttr("alt"))
                 .containsExactly("Summit viewpoint", "Forest trail");
         assertThat(document.text()).doesNotContain("[image:");
     }

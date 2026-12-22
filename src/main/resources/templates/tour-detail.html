@@ -3,7 +3,7 @@
 <head th:replace="~{layout :: head(${tour.title})}"></head>
 <body th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
 <th:block th:replace="~{layout :: header(${'/tours/' + tour.id}, 'main-content')}"></th:block>
-<main class="design-container design-body py-12 wrap-anywhere" id="main-content" tabindex="-1">
+<main class="design-container design-body py-12 wrap-anywhere" data-image-gallery id="main-content" tabindex="-1">
     <div class="mx-auto max-w-reading space-y-8">
         <nav th:aria-label="#{catalog.breadcrumbs}">
             <ol class="flex flex-wrap gap-x-2 gap-y-1 text-small" role="list">
@@ -14,7 +14,13 @@
             </ol>
         </nav>
         <div class="overflow-hidden rounded-panel bg-obsidian/10">
-            <th:block th:replace="~{media :: cover(${tour.cover}, true)}"></th:block>
+            <th:block th:if="${galleryCover != null}">
+                <th:block
+                        th:replace="~{media :: galleryCover(${galleryCover}, ${galleryCoverAlt}, ${galleryCoverCaption})}"></th:block>
+            </th:block>
+            <th:block th:unless="${galleryCover != null}">
+                <th:block th:replace="~{media :: cover(${tour.cover}, true)}"></th:block>
+            </th:block>
         </div>
         <header class="space-y-4">
             <h1 class="display-heading text-headline" th:text="${tour.title}"></h1>
@@ -83,6 +89,8 @@
         </dl>
     </div>
     <script defer th:src="@{/assets/tour-price.js}"></script>
+    <th:block th:replace="~{media :: lightbox}"></th:block>
+    <script defer th:src="@{/assets/inline-lightbox.js}"></script>
 </main>
 <footer th:replace="~{layout :: publicFooter}"></footer>
 </body>

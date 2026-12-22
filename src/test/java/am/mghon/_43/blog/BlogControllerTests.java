@@ -657,6 +657,20 @@ class BlogControllerTests {
         return requireNonNull(Jsoup.parse(html).selectFirst("img[src^=/media/]")).attr("src");
     }
 
+    @Test
+    void shouldExposeAnArticleCoverAsADirectHighQualityGalleryLink() throws Exception {
+        String shared = publishedArticleWithCover(EN);
+        var page = Jsoup.parse(mvc.perform(get(publicArticlePath(shared)).cookie(new Cookie("language", "en")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        var coverLink = page.selectFirst("article a[data-gallery-image]");
+
+        assertThat(coverLink).isNotNull();
+        assertThat(requireNonNull(coverLink).attr("href")).isEqualTo(publicCoverUrl(shared));
+        assertThat(requireNonNull(coverLink.selectFirst("img")).attr("alt")).isEmpty();
+        assertThat(coverLink.attr("aria-label")).isEqualTo("Open image viewer");
+        assertThat(page.select("dialog[data-gallery-dialog]")).hasSize(1);
+    }
+
     private String publishedArticleWithCover(TourLanguage... languages) throws Exception {
         var file = coverFile(false);
         var preview = coverPreview(EDITOR, file, DATE, "");
