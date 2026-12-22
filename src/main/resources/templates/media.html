@@ -41,6 +41,10 @@
                 </button>
                 <figure class="image-lightbox-figure">
                     <img alt="" class="image-lightbox-image" data-gallery-current-image>
+                    <p aria-atomic="true" aria-live="polite" class="image-lightbox-error"
+                       data-gallery-image-error hidden th:text="#{media.lightbox.load.failure}"></p>
+                    <button class="image-lightbox-control image-lightbox-retry" data-gallery-retry hidden
+                            th:text="#{media.lightbox.retry}" type="button"></button>
                     <figcaption aria-atomic="true" aria-live="polite" class="image-lightbox-caption"
                                 data-gallery-current-caption hidden></figcaption>
                 </figure>

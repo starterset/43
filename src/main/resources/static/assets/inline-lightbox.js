@@ -6,9 +6,11 @@
         return;
     }
 
-    const image = dialog.querySelector("[data-gallery-current-image]");
+    let image = dialog.querySelector("[data-gallery-current-image]");
     const caption = dialog.querySelector("[data-gallery-current-caption]");
     const position = dialog.querySelector("[data-gallery-position]");
+    const imageError = dialog.querySelector("[data-gallery-image-error]");
+    const retryButton = dialog.querySelector("[data-gallery-retry]");
     const closeButton = dialog.querySelector("[data-gallery-close]");
     const previousButton = dialog.querySelector("[data-gallery-previous]");
     const nextButton = dialog.querySelector("[data-gallery-next]");
@@ -16,7 +18,7 @@
     const shareStatus = dialog.querySelector("[data-gallery-share-status]");
     const shareFallback = dialog.querySelector("[data-gallery-share-fallback]");
     const shareLink = dialog.querySelector("[data-gallery-share-link]");
-    if (!image || !caption || !position || !closeButton || !previousButton || !nextButton
+    if (!image || !caption || !position || !imageError || !retryButton || !closeButton || !previousButton || !nextButton
         || !shareButton || !shareStatus || !shareFallback || !shareLink) {
         return;
     }
@@ -28,6 +30,9 @@
     let returnScrollY = null;
     let hasLightboxEntry = false;
     let swipeStart = null;
+    let currentImageRequest = 0;
+    const preloadedImageIds = new Set();
+    const preloadedImages = new Map();
 
     function imageIdFor(source) {
         if (!source) {
@@ -95,15 +100,76 @@
         shareLink.select();
     }
 
+    function preloadAdjacentImages() {
+        const connection = navigator.connection;
+        if (galleryItems.length < 2 || connection?.saveData
+            || ["slow-2g", "2g", "3g"].includes(connection?.effectiveType)) {
+            return;
+        }
+
+        const currentImageId = imageIdFor(galleryItems[currentIndex]);
+        const neighborIndices = [
+            (currentIndex - 1 + galleryItems.length) % galleryItems.length,
+            (currentIndex + 1) % galleryItems.length
+        ];
+        const seenNeighborIds = new Set();
+        for (const neighborIndex of neighborIndices) {
+            const source = galleryItems[neighborIndex];
+            const imageId = imageIdFor(source);
+            if (neighborIndex === currentIndex || !imageId || imageId === currentImageId
+                || seenNeighborIds.has(imageId) || preloadedImageIds.has(imageId)) {
+                continue;
+            }
+            seenNeighborIds.add(imageId);
+            try {
+                const preload = new Image();
+                preload.fetchPriority = "low";
+                preloadedImageIds.add(imageId);
+                preloadedImages.set(imageId, preload);
+                preload.src = source.href;
+            } catch {
+                preloadedImageIds.delete(imageId);
+                preloadedImages.delete(imageId);
+            }
+        }
+    }
+
     function render(index) {
         currentIndex = (index + galleryItems.length) % galleryItems.length;
+        swipeStart = null;
         const source = galleryItems[currentIndex];
         const thumbnail = source.querySelector("img");
         const figure = source.closest("figure");
         const text = figure?.querySelector("figcaption")?.textContent.trim() || "";
 
+        const requestId = ++currentImageRequest;
+        const requestedImage = document.createElement("img");
+        requestedImage.className = "image-lightbox-image";
+        requestedImage.dataset.galleryCurrentImage = "";
+        requestedImage.alt = thumbnail?.alt || "";
+        requestedImage.hidden = true;
+        requestedImage.addEventListener("load", () => {
+            if (requestId !== currentImageRequest || galleryItems[currentIndex] !== source) {
+                return;
+            }
+            requestedImage.hidden = false;
+            imageError.hidden = true;
+            retryButton.hidden = true;
+            preloadAdjacentImages();
+        });
+        requestedImage.addEventListener("error", () => {
+            if (requestId !== currentImageRequest || galleryItems[currentIndex] !== source) {
+                return;
+            }
+            requestedImage.hidden = true;
+            imageError.hidden = false;
+            retryButton.hidden = false;
+        });
+        image.replaceWith(requestedImage);
+        image = requestedImage;
+        imageError.hidden = true;
+        retryButton.hidden = true;
         image.src = source.href;
-        image.alt = thumbnail?.alt || "";
         caption.textContent = text;
         caption.hidden = text.length === 0;
         const format = dialog.dataset.galleryPositionFormat || "{0} of {1}";
@@ -218,13 +284,16 @@
 
     dialog.addEventListener("click", event => {
         const control = event.target instanceof Element
-            ? event.target.closest("[data-gallery-close], [data-gallery-previous], [data-gallery-next]") : null;
+            ? event.target.closest("[data-gallery-close], [data-gallery-previous], [data-gallery-next], [data-gallery-retry]")
+            : null;
         if (control === closeButton) {
             closeFromHistory();
         } else if (control === previousButton) {
             move(-1);
         } else if (control === nextButton) {
             move(1);
+        } else if (control === retryButton && currentIndex >= 0) {
+            render(currentIndex);
         }
     });
 
@@ -262,7 +331,10 @@
         }
     });
 
-    image.addEventListener("pointerdown", event => {
+    dialog.addEventListener("pointerdown", event => {
+        if (event.target !== image) {
+            return;
+        }
         if (event.pointerType === "touch" && event.isPrimary) {
             swipeStart = {x: event.clientX, y: event.clientY, pointerId: event.pointerId};
         } else if (!event.isPrimary) {
@@ -270,8 +342,8 @@
         }
     });
 
-    image.addEventListener("pointerup", event => {
-        if (!swipeStart || event.pointerId !== swipeStart.pointerId) {
+    dialog.addEventListener("pointerup", event => {
+        if (event.target !== image || !swipeStart || event.pointerId !== swipeStart.pointerId) {
             return;
         }
         const deltaX = event.clientX - swipeStart.x;
@@ -282,7 +354,7 @@
         }
     });
 
-    image.addEventListener("pointercancel", () => {
+    dialog.addEventListener("pointercancel", () => {
         swipeStart = null;
     });
 
@@ -290,8 +362,11 @@
         if (dialog.open) {
             return;
         }
+        currentImageRequest += 1;
         image.removeAttribute("src");
         image.alt = "";
+        imageError.hidden = true;
+        retryButton.hidden = true;
         caption.textContent = "";
         caption.hidden = true;
         position.textContent = "";

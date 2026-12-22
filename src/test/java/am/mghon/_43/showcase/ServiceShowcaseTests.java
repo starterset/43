@@ -295,6 +295,12 @@ class ServiceShowcaseTests {
         assertThat(requireNonNull(page.selectFirst("dialog [data-gallery-share-status]"))
                 .attr("data-copy-failure"))
                 .isEqualTo("Could not copy the photo link. Select the link below to copy it manually.");
+        var imageError = requireNonNull(page.selectFirst("dialog [data-gallery-image-error]"));
+        assertThat(imageError.text()).isEqualTo("Could not load this image. Please try again.");
+        assertThat(imageError.hasAttr("hidden")).isTrue();
+        var retryButton = requireNonNull(page.selectFirst("dialog [data-gallery-retry]"));
+        assertThat(retryButton.text()).isEqualTo("Retry");
+        assertThat(retryButton.hasAttr("hidden")).isTrue();
         assertThat(page.select("dialog [data-gallery-share-fallback][hidden] input[readonly]")).hasSize(1);
         assertThat(page.select("script[src=/assets/inline-lightbox.js]")).hasSize(1);
 
@@ -311,6 +317,10 @@ class ServiceShowcaseTests {
                 .isEqualTo("Поделиться фотографией");
         assertThat(requireNonNull(russianPage.selectFirst("dialog [data-gallery-share-status]"))
                 .attr("data-copy-success")).isEqualTo("Ссылка на фотографию скопирована в буфер обмена.");
+        assertThat(requireNonNull(russianPage.selectFirst("dialog [data-gallery-image-error]")).text())
+                .isEqualTo("Не удалось загрузить изображение. Попробуйте ещё раз.");
+        assertThat(requireNonNull(russianPage.selectFirst("dialog [data-gallery-retry]")).text())
+                .isEqualTo("Повторить");
 
         var armenianPage = Jsoup.parse(mvc.perform(get("/services/{id}", visa.id()).param("lang", "hy"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
@@ -318,6 +328,10 @@ class ServiceShowcaseTests {
                 .isEqualTo("Կիսվել լուսանկարով");
         assertThat(requireNonNull(armenianPage.selectFirst("dialog [data-gallery-share-status]"))
                 .attr("data-share-failure")).isEqualTo("Չհաջողվեց կիսվել լուսանկարի հղմամբ։");
+        assertThat(requireNonNull(armenianPage.selectFirst("dialog [data-gallery-image-error]")).text())
+                .isEqualTo("Չհաջողվեց բեռնել պատկերը։ Խնդրում ենք կրկին փորձել։");
+        assertThat(requireNonNull(armenianPage.selectFirst("dialog [data-gallery-retry]")).text())
+                .isEqualTo("Կրկին փորձել");
     }
 
     @Test
