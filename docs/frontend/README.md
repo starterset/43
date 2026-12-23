@@ -29,7 +29,7 @@ next to the fonts in `static/assets`. The design reuses the existing Noto Sans A
 Latin and Cyrillic headlines have dedicated italic faces. Armenian emphasis uses browser-synthesized italic
 from the upright Noto Serif Armenian face. Font requests follow the rendered scripts and styles.
 
-Use [logo.jpg](../../src/main/resources/static/assets/logo.jpg) for the linked home mark and
+Use [43.webp](../../src/main/resources/static/assets/43.webp) for the linked home mark and
 the [homepage landscape](../../src/main/resources/static/assets/home-landscape.webp) with its credit. Editors supply
 rights-cleared destination covers. Use closely spaced tiles with readable labels on covers and a branded text fallback.
 Reserve image dimensions and lazy-load below-the-fold covers. See

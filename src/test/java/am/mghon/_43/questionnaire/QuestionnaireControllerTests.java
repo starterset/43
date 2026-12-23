@@ -325,7 +325,7 @@ class QuestionnaireControllerTests {
         fixture.load();
         int heroBytes = responseBytes("/assets/home-landscape.webp");
         int assetBytes = heroBytes + responseBytes("/assets/tailwind.css") + responseBytes("/assets/htmx.min.js")
-                + responseBytes("/assets/logo.jpg") + responseBytes("/assets/site-header.js")
+                + responseBytes("/assets/43.webp") + responseBytes("/assets/site-header.js")
                 + responseBytes("/assets/plus-jakarta-sans-latin-wght-normal.woff2")
                 + responseBytes("/assets/flag-hy.png") + responseBytes("/assets/flag-en.png")
                 + responseBytes("/assets/flag-ru.png");
