@@ -40,7 +40,9 @@ acceptance checks at the current baseline. Record the revision, commands or brow
 failures against the [historical baseline](CONTRACT.md#recorded-frontend-test-failures). Keep M1 blocked while any
 F1–F5 acceptance remains unverified. Existing F6 public-page and F7 staff-page work, including Ember Banner, workspace
 navigation and rich-text fixes, carries forward. Integrate the media changes into F6 and F7 and record the integrated
-acceptance evidence before starting F8.
+acceptance evidence before starting F8. F7 includes the [staff UI and workflow redesign](staff-ui-consistency-plan.md).
+Complete the [external identifier milestone](#external-identifiers) before S1. Deliver S1–S7 in dependency order
+and record S7 verification alongside the integrated F7 evidence before F8.
 
 ### Frontend prerequisite evidence
 
@@ -78,6 +80,28 @@ the [contract](CONTRACT.md#recorded-frontend-test-failures)
 did not recur.
 
 F1–F5 passed the rendered prerequisite checks for M1 at this revision.
+
+## External identifiers
+
+**Planned prerequisite for S1.** Apply [ADR 0005](adr/0005-external-identifiers.md) across the application.
+The [contract](CONTRACT.md#external-identifiers) defines the boundary. Keep the existing order of the media
+milestones and apply the [approved development reset](CONTRACT.md#database-baseline) once.
+
+1. Inventory public and staff resource references. Consolidate V1 and V2 into one fresh V1 with the final media
+   ordering constraints, language edition schema and unique non-null public UUIDs. Align JPA mappings and test
+   fixtures in the same change. Start with an empty development database. No old records or links carry over.
+2. Update generation and resolution together for pages, forms, HTMX, questionnaire results, callback flows,
+   media, notifications and staff actions. Retire numeric resource URLs. Preserve existing business keys.
+3. Update `BaselineStartupTests` to expect only V1 and retain the checks for all six structural rows. Use
+   PostgreSQL Testcontainers to verify fresh installation, deferred media ordering for articles, services and
+   tours, unique UUIDs and stable references after editing and replacement. With records created on this
+   baseline, verify ranking, historical reads and replay after deletion.
+4. Add `ExternalIdentifierContractTest` for public, agent, editor and dual-role routes, rendered HTML, forms,
+   media markers, redirects and notifications. Check for leaked keys, 404s on retired numeric URLs, rejection
+   of numeric form references, and authorization and eligibility with known valid UUIDs. Exercise the same
+   journeys in the browser with and without scripts.
+5. Record the revision, migration and browser results and the JDK 25 `bash ./gradlew testClasses test check`
+   outcome before starting S1.
 
 ## Launch verification
 

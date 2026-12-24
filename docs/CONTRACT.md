@@ -2,23 +2,42 @@
 
 Use this with the [PRD](PRD.md) and the active slice in the [delivery plan](PLAN.md). The accepted ADRs define
 the [stack](adr/0001-stack.md), [scoring and seasonal pricing](adr/0002-personalization-scoring-and-pricing.md#decisions), [staff accounts](adr/0003-staff-accounts.md),
-and [submission, replay, attribution and notifications](adr/0004-inquiry-submission-and-notification.md).
+[submission, replay, attribution and notifications](adr/0004-inquiry-submission-and-notification.md),
+and [external identifiers](adr/0005-external-identifiers.md).
 
 ## Database baseline
 
-Install the merged baseline with Flyway validation enabled on a fresh PostgreSQL database. Its only migration is
-`V1__baseline.sql`. Retire the original V1–V24 sequence without migrating data or altering databases with old Flyway
-history.
+The [external identifier milestone](PLAN.md#external-identifiers) has a one-time approved reset for the
+disposable development database. Consolidate `V1__baseline.sql` and `V2__media_body_order.sql` into a single
+`V1__baseline.sql` with the final language edition schema and public UUIDs. Define the three deferrable,
+initially deferred media ordering constraints directly in V1. Retire V2 in the same change.
 
-M1 has a [one-time approved exception](https://github.com/starterset/43/issues/1) to extend `V1__baseline.sql` for media
-in the fresh, disposable development
-baseline. Preserve all six structural rows. Recreate disposable development databases that used the previous V1 with
-Flyway validation enabled. Existing Flyway histories cannot be upgraded with the revised V1 or repaired to accept its
-checksum. Every later schema change requires a new versioned migration.
+Install that baseline on an empty PostgreSQL database with Flyway validation enabled. Discard previous
+development data. Skip upgrades, backfills, numeric image marker conversion and compatibility with old forms
+and links. Never repair an existing Flyway history to accept the replacement checksum. The exception is limited
+to this development reset. Every subsequent schema change requires a new versioned migration.
 
 Production starts without tours, editorial tags, or questionnaire content. V1 inserts six structural rows: three fixed
 pace tags, the `about` and `contacts` identities, and the unavailable questionnaire singleton at revision 1. The default
 questionnaire is a test-only fixture. Editors reopen entry after building a valid definition.
+
+## External identifiers
+
+At the [external identifier milestone](PLAN.md#external-identifiers), replace exposed database keys with stable
+UUIDv4 public IDs on both public and staff surfaces. Keep intentional business keys and slugs. Numeric IDs
+in storage, internal relationships, ranking and replay rules below remain internal. Preserve meaningful numbers
+such as calendar dates, prices, quantities and questionnaire step positions.
+
+Use external references in resource paths, query parameters, forms (including hidden fields), HTMX requests,
+HTML attributes, client data, links, notifications and browser-visible token contents. Return 404 for retired
+numeric resource URLs without redirecting to the UUID. Reject numeric database references for new writes.
+Enforce role, assignment, ownership, publication and CSRF checks as applicable even when the UUID is known.
+
+For inquiries created on the fresh baseline, keep immutable v5 snapshots and the replay comparisons in
+[ADR 0004](adr/0004-inquiry-submission-and-notification.md). Render historical labels without exposing internal
+references. Resolve committed submissions before live catalog lookup even after deletion. Use the submission
+UUID for confirmation links and a separate public inquiry UUID for authenticated staff links. Never reuse a
+resource UUID as a submission key or completion identifier.
 
 ## Publication and editing
 
@@ -38,10 +57,11 @@ translations may be incomplete or absent. Reject shared edits that would invalid
   removing the last country from a published tour or invalidating a subregion assignment. Country assignment is also
   required for public tours, price lookup, package callbacks and recommendations. Vahe Avetikyan signs off the 12
   specialist-supplied launch tours externally before publication, recording approval or requested changes against each
-  template ID. Staff return revisions for approval.
-- **Services.** Use a numeric ID, a unique nonblank key fixed on creation, and an integer display order. Require
+  template's external reference. Staff return revisions for approval.
+- **Services.** Use an internal numeric ID, a unique nonblank key fixed on creation, and an integer display order.
+  Require
   localized title, summary, description and call to action.
-- **Blog.** Use a numeric ID and one editable shared calendar date. Require localized title, summary and body.
+- **Blog.** Use an internal numeric ID and one editable shared calendar date. Require localized title, summary and body.
   Publication takes effect immediately regardless of date. Withdrawal and republication preserve the date.
 - **About and Contacts.** Editors cannot add or delete the fixed pages. About requires a title and both text blocks.
   Contacts requires a title, intro and at least one valid shared channel. Validate every supplied channel: single email
@@ -67,7 +87,7 @@ Armenia residency, scoring and pricing, staff access and attribution, and inquir
   Preserve full zoom to a 1280 × 720 original-pixel selection in cover guides, previews and saved variants.
 - Store region and country [destination tiles](../GLOSSARY.md#language) up to 640 px on the longest side and
   512 KiB each. Generate country fallback variants directly from the upload. Discard uploaded originals after
-  processing. Existing stored images and public routes require no migration.
+  processing.
 - An article, service or tour may have one optional shared cover and up to twelve shared BODY images. Each image has
   one owner. Country media is reserved for tour fallback derivatives.
   Store bytes and metadata in PostgreSQL using Spring Data JPA. Keep editor previews private and uncached.
@@ -80,8 +100,9 @@ Armenia residency, scoring and pricing, staff access and attribution, and inquir
   characters. Captions are optional plain text up to 500 characters. Escape both and use only the active language's
   metadata. Reject shared media changes that would invalidate any published translation. Decorative cover cards use
   empty alt text. Missing detail-cover alt text triggers an editor warning.
-- Preserve the image ID on replacement. Preview the final image and review stored alt text and captions in all
-  published languages for a cover, or each published language referencing a BODY image. Require acknowledgment per
+- Preserve the image's internal and external IDs on replacement. Preview the final image and review stored
+  alt text and captions in all published languages for a cover, or each published language referencing a BODY
+  image. Require acknowledgment per
   affected language and explicit confirmation. Bind review to the proposed image and crop, metadata, references and
   revision. Commit reviewed metadata and variants atomically. Keep pending captions through replacement, cancellation
   and failure. Resolve conflicting pending and reviewed values before translation save. On a further stale caption
@@ -91,7 +112,7 @@ Armenia residency, scoring and pricing, staff access and attribution, and inquir
   localized metadata. Recheck ownership, limits, references and publication. Return localized 409 with submitted input
   when stale, or 404 when deletion won. Commit pending captions with translation text, including captions for images
   whose placement was removed.
-- Serve same-origin JPEG by image ID, variant and current digest. Article and service media require an eligible
+- Serve same-origin JPEG by image public ID, variant and current digest. Article and service media require an eligible
   published translation in any language. Tours also require a country assignment. Country derivatives require an
   assigned eligible published tour. BODY requires an exact reference in an eligible published translation of its
   owner. Page eligibility still follows the active language. Keep BODY delivery private until reference checks exist.
@@ -146,11 +167,12 @@ initialize and redisplay from sanitized content. Use canonical revisions and CSR
 Resolve explicit `[[key|label]]` activity markers in decoded logical lines across inline formatting. Allow ordinary
 itinerary text, apply swaps as text and sanitize the result. Reject itinerary edits orphaning configured swaps.
 
-Allow a standalone top-level plain paragraph of the form `[image:ID]` in article body, service description, and tour
-itinerary and signature experience. Trim surrounding whitespace. The ID is a positive Java `long` in ASCII decimal
-without leading zeros and must identify an owned BODY image. Allow at most one placement per image across fields in a
-translation. Languages place the same image independently. Reject malformed, split, formatted, nested, mis-cased,
-missing, foreign or disallowed references on any save, including drafts. Report localized field errors, retain input
+Allow a standalone top-level plain paragraph of the form `[image:UUID]` in article body, service description, and
+tour itinerary and signature experience. Trim surrounding whitespace. Use the public UUID of an owned BODY
+image in both the rich-text editor and the no-JS source form. Reject numeric markers. Allow at most one
+placement per image across fields in a language edition. Editions place the same image independently.
+Reject malformed, split, formatted, nested, mis-cased, missing, foreign or disallowed references on any save,
+including drafts. Report localized field errors, retain input
 and commit no changes. A marker cannot satisfy a required text field. Use the same exact-ID parser for publication,
 deletion and public eligibility. Keep the sanitizer allowlist and render figures from trusted metadata after final
 sanitization. Omit unresolved historical figures.
