@@ -53,11 +53,11 @@ class DestinationCatalogControllerTests {
     }
 
     private static String regionPath(Region region) {
-        return "/tours/regions/" + region.id();
+        return "/tours/regions/" + region.publicId();
     }
 
     private static String countryPath(Country country) {
-        return regionPath(country.region()) + "/countries/" + country.id();
+        return regionPath(country.region()) + "/countries/" + country.publicId();
     }
 
     private static String link(String path) {
@@ -136,12 +136,52 @@ class DestinationCatalogControllerTests {
     }
 
     @Test
+    void shouldUsePublicReferencesForDestinationHierarchyAndRejectNumericPaths() throws Exception {
+        var region = region(null);
+        var country = country(region, "Armenia", 1, new DestinationCover(new byte[]{1}, "image/png", 320, 180));
+        publish("Mountain trip", country);
+        var otherRegion = regions.save(new Region("other-caucasus",
+                new DestinationNames("Այլ շրջան", "Other region", "Другой регион"), 2, null));
+        var sameSlugCountry = countries.save(new Country(otherRegion, country.countryKey(), country.names(), 1, null));
+        publish("Other trip", sameSlugCountry);
+        String regionReference = region.publicId().toString();
+        String countryReference = country.publicId().toString();
+        String publicRegionPath = "/tours/regions/" + regionReference;
+        String publicCountryPath = publicRegionPath + "/countries/" + countryReference;
+        String otherCountryPath = countryPath(sameSlugCountry);
+
+        mvc.perform(get("/tours").param("lang", "en"))
+                .andExpect(content().string(containsString(link(publicRegionPath))))
+                .andExpect(content().string(containsString(link(regionPath(otherRegion)))))
+                .andExpect(content().string(not(containsString(link("/tours/regions/" + region.id())))));
+        mvc.perform(get(publicRegionPath).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(link(publicCountryPath))))
+                .andExpect(content().string(containsString("src=\"" + publicCountryPath + "/cover\"")));
+        mvc.perform(get(publicCountryPath).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Mountain trip")))
+                .andExpect(content().string(not(containsString("Other trip"))));
+        mvc.perform(get(otherCountryPath).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Other trip")))
+                .andExpect(content().string(not(containsString("Mountain trip"))));
+        mvc.perform(get("/tours/regions/" + region.id()).param("lang", "en"))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/tours/regions/" + region.id() + "/countries/" + country.id()).param("lang", "en"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void shouldReturnLocalizedNotFoundForUnknownDestinationsAndRejectMismatchedParents() throws Exception {
         var region = region(null);
         var country = country(region, "Armenia", 1, null);
         mvc.perform(get("/tours/regions/{id}", Long.MAX_VALUE).param("lang", "en"))
                 .andExpect(status().isNotFound());
-        var result = mvc.perform(get("/tours/regions/{regionId}/countries/{countryId}", Long.MAX_VALUE, country.id())
+        var otherRegion = regions.save(new Region("other-region",
+                new DestinationNames("Այլ շրջան", "Other region", "Другой регион"), 2, null));
+        var result = mvc.perform(get("/tours/regions/{regionId}/countries/{countryId}",
+                        otherRegion.publicId(), country.publicId())
                         .param("lang", "en"))
                 .andExpect(status().isNotFound()).andReturn();
         mvc.perform(get("/error").param("lang", "en").accept("text/html")

@@ -445,6 +445,10 @@ class StaffIntegrationTests {
                 INSERT INTO country (public_id, region_id, country_key, name_hy, name_en, name_ru, display_order)
                 VALUES (gen_random_uuid(), :regionId, :key, 'Ե', 'Vanished Country', 'Страна', 9) RETURNING id
                 """).param("regionId", goneRegionId).param("key", "gone-cty-" + UUID.randomUUID()).query(Long.class).single();
+        UUID goneRegionPublicId = jdbc.sql("SELECT public_id FROM region WHERE id = :id")
+                .param("id", goneRegionId).query(UUID.class).single();
+        UUID goneCountryPublicId = jdbc.sql("SELECT public_id FROM country WHERE id = :id")
+                .param("id", goneCountryId).query(UUID.class).single();
         long historicalInquiryId = jdbc.sql("""
                 INSERT INTO inquiry (public_id, submission_uuid, traveler_name)
                 VALUES (gen_random_uuid(), :uuid, 'Historical Traveler') RETURNING id
@@ -458,7 +462,8 @@ class StaffIntegrationTests {
         jdbc.sql("INSERT INTO inquiry_snapshot (inquiry_id, schema_version, payload) VALUES (:id, 5, CAST(:payload AS jsonb))")
                 .param("id", historicalInquiryId).param("payload", snapshotPayload).update();
 
-        String goneCountryDelete = "/staff/editor/destinations/" + goneRegionId + "/countries/" + goneCountryId + "/delete";
+        String goneCountryDelete = "/staff/editor/destinations/" + goneRegionPublicId
+                + "/countries/" + goneCountryPublicId + "/delete";
         String goneCountryHtml = mvc.perform(get(goneCountryDelete).session(session).param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         var goneCountryRev = Pattern.compile("name=\"revision\" value=\"([a-f0-9]{64})\"").matcher(goneCountryHtml);
@@ -466,7 +471,7 @@ class StaffIntegrationTests {
         mvc.perform(post(goneCountryDelete).session(session).with(csrf()).param("revision", goneCountryRev.group(1)))
                 .andExpect(status().is3xxRedirection());
 
-        String goneRegionDelete = "/staff/editor/destinations/" + goneRegionId + "/delete";
+        String goneRegionDelete = "/staff/editor/destinations/" + goneRegionPublicId + "/delete";
         String goneRegionHtml = mvc.perform(get(goneRegionDelete).session(session).param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         var goneRegionRev = Pattern.compile("name=\"revision\" value=\"([a-f0-9]{64})\"").matcher(goneRegionHtml);

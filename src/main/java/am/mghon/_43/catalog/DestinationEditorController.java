@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.*;
 import java.security.Principal;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
 import static am.mghon._43.catalog.CatalogEditException.Code.*;
 import static am.mghon._43.catalog.DestinationEditorForms.*;
@@ -45,22 +46,22 @@ class DestinationEditorController {
         }
     }
 
-    private static String editPath(long regionId, Long countryId, Long subregionId) {
+    private static String editPath(UUID regionId, UUID countryId, UUID subregionId) {
         if (countryId == null) {
             return regionPath(regionId);
         }
         return subregionId == null ? countryPath(regionId, countryId) : subregionPath(regionId, countryId, subregionId);
     }
 
-    private static String regionPath(long regionId) {
+    private static String regionPath(UUID regionId) {
         return DESTINATIONS + "/" + regionId;
     }
 
-    private static String countryPath(long regionId, Object countryId) {
+    private static String countryPath(UUID regionId, Object countryId) {
         return regionPath(regionId) + "/countries/" + countryId;
     }
 
-    private static String subregionPath(long regionId, long countryId, Object subregionId) {
+    private static String subregionPath(UUID regionId, UUID countryId, Object subregionId) {
         return countryPath(regionId, countryId) + "/subregions/" + subregionId;
     }
 
@@ -68,14 +69,14 @@ class DestinationEditorController {
         return "/staff/editor/tours/" + tourId + "/countries";
     }
 
-    private static String deleteSuccessRedirect(long regionId, Long countryId, Long subregionId) {
+    private static String deleteSuccessRedirect(UUID regionId, UUID countryId, UUID subregionId) {
         if (countryId == null) {
             return DESTINATIONS;
         }
         return subregionId == null ? regionPath(regionId) : countryPath(regionId, countryId);
     }
 
-    private static String deleteItemTypeKey(Long countryId, Long subregionId) {
+    private static String deleteItemTypeKey(UUID countryId, UUID subregionId) {
         if (countryId == null) {
             return "editor.delete.item.region";
         }
@@ -84,6 +85,17 @@ class DestinationEditorController {
 
     private static TourLanguage language(Locale locale) {
         return TourLanguage.valueOf(locale.getLanguage().toUpperCase(Locale.ROOT));
+    }
+
+    private static UUID destinationReference(String reference) {
+        if (reference == null) {
+            return null;
+        }
+        try {
+            return UUID.fromString(reference);
+        } catch (IllegalArgumentException invalidReference) {
+            throw new CatalogEditException(NOT_FOUND);
+        }
     }
 
     @InitBinder
@@ -106,11 +118,11 @@ class DestinationEditorController {
             "/destinations/{regionId}/countries/new",
             "/destinations/{regionId}/countries/{countryId}/subregions/new"
     })
-    String newDestination(@PathVariable(required = false) Long regionId,
-                          @PathVariable(required = false) Long countryId,
+    String newDestination(@PathVariable(required = false) String regionId,
+                          @PathVariable(required = false) String countryId,
                           Locale locale, Model model) {
         model.addAttribute("form", new DestinationForm(null, null, null, 0, null, false, null));
-        return creationPage(regionId, countryId, locale, model);
+        return creationPage(destinationReference(regionId), destinationReference(countryId), locale, model);
     }
 
     private static void showUploadBusy(MediaUpload.ProcessingBusy error, BindingResult binding,
@@ -125,15 +137,18 @@ class DestinationEditorController {
             "/destinations/{regionId}/countries/{countryId}",
             "/destinations/{regionId}/countries/{countryId}/subregions/{subregionId}"
     })
-    String edit(@PathVariable long regionId,
-                @PathVariable(required = false) Long countryId,
-                @PathVariable(required = false) Long subregionId,
+    String edit(@PathVariable String regionId,
+                @PathVariable(required = false) String countryId,
+                @PathVariable(required = false) String subregionId,
                 Locale locale, Model model) {
-        var state = state(regionId, countryId, subregionId);
+        UUID regionPublicId = destinationReference(regionId);
+        UUID countryPublicId = destinationReference(countryId);
+        UUID subregionPublicId = destinationReference(subregionId);
+        var state = state(regionPublicId, countryPublicId, subregionPublicId);
         var names = state.names();
         model.addAttribute("form", new DestinationForm(names.hy(), names.en(), names.ru(), state.displayOrder(),
                 null, false, state.token()));
-        return editPage(regionId, countryId, subregionId, state, locale, model);
+        return editPage(regionPublicId, countryPublicId, subregionPublicId, state, locale, model);
     }
 
     @PostMapping({
@@ -141,27 +156,30 @@ class DestinationEditorController {
             "/destinations/{regionId}/countries/new",
             "/destinations/{regionId}/countries/{countryId}/subregions/new"
     })
-    String create(@PathVariable(required = false) Long regionId,
-                  @PathVariable(required = false) Long countryId,
+    String create(@PathVariable(required = false) String regionId,
+                  @PathVariable(required = false) String countryId,
                   @Valid @ModelAttribute("form") DestinationForm form,
                   BindingResult binding, Principal principal, Locale locale, Model model, HttpServletResponse response) {
+        UUID regionPublicId = destinationReference(regionId);
+        UUID countryPublicId = destinationReference(countryId);
         if (!binding.hasErrors()) {
             try {
                 String creator = principal == null ? null : principal.getName();
-                if (countryId != null) {
-                    return "redirect:" + subregionPath(regionId, countryId,
-                            editor.createSubregion(regionId, countryId, form, creator));
+                if (countryPublicId != null) {
+                    return "redirect:" + subregionPath(regionPublicId, countryPublicId,
+                            editor.createSubregion(regionPublicId, countryPublicId, form, creator));
                 }
-                return "redirect:" + (regionId == null
+                return "redirect:" + (regionPublicId == null
                         ? regionPath(editor.createRegion(form, editor.prepareRegionUpload(form), creator))
-                        : countryPath(regionId, editor.createCountry(regionId, form, editor.prepareCountryUpload(form), creator)));
+                        : countryPath(regionPublicId, editor.createCountry(regionPublicId, form,
+                        editor.prepareCountryUpload(form), creator)));
             } catch (MediaUpload.ProcessingBusy error) {
                 showUploadBusy(error, binding, response);
             } catch (DestinationCoverUpload.InvalidCover error) {
                 binding.rejectValue("cover", error.messageKey());
             }
         }
-        return creationPage(regionId, countryId, locale, model);
+        return creationPage(regionPublicId, countryPublicId, locale, model);
     }
 
     @PostMapping({
@@ -169,23 +187,26 @@ class DestinationEditorController {
             "/destinations/{regionId}/countries/{countryId}",
             "/destinations/{regionId}/countries/{countryId}/subregions/{subregionId}"
     })
-    String update(@PathVariable long regionId,
-                  @PathVariable(required = false) Long countryId,
-                  @PathVariable(required = false) Long subregionId,
+    String update(@PathVariable String regionId,
+                  @PathVariable(required = false) String countryId,
+                  @PathVariable(required = false) String subregionId,
                   @Validated({Default.class, Edit.class}) @ModelAttribute("form") DestinationForm form,
                   BindingResult binding, Locale locale, Model model, HttpServletResponse response) {
+        UUID regionPublicId = destinationReference(regionId);
+        UUID countryPublicId = destinationReference(countryId);
+        UUID subregionPublicId = destinationReference(subregionId);
         if (!binding.hasErrors()) {
             try {
-                if (subregionId != null) {
-                    editor.updateSubregion(regionId, countryId, subregionId, form);
+                if (subregionPublicId != null) {
+                    editor.updateSubregion(regionPublicId, countryPublicId, subregionPublicId, form);
                 } else {
-                    if (countryId == null) {
-                        editor.updateRegion(regionId, form, editor.prepareRegionUpload(form));
+                    if (countryPublicId == null) {
+                        editor.updateRegion(regionPublicId, form, editor.prepareRegionUpload(form));
                     } else {
-                        editor.updateCountry(regionId, countryId, form, editor.prepareCountryUpload(form));
+                        editor.updateCountry(regionPublicId, countryPublicId, form, editor.prepareCountryUpload(form));
                     }
                 }
-                return "redirect:" + editPath(regionId, countryId, subregionId);
+                return "redirect:" + editPath(regionPublicId, countryPublicId, subregionPublicId);
             } catch (MediaUpload.ProcessingBusy error) {
                 showUploadBusy(error, binding, response);
             } catch (DestinationCoverUpload.InvalidCover error) {
@@ -193,10 +214,11 @@ class DestinationEditorController {
             } catch (CatalogEditException error) {
                 showError(error, model, response);
                 model.addAttribute("reselectCover",
-                        subregionId == null && form.cover() != null && !form.cover().isEmpty());
+                        subregionPublicId == null && form.cover() != null && !form.cover().isEmpty());
             }
         }
-        return editPage(regionId, countryId, subregionId, state(regionId, countryId, subregionId), locale, model);
+        return editPage(regionPublicId, countryPublicId, subregionPublicId,
+                state(regionPublicId, countryPublicId, subregionPublicId), locale, model);
     }
 
     @GetMapping({
@@ -204,12 +226,15 @@ class DestinationEditorController {
             "/destinations/{regionId}/countries/{countryId}/delete",
             "/destinations/{regionId}/countries/{countryId}/subregions/{subregionId}/delete"
     })
-    String confirmDelete(@PathVariable long regionId,
-                         @PathVariable(required = false) Long countryId,
-                         @PathVariable(required = false) Long subregionId,
+    String confirmDelete(@PathVariable String regionId,
+                         @PathVariable(required = false) String countryId,
+                         @PathVariable(required = false) String subregionId,
                          Locale locale, Model model) {
-        var preview = deletePreview(regionId, countryId, subregionId, language(locale));
-        return deletePage(regionId, countryId, subregionId, preview, preview.dependencies(), model);
+        UUID regionPublicId = destinationReference(regionId);
+        UUID countryPublicId = destinationReference(countryId);
+        UUID subregionPublicId = destinationReference(subregionId);
+        var preview = deletePreview(regionPublicId, countryPublicId, subregionPublicId, language(locale));
+        return deletePage(regionPublicId, countryPublicId, subregionPublicId, preview, preview.dependencies(), model);
     }
 
     @PostMapping({
@@ -217,11 +242,14 @@ class DestinationEditorController {
             "/destinations/{regionId}/countries/{countryId}/delete",
             "/destinations/{regionId}/countries/{countryId}/subregions/{subregionId}/delete"
     })
-    String delete(@PathVariable long regionId,
-                  @PathVariable(required = false) Long countryId,
-                  @PathVariable(required = false) Long subregionId,
+    String delete(@PathVariable String regionId,
+                  @PathVariable(required = false) String countryId,
+                  @PathVariable(required = false) String subregionId,
                   @Valid @ModelAttribute("form") DeleteConfirmationForm form,
                   BindingResult binding, Locale locale, Model model, HttpServletResponse response) {
+        UUID regionPublicId = destinationReference(regionId);
+        UUID countryPublicId = destinationReference(countryId);
+        UUID subregionPublicId = destinationReference(subregionId);
         List<String> extraDependencies = List.of();
         if (binding.hasErrors()) {
             response.setStatus(HttpServletResponse.SC_CONFLICT);
@@ -229,14 +257,14 @@ class DestinationEditorController {
             model.addAttribute("reloadRequired", true);
         } else {
             try {
-                if (countryId == null) {
-                    editor.deleteRegion(regionId, form.revision());
-                } else if (subregionId == null) {
-                    editor.deleteCountry(regionId, countryId, form.revision());
+                if (countryPublicId == null) {
+                    editor.deleteRegion(regionPublicId, form.revision());
+                } else if (subregionPublicId == null) {
+                    editor.deleteCountry(regionPublicId, countryPublicId, form.revision());
                 } else {
-                    editor.deleteSubregion(regionId, countryId, subregionId, form.revision());
+                    editor.deleteSubregion(regionPublicId, countryPublicId, subregionPublicId, form.revision());
                 }
-                return "redirect:" + deleteSuccessRedirect(regionId, countryId, subregionId);
+                return "redirect:" + deleteSuccessRedirect(regionPublicId, countryPublicId, subregionPublicId);
             } catch (CatalogEditException error) {
                 if (error.code() == NOT_FOUND) {
                     throw error;
@@ -253,9 +281,9 @@ class DestinationEditorController {
                 }
             }
         }
-        var preview = deletePreview(regionId, countryId, subregionId, language(locale));
+        var preview = deletePreview(regionPublicId, countryPublicId, subregionPublicId, language(locale));
         List<String> dependencies = preview.dependencies().isEmpty() ? extraDependencies : preview.dependencies();
-        return deletePage(regionId, countryId, subregionId, preview, dependencies, model);
+        return deletePage(regionPublicId, countryPublicId, subregionPublicId, preview, dependencies, model);
     }
 
     @GetMapping("/tours/{tourId}/countries")
@@ -286,7 +314,7 @@ class DestinationEditorController {
         return "editor/destinations";
     }
 
-    private DestinationEditorService.DeletePreview deletePreview(long regionId, Long countryId, Long subregionId,
+    private DestinationEditorService.DeletePreview deletePreview(UUID regionId, UUID countryId, UUID subregionId,
                                                                  TourLanguage language) {
         if (countryId == null) {
             return editor.regionDeletePreview(regionId, language);
@@ -296,7 +324,7 @@ class DestinationEditorController {
                 : editor.subregionDeletePreview(regionId, countryId, subregionId, language);
     }
 
-    private String deletePage(long regionId, Long countryId, Long subregionId,
+    private String deletePage(UUID regionId, UUID countryId, UUID subregionId,
                               DestinationEditorService.DeletePreview preview,
                               List<String> dependencies, Model model) {
         String itemPath = editPath(regionId, countryId, subregionId);
@@ -313,7 +341,7 @@ class DestinationEditorController {
         return "editor/delete-confirmation";
     }
 
-    private String creationPage(Long regionId, Long countryId, Locale locale, Model model) {
+    private String creationPage(UUID regionId, UUID countryId, Locale locale, Model model) {
         var language = language(locale);
         if (countryId != null) {
             model.addAttribute("path", subregionPath(regionId, countryId, "new"));
@@ -332,7 +360,7 @@ class DestinationEditorController {
         return "editor/destination";
     }
 
-    private String editPage(long regionId, Long countryId, Long subregionId, DestinationEditorService.State state,
+    private String editPage(UUID regionId, UUID countryId, UUID subregionId, DestinationEditorService.State state,
                             Locale locale, Model model) {
         String itemPath = editPath(regionId, countryId, subregionId);
         model.addAttribute("path", itemPath);
@@ -356,7 +384,7 @@ class DestinationEditorController {
             model.addAttribute("regionId", regionId);
             model.addAttribute("countryId", countryId);
             model.addAttribute("countryDetailMissing", state.cover() != null && !editor.hasCountryDetail(countryId));
-            model.addAttribute("subregions", editor.subregions(countryId));
+            model.addAttribute("subregions", editor.subregions(regionId, countryId));
             model.addAttribute("parentPath", regionPath(regionId));
             model.addAttribute("parentName", editor.region(regionId).names().in(language));
         }
@@ -366,13 +394,16 @@ class DestinationEditorController {
     private String assignmentPage(long tourId, Locale locale, Model model) {
         model.addAttribute("path", assignmentPath(tourId));
         model.addAttribute("tourId", tourId);
+        if (!model.containsAttribute("form")) {
+            model.addAttribute("form", editor.assignment(tourId));
+        }
         model.addAttribute("choices", editor.choices());
         model.addAttribute("subregionChoices", editor.subregionChoices());
         model.addAttribute("language", language(locale));
         return "editor/tour-countries";
     }
 
-    private DestinationEditorService.State state(long regionId, Long countryId, Long subregionId) {
+    private DestinationEditorService.State state(UUID regionId, UUID countryId, UUID subregionId) {
         if (countryId == null) {
             return editor.region(regionId);
         }

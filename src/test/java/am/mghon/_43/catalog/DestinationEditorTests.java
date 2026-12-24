@@ -61,6 +61,10 @@ class DestinationEditorTests {
     @Autowired
     TourTranslationRepository translations;
     @Autowired
+    CountryRepository countries;
+    @Autowired
+    SubregionRepository subregions;
+    @Autowired
     RegionRepository regions;
     @Autowired
     DestinationEditorService editor;
@@ -85,8 +89,19 @@ class DestinationEditorTests {
                 .param("displayOrder", "3").cookie(new Cookie("language", "en"));
     }
 
-    private static long id(String path) {
-        return Long.parseLong(path.substring(path.lastIndexOf('/') + 1));
+    private UUID publicId(String path) {
+        return UUID.fromString(path.substring(path.lastIndexOf('/') + 1));
+    }
+
+    private long id(String path) {
+        UUID publicId = publicId(path);
+        if (path.contains("/subregions/")) {
+            return subregions.findByPublicId(publicId).orElseThrow().id();
+        }
+        if (path.contains("/countries/")) {
+            return countries.findByPublicId(publicId).orElseThrow().id();
+        }
+        return regions.findByPublicId(publicId).orElseThrow().id();
     }
 
     private static String assignmentPath(long tourId) {
@@ -132,6 +147,74 @@ class DestinationEditorTests {
         mvc.perform(destination(region + "/countries/new", "Georgia").with(user("both").roles("EDITOR", "AGENT"))
                         .with(csrf()))
                 .andExpect(status().is3xxRedirection());
+    }
+
+    @Test
+    void shouldRetireNumericDestinationEditorRoutes() throws Exception {
+        String region = create(DESTINATIONS, "Public Region");
+        String country = create(region + "/countries", "Public Country");
+
+        mvc.perform(get(DESTINATIONS + "/" + id(region)).with(user("editor").roles("EDITOR")))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(DESTINATIONS + "/" + id(region) + "/delete").with(user("editor").roles("EDITOR")))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(DESTINATIONS + "/" + id(region) + "/countries/" + id(country))
+                        .with(user("editor").roles("EDITOR")))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void shouldKeepNestedEditorLinksScopedToPublicParentsForOrdinaryAndEnhancedRequests() throws Exception {
+        String region = create(DESTINATIONS, "First Region");
+        String otherRegion = create(DESTINATIONS, "Second Region");
+        String country = create(region + "/countries", "Same Country");
+        String otherCountry = create(otherRegion + "/countries", "Same Country");
+        String subregion = create(country + "/subregions", "Same Subregion");
+
+        mvc.perform(get(region).with(user("editor").roles("EDITOR")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("href=\"" + country + "\"")))
+                .andExpect(content().string(not(containsString(otherCountry))));
+        mvc.perform(get(country).with(user("editor").roles("EDITOR")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("href=\"" + subregion + "\"")))
+                .andExpect(content().string(containsString("action=\"" + country + "\"")));
+        mvc.perform(get(subregion).header("HX-Request", "true").with(user("editor").roles("EDITOR")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("href=\"" + country + "\"")))
+                .andExpect(content().string(containsString("action=\"" + subregion + "\"")));
+    }
+
+    @Test
+    void shouldRenderPublicReferencesInDestinationAssignmentSelectors() throws Exception {
+        String region = create(DESTINATIONS, "Selector Region");
+        String country = create(region + "/countries", "Selector Country");
+        String subregionPath = create(country + "/subregions", "Selector Subregion");
+        var destination = countries.findById(id(country)).orElseThrow();
+        var subregion = subregions.findById(id(subregionPath)).orElseThrow();
+        String assignment = assignmentPath(publish("Selector Tour"));
+
+        mvc.perform(get(assignment).with(user("editor").roles("EDITOR")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("value=\"" + destination.publicId() + "\"")))
+                .andExpect(content().string(not(containsString("value=\"" + destination.id() + "\""))))
+                .andExpect(content().string(containsString("value=\"" + subregion.publicId() + "\"")))
+                .andExpect(content().string(not(containsString("value=\"" + subregion.id() + "\""))));
+    }
+
+    @Test
+    void shouldRejectNumericDestinationAssignmentReferencesWithoutWriting() throws Exception {
+        String region = create(DESTINATIONS, "Numeric Selector Region");
+        String country = create(region + "/countries", "Numeric Selector Country");
+        long countryId = id(country);
+        long tourId = publish("Numeric Selector Tour");
+        String assignment = assignmentPath(tourId);
+
+        mvc.perform(post(assignment).param("revision", revision(assignment))
+                        .param("countryIds", Long.toString(countryId))
+                        .with(user("editor").roles("EDITOR")).with(csrf()))
+                .andExpect(status().isOk());
+        assertThat(editor.assignment(tourId).countryIds()).isEmpty();
     }
 
     @Test
@@ -197,14 +280,14 @@ class DestinationEditorTests {
         String assignment = assignmentPath(publish("Lake tour"));
         String original = revision(assignment);
         mvc.perform(post(assignment).param("revision", original)
-                        .param("countryIds", Long.toString(id(armenia)), Long.toString(id(georgia)))
+                        .param("countryIds", publicId(armenia).toString(), publicId(georgia).toString())
                         .with(user("editor").roles("EDITOR")).with(csrf()))
                 .andExpect(status().is3xxRedirection());
         mvc.perform(post(assignment).param("revision", original).with(user("editor").roles("EDITOR")).with(csrf()))
                 .andExpect(status().isConflict());
-        String publicRegion = "/tours/regions/" + id(region);
-        String publicArmenia = publicRegion + "/countries/" + id(armenia);
-        String publicGeorgia = publicRegion + "/countries/" + id(georgia);
+        String publicRegion = "/tours/regions/" + publicId(region);
+        String publicArmenia = publicRegion + "/countries/" + publicId(armenia);
+        String publicGeorgia = publicRegion + "/countries/" + publicId(georgia);
         for (String path : Set.of(publicArmenia, publicGeorgia)) {
             mvc.perform(get(path).param("lang", "en")).andExpect(content().string(containsString("Lake tour")));
         }
@@ -267,7 +350,7 @@ class DestinationEditorTests {
                 .andExpect(content().string(not(containsString(publicArmenia + "/cover"))));
 
         mvc.perform(post(assignment).param("revision", revision(assignment))
-                        .param("countryIds", Long.toString(id(armenia))).with(user("editor").roles("EDITOR")).with(csrf()))
+                        .param("countryIds", publicId(armenia).toString()).with(user("editor").roles("EDITOR")).with(csrf()))
                 .andExpect(status().is3xxRedirection());
         mvc.perform(get(publicGeorgia).param("lang", "en"))
                 .andExpect(content().string(not(containsString("Lake tour"))));
@@ -294,23 +377,23 @@ class DestinationEditorTests {
         long tourId = publish("Northern tour");
         String assignment = assignmentPath(tourId);
         mvc.perform(post(assignment).param("revision", revision(assignment))
-                        .param("countryIds", Long.toString(id(georgia)))
-                        .param("subregionIds", Long.toString(id(lori)))
+                        .param("countryIds", publicId(georgia).toString())
+                        .param("subregionIds", publicId(lori).toString())
                         .cookie(new Cookie("language", "en"))
                         .with(user("editor").roles("EDITOR")).with(csrf()))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Select existing subregions belonging to the selected countries.")));
 
         mvc.perform(post(assignment).param("revision", revision(assignment))
-                        .param("countryIds", Long.toString(id(armenia)), Long.toString(id(georgia)))
-                        .param("subregionIds", Long.toString(id(lori)))
+                        .param("countryIds", publicId(armenia).toString(), publicId(georgia).toString())
+                        .param("subregionIds", publicId(lori).toString())
                         .with(user("editor").roles("EDITOR")).with(csrf()))
                 .andExpect(status().is3xxRedirection());
-        assertThat(editor.assignment(tourId).subregionIds()).containsExactly(id(lori));
+        assertThat(editor.assignment(tourId).subregionIds()).containsExactly(publicId(lori).toString());
 
         // Dropping Armenia alongside Lori succeeds via safe flush ordering when Georgia remains.
         mvc.perform(post(assignment).param("revision", revision(assignment))
-                        .param("countryIds", Long.toString(id(georgia)))
+                        .param("countryIds", publicId(georgia).toString())
                         .with(user("editor").roles("EDITOR")).with(csrf()))
                 .andExpect(status().is3xxRedirection());
         assertThat(editor.assignment(tourId).subregionIds()).isEmpty();
@@ -321,14 +404,14 @@ class DestinationEditorTests {
                         .with(user("editor").roles("EDITOR")).with(csrf()))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("A published tour must remain assigned to at least one country.")));
-        assertThat(editor.assignment(tourId).countryIds()).containsExactly(id(georgia));
+        assertThat(editor.assignment(tourId).countryIds()).containsExactly(publicId(georgia).toString());
 
         // Drafts may clear their last assigned country.
         var draftTour = tours.save(new TourTemplate(TourPace.RELAXED, Set.of(), Set.of()));
         translations.save(CatalogFixtures.translation(draftTour, TourLanguage.EN, TranslationStatus.DRAFT, "Draft Tour"));
         String draftAssign = assignmentPath(draftTour.id());
         mvc.perform(post(draftAssign).param("revision", revision(draftAssign))
-                        .param("countryIds", Long.toString(id(armenia)))
+                        .param("countryIds", publicId(armenia).toString())
                         .with(user("editor").roles("EDITOR")).with(csrf()))
                 .andExpect(status().is3xxRedirection());
         mvc.perform(post(draftAssign).param("revision", revision(draftAssign))
@@ -364,8 +447,8 @@ class DestinationEditorTests {
 
         var historical = regions.save(new Region(UUID.randomUUID().toString(),
                 new DestinationNames("Պատմական", "Historical Region", "Исторический"), 5, null));
-        for (String path : List.of(DESTINATIONS + "/" + historical.id(),
-                DESTINATIONS + "/" + historical.id() + "/delete")) {
+        for (String path : List.of(DESTINATIONS + "/" + historical.publicId(),
+                DESTINATIONS + "/" + historical.publicId() + "/delete")) {
             mvc.perform(get(path).param("lang", "en").with(user("editor").roles("EDITOR")))
                     .andExpect(status().isOk())
                     .andExpect(content().string(containsString("Unknown creator (historical record)")));
@@ -403,8 +486,8 @@ class DestinationEditorTests {
                 .andExpect(content().string(containsString("name=\"_csrf\"")));
         assertThat(editor.subregion(id(region), id(country), id(subregion)).names().en()).isEqualTo("Leaf Subregion");
 
-        String publicRegionCover = "/tours/regions/" + id(region) + "/cover";
-        String publicCountryCover = "/tours/regions/" + id(region) + "/countries/" + id(country) + "/cover";
+        String publicRegionCover = "/tours/regions/" + publicId(region) + "/cover";
+        String publicCountryCover = "/tours/regions/" + publicId(region) + "/countries/" + publicId(country) + "/cover";
         for (String coverPath : List.of(publicRegionCover, publicCountryCover)) {
             byte[] tile = mvc.perform(get(coverPath)).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsByteArray();
@@ -462,8 +545,8 @@ class DestinationEditorTests {
         long tourId = publish("Assigned Tour");
         String assignPath = assignmentPath(tourId);
         mvc.perform(post(assignPath).param("revision", revision(assignPath))
-                        .param("countryIds", Long.toString(id(country)))
-                        .param("subregionIds", Long.toString(id(subregion)))
+                        .param("countryIds", publicId(country).toString())
+                        .param("subregionIds", publicId(subregion).toString())
                         .with(user("editor").roles("EDITOR")).with(csrf()))
                 .andExpect(status().is3xxRedirection());
 
@@ -524,7 +607,7 @@ class DestinationEditorTests {
             } else {
                 assertThat(deleteStatus).isEqualTo(302);
                 assertThat(editStatus).isEqualTo(404);
-                assertThat(regions.findById(id(editableRegion))).isEmpty();
+                assertThat(regions.findByPublicId(publicId(editableRegion))).isEmpty();
             }
         }
 
@@ -550,11 +633,11 @@ class DestinationEditorTests {
             int deleteStatus = deleteCall.get(15, TimeUnit.SECONDS);
             if (childStatus == 302) {
                 assertThat(deleteStatus).isEqualTo(409);
-                assertThat(regions.findById(id(parentRegion))).isPresent();
+                assertThat(regions.findByPublicId(publicId(parentRegion))).isPresent();
             } else {
                 assertThat(deleteStatus).isEqualTo(302);
                 assertThat(childStatus).isEqualTo(404);
-                assertThat(regions.findById(id(parentRegion))).isEmpty();
+                assertThat(regions.findByPublicId(publicId(parentRegion))).isEmpty();
             }
         }
     }

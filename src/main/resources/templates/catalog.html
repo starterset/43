@@ -30,7 +30,7 @@
            th:text="${regionId == null} ? #{catalog.empty.regions} : #{catalog.empty.countries}"></p>
         <ul class="grid gap-4 lg:grid-cols-3" role="list" th:unless="${tiles.isEmpty()}">
             <li th:each="tile, row : ${tiles}"
-                th:with="tilePath=${regionId == null ? '/tours/regions/' + tile.id : path + '/countries/' + tile.id}">
+                th:with="tilePath=${regionId == null ? '/tours/regions/' + tile.publicId : path + '/countries/' + tile.publicId}">
                 <a class="design-focus relative isolate flex min-h-48 items-end rounded-panel bg-obsidian text-white"
                    th:href="@{${tilePath}}">
                     <img alt="" class="absolute inset-0 -z-10 size-full rounded-panel object-cover"

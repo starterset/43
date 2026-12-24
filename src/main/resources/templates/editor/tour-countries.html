@@ -15,7 +15,7 @@
                 <label>
                     <input th:attr="aria-invalid=${#fields.hasErrors('countryIds') or domainError == 'editor.destination.invalidCountry' or domainError == 'editor.error.countryRequired' ? true : null},
                                     aria-describedby=${#fields.hasErrors('countryIds') ? 'editor-error-countryIds' : ((domainError == 'editor.destination.invalidCountry' or domainError == 'editor.error.countryRequired') ? 'editor-domain-error' : null)}"
-                           th:field="*{countryIds}" th:value="${choice.id}"
+                           th:field="*{countryIds}" th:value="${choice.publicId}"
                            type="checkbox">
                     <span th:text="#{editor.destination.countryInRegion(${choice.names.in(language)},${choice.regionNames.in(language)})}"></span>
                 </label>
@@ -29,7 +29,7 @@
                 <label>
                     <input th:attr="aria-invalid=${#fields.hasErrors('subregionIds') or (domainError == 'editor.destination.invalidSubregion') ? true : null},
                                     aria-describedby=${#fields.hasErrors('subregionIds') ? 'editor-error-subregionIds' : ((domainError == 'editor.destination.invalidSubregion') ? 'editor-domain-error' : null)}"
-                           th:field="*{subregionIds}" th:value="${choice.id}"
+                           th:field="*{subregionIds}" th:value="${choice.publicId}"
                            type="checkbox">
                     <span th:text="#{editor.destination.subregionInCountry(${choice.names.in(language)},${choice.countryNames.in(language)},${choice.regionNames.in(language)})}"></span>
                 </label>

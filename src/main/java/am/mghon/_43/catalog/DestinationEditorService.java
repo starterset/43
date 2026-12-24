@@ -62,9 +62,24 @@ public class DestinationEditorService {
         return country;
     }
 
+    private static Country inRegion(UUID regionPublicId, Country country) {
+        if (!country.region().publicId().equals(regionPublicId)) {
+            throw notFound();
+        }
+        return country;
+    }
+
     private static Subregion inCountry(long regionId, long countryId, Subregion subregion) {
         inRegion(regionId, subregion.country());
         if (!subregion.country().id().equals(countryId)) {
+            throw notFound();
+        }
+        return subregion;
+    }
+
+    private static Subregion inCountry(UUID regionPublicId, UUID countryPublicId, Subregion subregion) {
+        inRegion(regionPublicId, subregion.country());
+        if (!subregion.country().publicId().equals(countryPublicId)) {
             throw notFound();
         }
         return subregion;
@@ -87,6 +102,20 @@ public class DestinationEditorService {
 
     private static String assignmentToken(Set<Long> countryIds, Set<Long> subregionIds) {
         return revision(countryIds.stream().sorted().toList(), subregionIds.stream().sorted().toList());
+    }
+
+    private static Set<UUID> references(Set<String> values, String field) {
+        try {
+            return values.stream().map(value -> {
+                UUID reference = UUID.fromString(value);
+                if (!reference.toString().equalsIgnoreCase(value)) {
+                    throw new IllegalArgumentException();
+                }
+                return reference;
+            }).collect(Collectors.toSet());
+        } catch (IllegalArgumentException invalidReference) {
+            throw new CatalogEditException(INVALID_VALUE, field);
+        }
     }
 
     private static void requireRevision(String submitted, String current) {
@@ -133,10 +162,21 @@ public class DestinationEditorService {
     }
 
     @Transactional(readOnly = true)
+    State region(UUID publicId) {
+        return region(findRegion(publicId).id());
+    }
+
+    @Transactional(readOnly = true)
     State country(long regionId, long id) {
         var country = findCountry(regionId, id);
         return new State(country.names(), country.displayOrder(), country.cover(), creatorLogin(country.createdBy()),
                 media.countryCoverSourceDigest(id));
+    }
+
+    @Transactional(readOnly = true)
+    State country(UUID regionPublicId, UUID countryPublicId) {
+        var country = findCountry(regionPublicId, countryPublicId);
+        return country(country.region().id(), country.id());
     }
 
     @Transactional(readOnly = true)
@@ -147,13 +187,30 @@ public class DestinationEditorService {
     }
 
     @Transactional(readOnly = true)
+    State subregion(UUID regionPublicId, UUID countryPublicId, UUID subregionPublicId) {
+        var subregion = inCountry(regionPublicId, countryPublicId,
+                subregions.findByPublicId(subregionPublicId).orElseThrow(DestinationEditorService::notFound));
+        return subregion(subregion.country().region().id(), subregion.country().id(), subregion.id());
+    }
+
+    @Transactional(readOnly = true)
     List<DestinationRow> regions() {
         return regions.editorRegions();
     }
 
     @Transactional(readOnly = true)
+    List<DestinationRow> countries(UUID regionPublicId) {
+        return countries(findRegion(regionPublicId).id());
+    }
+
+    @Transactional(readOnly = true)
     List<DestinationRow> countries(long regionId) {
         return countries.editorCountries(regionId);
+    }
+
+    @Transactional(readOnly = true)
+    List<DestinationRow> subregions(UUID regionPublicId, UUID countryPublicId) {
+        return subregions(findCountry(regionPublicId, countryPublicId).id());
     }
 
     @Transactional(readOnly = true)
@@ -172,14 +229,14 @@ public class DestinationEditorService {
     }
 
     @Transactional
-    long createRegion(DestinationForm form, DestinationCover cover) {
+    UUID createRegion(DestinationForm form, DestinationCover cover) {
         return createRegion(form, cover, null);
     }
 
     @Transactional
-    long createRegion(DestinationForm form, DestinationCover cover, String creatorLogin) {
+    UUID createRegion(DestinationForm form, DestinationCover cover, String creatorLogin) {
         return regions.save(new Region(UUID.randomUUID().toString(), form.names(), form.displayOrder(), cover,
-                resolveCreator(creatorLogin))).id();
+                resolveCreator(creatorLogin))).publicId();
     }
 
     DestinationCover prepareRegionUpload(DestinationForm form) {
@@ -194,33 +251,67 @@ public class DestinationEditorService {
         return media.hasCountryDetail(id);
     }
 
+    @Transactional(readOnly = true)
+    boolean hasCountryDetail(UUID publicId) {
+        return hasCountryDetail(findCountryByPublicId(publicId).id());
+    }
+
     @Transactional
-    long createCountry(long regionId, DestinationForm form, DestinationCoverUpload.CountryUpload upload, String creatorLogin) {
+    UUID createCountry(UUID regionPublicId, DestinationForm form, DestinationCoverUpload.CountryUpload upload,
+                       String creatorLogin) {
+        var region = regions.findForUpdateByPublicId(regionPublicId).orElseThrow(DestinationEditorService::notFound);
+        return createCountry(region.id(), form, upload, creatorLogin);
+    }
+
+    @Transactional
+    UUID createCountry(long regionId, DestinationForm form, DestinationCoverUpload.CountryUpload upload, String creatorLogin) {
         var region = regions.findForUpdateById(regionId).orElseThrow(DestinationEditorService::notFound);
         var country = countries.save(new Country(region, UUID.randomUUID().toString(), form.names(),
                 form.displayOrder(), upload == null ? null : upload.tile(), resolveCreator(creatorLogin)));
         if (upload != null) {
             media.addCover(MediaService.CoverOwner.COUNTRY, country.id(), upload.variants());
         }
-        return country.id();
+        return country.publicId();
     }
 
     @Transactional
-    long createSubregion(long regionId, long countryId, DestinationForm form) {
+    UUID createSubregion(UUID regionPublicId, UUID countryPublicId, DestinationForm form) {
+        return createSubregion(regionPublicId, countryPublicId, form, null);
+    }
+
+    @Transactional
+    UUID createSubregion(UUID regionPublicId, UUID countryPublicId, DestinationForm form, String creatorLogin) {
+        var country = inRegion(regionPublicId, countries.findForUpdateByPublicId(countryPublicId)
+                .orElseThrow(DestinationEditorService::notFound));
+        return createSubregion(country.region().id(), country.id(), form, creatorLogin);
+    }
+
+    @Transactional
+    UUID createSubregion(long regionId, long countryId, DestinationForm form) {
         return createSubregion(regionId, countryId, form, null);
     }
 
     @Transactional
-    long createSubregion(long regionId, long countryId, DestinationForm form, String creatorLogin) {
+    UUID createSubregion(long regionId, long countryId, DestinationForm form, String creatorLogin) {
         var country = inRegion(regionId,
                 countries.findForUpdateById(countryId).orElseThrow(DestinationEditorService::notFound));
         return subregions.save(new Subregion(country, UUID.randomUUID().toString(), form.names(),
-                form.displayOrder(), resolveCreator(creatorLogin))).id();
+                form.displayOrder(), resolveCreator(creatorLogin))).publicId();
     }
 
     @Transactional
     void updateRegion(long id, DestinationForm form, DestinationCover upload) {
         var region = regions.findForUpdateById(id).orElseThrow(DestinationEditorService::notFound);
+        updateRegion(region, form, upload);
+    }
+
+    @Transactional
+    void updateRegion(UUID publicId, DestinationForm form, DestinationCover upload) {
+        var region = regions.findForUpdateByPublicId(publicId).orElseThrow(DestinationEditorService::notFound);
+        updateRegion(region, form, upload);
+    }
+
+    private void updateRegion(Region region, DestinationForm form, DestinationCover upload) {
         var current = new State(region.names(), region.displayOrder(), region.cover(), null);
         requireRevision(form.revision(), current.token());
         region.update(form.names(), form.displayOrder(), nextCover(form, upload, current.cover()));
@@ -230,6 +321,20 @@ public class DestinationEditorService {
     void updateCountry(long regionId, long id, DestinationForm form, DestinationCoverUpload.CountryUpload upload) {
         var country = inRegion(regionId,
                 countries.findForUpdateById(id).orElseThrow(DestinationEditorService::notFound));
+        updateCountry(country, form, upload);
+    }
+
+    @Transactional
+    void updateCountry(UUID regionPublicId, UUID countryPublicId, DestinationForm form,
+                       DestinationCoverUpload.CountryUpload upload) {
+        var country = inRegion(regionPublicId, countries.findForUpdateByPublicId(countryPublicId)
+                .orElseThrow(DestinationEditorService::notFound));
+        updateCountry(country, form, upload);
+    }
+
+    private void updateCountry(Country country, DestinationForm form,
+                               DestinationCoverUpload.CountryUpload upload) {
+        long id = country.id();
         var current = new State(country.names(), country.displayOrder(), country.cover(), null,
                 media.countryCoverSourceDigest(id));
         requireRevision(form.revision(), current.token());
@@ -244,6 +349,17 @@ public class DestinationEditorService {
     void updateSubregion(long regionId, long countryId, long id, DestinationForm form) {
         var subregion = inCountry(regionId, countryId,
                 subregions.findForUpdateById(id).orElseThrow(DestinationEditorService::notFound));
+        updateSubregion(subregion, form);
+    }
+
+    @Transactional
+    void updateSubregion(UUID regionPublicId, UUID countryPublicId, UUID subregionPublicId, DestinationForm form) {
+        var subregion = inCountry(regionPublicId, countryPublicId,
+                subregions.findForUpdateByPublicId(subregionPublicId).orElseThrow(DestinationEditorService::notFound));
+        updateSubregion(subregion, form);
+    }
+
+    private void updateSubregion(Subregion subregion, DestinationForm form) {
         var current = new State(subregion.names(), subregion.displayOrder(), null, null);
         requireRevision(form.revision(), current.token());
         subregion.update(form.names(), form.displayOrder());
@@ -258,11 +374,22 @@ public class DestinationEditorService {
     }
 
     @Transactional(readOnly = true)
+    DeletePreview regionDeletePreview(UUID regionPublicId, TourLanguage language) {
+        return regionDeletePreview(findRegion(regionPublicId).id(), language);
+    }
+
+    @Transactional(readOnly = true)
     DeletePreview countryDeletePreview(long regionId, long countryId, TourLanguage language) {
         var country = findCountry(regionId, countryId);
         var snapshot = inspectCountry(country);
         return new DeletePreview(country.names().in(language), creatorLogin(country.createdBy()),
                 snapshot.revision(), snapshot.dependencies());
+    }
+
+    @Transactional(readOnly = true)
+    DeletePreview countryDeletePreview(UUID regionPublicId, UUID countryPublicId, TourLanguage language) {
+        var country = findCountry(regionPublicId, countryPublicId);
+        return countryDeletePreview(country.region().id(), country.id(), language);
     }
 
     @Transactional(readOnly = true)
@@ -272,6 +399,14 @@ public class DestinationEditorService {
         var snapshot = inspectSubregion(subregion);
         return new DeletePreview(subregion.names().in(language), creatorLogin(subregion.createdBy()),
                 snapshot.revision(), snapshot.dependencies());
+    }
+
+    @Transactional(readOnly = true)
+    DeletePreview subregionDeletePreview(UUID regionPublicId, UUID countryPublicId, UUID subregionPublicId,
+                                         TourLanguage language) {
+        var subregion = inCountry(regionPublicId, countryPublicId,
+                subregions.findByPublicId(subregionPublicId).orElseThrow(DestinationEditorService::notFound));
+        return subregionDeletePreview(subregion.country().region().id(), subregion.country().id(), subregion.id(), language);
     }
 
     void deleteRegion(long regionId, String submittedRevision) {
@@ -290,6 +425,12 @@ public class DestinationEditorService {
         } catch (DataIntegrityViolationException error) {
             throw translateDeleteViolation(error, "childDestinations");
         }
+    }
+
+    @Transactional
+    void deleteRegion(UUID regionPublicId, String submittedRevision) {
+        var region = regions.findForUpdateByPublicId(regionPublicId).orElseThrow(DestinationEditorService::notFound);
+        deleteRegion(region.id(), submittedRevision);
     }
 
     void deleteCountry(long regionId, long countryId, String submittedRevision) {
@@ -311,6 +452,13 @@ public class DestinationEditorService {
         }
     }
 
+    @Transactional
+    void deleteCountry(UUID regionPublicId, UUID countryPublicId, String submittedRevision) {
+        var country = inRegion(regionPublicId, countries.findForUpdateByPublicId(countryPublicId)
+                .orElseThrow(DestinationEditorService::notFound));
+        deleteCountry(country.region().id(), country.id(), submittedRevision);
+    }
+
     void deleteSubregion(long regionId, long countryId, long subregionId, String submittedRevision) {
         try {
             writeTx.executeWithoutResult(status -> {
@@ -328,6 +476,14 @@ public class DestinationEditorService {
         } catch (DataIntegrityViolationException error) {
             throw translateDeleteViolation(error, "assignedTours");
         }
+    }
+
+    @Transactional
+    void deleteSubregion(UUID regionPublicId, UUID countryPublicId, UUID subregionPublicId, String submittedRevision) {
+        var subregion = inCountry(regionPublicId, countryPublicId,
+                subregions.findForUpdateByPublicId(subregionPublicId)
+                        .orElseThrow(DestinationEditorService::notFound));
+        deleteSubregion(subregion.country().region().id(), subregion.country().id(), subregion.id(), submittedRevision);
     }
 
     private DestinationSnapshot inspectRegion(Region region) {
@@ -428,18 +584,26 @@ public class DestinationEditorService {
         var tour = tours.findById(tourId).orElseThrow(DestinationEditorService::notFound);
         var cIds = countryIds(tour);
         var sIds = subregionIds(tour);
-        return new AssignmentForm(cIds, sIds, assignmentToken(cIds, sIds));
+        var countryReferences = tour.countries().stream().map(Country::publicId).map(UUID::toString)
+                .collect(Collectors.toSet());
+        var subregionReferences = tour.subregions().stream().map(Subregion::publicId).map(UUID::toString)
+                .collect(Collectors.toSet());
+        return new AssignmentForm(countryReferences, subregionReferences, assignmentToken(cIds, sIds));
     }
 
     @Transactional
     void assign(long tourId, AssignmentForm form) {
         var tour = tours.findForUpdateById(tourId).orElseThrow(DestinationEditorService::notFound);
         requireRevision(form.revision(), assignmentToken(countryIds(tour), subregionIds(tour)));
-        var selectedCountries = new HashSet<>(countries.findAllById(form.countryIds()));
+        Set<UUID> countryReferences = references(form.countryIds(), "countryIds");
+        Set<UUID> subregionReferences = references(form.subregionIds(), "subregionIds");
+        var selectedCountries = countryReferences.isEmpty() ? new HashSet<Country>()
+                : new HashSet<>(countries.findByPublicIdIn(countryReferences));
         if (selectedCountries.size() != form.countryIds().size()) {
             throw new CatalogEditException(INVALID_VALUE, "countryIds");
         }
-        var selectedSubregions = new HashSet<>(subregions.findAllById(form.subregionIds()));
+        var selectedSubregions = subregionReferences.isEmpty() ? new HashSet<Subregion>()
+                : new HashSet<>(subregions.findByPublicIdIn(subregionReferences));
         if (selectedSubregions.size() != form.subregionIds().size()) {
             throw new CatalogEditException(INVALID_VALUE, "subregionIds");
         }
@@ -476,12 +640,25 @@ public class DestinationEditorService {
         return regions.findById(id).orElseThrow(DestinationEditorService::notFound);
     }
 
+    private Region findRegion(UUID publicId) {
+        return regions.findByPublicId(publicId).orElseThrow(DestinationEditorService::notFound);
+    }
+
     private Country findCountry(long regionId, long id) {
         return inRegion(regionId, countries.findById(id).orElseThrow(DestinationEditorService::notFound));
     }
 
+    private Country findCountry(UUID regionPublicId, UUID countryPublicId) {
+        return inRegion(regionPublicId,
+                countries.findByPublicId(countryPublicId).orElseThrow(DestinationEditorService::notFound));
+    }
+
+    private Country findCountryByPublicId(UUID publicId) {
+        return countries.findByPublicId(publicId).orElseThrow(DestinationEditorService::notFound);
+    }
+
     public interface DestinationRow {
-        long getId();
+        UUID getPublicId();
 
         DestinationNames getNames();
     }

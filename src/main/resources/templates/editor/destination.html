@@ -68,7 +68,7 @@
         <ul class="space-y-2">
             <li class="editor-row" th:each="country : ${countries}">
                 <a class="underline"
-                   th:href="@{/staff/editor/destinations/{regionId}/countries/{id}(regionId=${regionId},id=${country.id})}"
+                   th:href="@{/staff/editor/destinations/{regionId}/countries/{id}(regionId=${regionId},id=${country.publicId})}"
                    th:text="${country.names.in(language)}"></a>
             </li>
         </ul>
@@ -81,7 +81,7 @@
         <ul class="space-y-2">
             <li class="editor-row" th:each="subregion : ${subregions}">
                 <a class="underline"
-                   th:href="@{/staff/editor/destinations/{regionId}/countries/{countryId}/subregions/{id}(regionId=${regionId},countryId=${countryId},id=${subregion.id})}"
+                   th:href="@{/staff/editor/destinations/{regionId}/countries/{countryId}/subregions/{id}(regionId=${regionId},countryId=${countryId},id=${subregion.publicId})}"
                    th:text="${subregion.names.in(language)}"></a>
             </li>
         </ul>

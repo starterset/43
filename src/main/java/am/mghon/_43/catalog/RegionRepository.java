@@ -15,6 +15,9 @@ public interface RegionRepository extends JpaRepository<Region, Long> {
     Optional<Region> findByPublicId(UUID publicId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Region> findForUpdateByPublicId(UUID publicId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Region> findForUpdateById(long id);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
@@ -22,7 +25,7 @@ public interface RegionRepository extends JpaRepository<Region, Long> {
     int deleteByIdReturningCount(@Param("id") long id);
 
     @Query("""
-            select r.id as id, r.names as names
+            select r.publicId as publicId, r.names as names
             from Region r order by r.displayOrder, r.id
             """)
     List<DestinationEditorService.DestinationRow> editorRegions();
@@ -36,7 +39,7 @@ public interface RegionRepository extends JpaRepository<Region, Long> {
     }
 
     @Query("""
-            select distinct d.id as id, d.names as names, d.displayOrder as displayOrder,
+            select distinct d.id as internalId, d.publicId as publicId, d.names as names, d.displayOrder as displayOrder,
                    d.cover.width as width, d.cover.height as height
             from Region d join d.countries c join c.templates template join template.translations t
             where t.language = :language and t.status = :status
@@ -46,7 +49,9 @@ public interface RegionRepository extends JpaRepository<Region, Long> {
             @Param("language") TourLanguage language, @Param("status") TranslationStatus status);
 
     interface Tile {
-        long getId();
+        long getInternalId();
+
+        UUID getPublicId();
 
         DestinationNames getNames();
 

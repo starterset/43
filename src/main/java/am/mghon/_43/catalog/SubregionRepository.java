@@ -7,12 +7,18 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 public interface SubregionRepository extends JpaRepository<Subregion, Long> {
     Optional<Subregion> findByPublicId(UUID publicId);
+
+    List<Subregion> findByPublicIdIn(Collection<UUID> publicIds);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Subregion> findForUpdateByPublicId(UUID publicId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Subregion> findForUpdateById(long id);
@@ -28,13 +34,13 @@ public interface SubregionRepository extends JpaRepository<Subregion, Long> {
     List<Long> findAssignedTourIds(@Param("subregionId") long subregionId);
 
     @Query("""
-            select s.id as id, s.names as names
+            select s.publicId as publicId, s.names as names
             from Subregion s where s.country.id = :countryId order by s.displayOrder, s.id
             """)
     List<DestinationEditorService.DestinationRow> editorSubregions(@Param("countryId") long countryId);
 
     @Query("""
-            select s.id as id, s.names as names, c.id as countryId, c.names as countryNames,
+            select s.publicId as publicId, s.names as names, c.id as countryId, c.names as countryNames,
                    r.names as regionNames
             from Subregion s join s.country c join c.region r
             order by r.displayOrder, r.id, c.displayOrder, c.id, s.displayOrder, s.id

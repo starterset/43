@@ -227,15 +227,15 @@ class CatalogControllerTests {
         var tour = homeTemplate(Set.of(), Set.of(destination, laterCountry, earlierCountry));
         translations.save(CatalogFixtures.translation(tour, TourLanguage.EN, TranslationStatus.PUBLISHED,
                 "Country fallback trip"));
-        String expectedCover = "/tours/regions/" + destination.region().id() + "/countries/"
-                + earlierCountry.id() + "/cover";
+        String expectedCover = "/tours/regions/" + destination.region().publicId() + "/countries/"
+                + earlierCountry.publicId() + "/cover";
 
         var allTours = Jsoup.parse(mvc.perform(get("/tours/all").param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(allTours.select("img").eachAttr("src")).doesNotContain(expectedCover);
 
         var countryTours = Jsoup.parse(mvc.perform(get("/tours/regions/{regionId}/countries/{countryId}",
-                        destination.region().id(), laterCountry.id()).param("lang", "en"))
+                        destination.region().publicId(), laterCountry.publicId()).param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(countryTours.select("img").eachAttr("src")).doesNotContain(expectedCover);
 

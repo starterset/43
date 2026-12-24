@@ -6,7 +6,7 @@
     <p th:if="${domainError == null and regions.isEmpty()}" th:text="#{editor.destination.regions.empty}"></p>
     <ul class="space-y-2">
         <li class="editor-row" th:each="region : ${regions}">
-            <a class="underline" th:href="@{/staff/editor/destinations/{id}(id=${region.id})}"
+            <a class="underline" th:href="@{/staff/editor/destinations/{id}(id=${region.publicId})}"
                th:text="${region.names.in(language)}"></a>
         </li>
     </ul>

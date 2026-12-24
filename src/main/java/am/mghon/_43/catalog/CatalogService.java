@@ -30,7 +30,7 @@ public class CatalogService {
     }
 
     private static List<DestinationTile> tiles(List<RegionRepository.Tile> tiles, TourLanguage language) {
-        return tiles.stream().map(tile -> new DestinationTile(tile.getId(), tile.getNames().in(language),
+        return tiles.stream().map(tile -> new DestinationTile(tile.getPublicId(), tile.getNames().in(language),
                 tile.getWidth(), tile.getHeight())).toList();
     }
 
@@ -85,12 +85,12 @@ public class CatalogService {
     public record InterestFilter(String code, String label) {
     }
 
-    Optional<CountryPage> country(long regionId, long countryId, Locale locale) {
+    Optional<CountryPage> country(UUID regionPublicId, UUID countryPublicId, Locale locale) {
         var language = TourLanguage.fromLocale(locale);
-        return countryInRegion(regionId, countryId).map(country ->
+        return countryInRegion(regionPublicId, countryPublicId).map(country ->
                 new CountryPage(country.region().names().in(language), country.names().in(language),
                         tourCards(translations.findByTemplateCountriesIdAndLanguageAndStatusOrderByTitleAscTemplateIdAsc(
-                                countryId, language, TranslationStatus.PUBLISHED))));
+                                country.id(), language, TranslationStatus.PUBLISHED))));
     }
 
     List<DestinationTile> regions(Locale locale) {
@@ -98,10 +98,10 @@ public class CatalogService {
         return tiles(regions.findPublishedTiles(language, TranslationStatus.PUBLISHED), language);
     }
 
-    Optional<RegionPage> region(long id, Locale locale) {
+    Optional<RegionPage> region(UUID publicId, Locale locale) {
         var language = TourLanguage.fromLocale(locale);
-        return regions.findById(id).map(region -> new RegionPage(region.names().in(language),
-                tiles(countries.findPublishedTiles(id, language, TranslationStatus.PUBLISHED), language)));
+        return regions.findByPublicId(publicId).map(region -> new RegionPage(region.names().in(language),
+                tiles(countries.findPublishedTiles(region.id(), language, TranslationStatus.PUBLISHED), language)));
     }
 
     public Optional<TourDetail> detail(long id, Locale locale) {
@@ -128,19 +128,20 @@ public class CatalogService {
                 .toList();
     }
 
-    Optional<DestinationCover> regionCover(long id) {
-        return regions.findById(id).map(Region::cover);
+    Optional<DestinationCover> regionCover(UUID publicId) {
+        return regions.findByPublicId(publicId).map(Region::cover);
     }
 
-    Optional<DestinationCover> countryCover(long regionId, long countryId) {
-        return countryInRegion(regionId, countryId).map(Country::cover);
+    Optional<DestinationCover> countryCover(UUID regionPublicId, UUID countryPublicId) {
+        return countryInRegion(regionPublicId, countryPublicId).map(Country::cover);
     }
 
-    private Optional<Country> countryInRegion(long regionId, long countryId) {
-        return countries.findById(countryId).filter(country -> country.region().id() == regionId);
+    private Optional<Country> countryInRegion(UUID regionPublicId, UUID countryPublicId) {
+        return countries.findByPublicId(countryPublicId)
+                .filter(country -> country.region().publicId().equals(regionPublicId));
     }
 
-    public record DestinationTile(long id, String name, Integer width, Integer height) {
+    public record DestinationTile(UUID publicId, String name, Integer width, Integer height) {
     }
 
     record RegionPage(String name, List<DestinationTile> countries) {

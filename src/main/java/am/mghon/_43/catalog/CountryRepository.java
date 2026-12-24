@@ -7,12 +7,18 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 public interface CountryRepository extends JpaRepository<Country, Long> {
     Optional<Country> findByPublicId(UUID publicId);
+
+    List<Country> findByPublicIdIn(Collection<UUID> publicIds);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Country> findForUpdateByPublicId(UUID publicId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Country> findForUpdateById(long id);
@@ -28,13 +34,13 @@ public interface CountryRepository extends JpaRepository<Country, Long> {
     List<Long> findAssignedTourIds(@Param("countryId") long countryId);
 
     @Query("""
-            select c.id as id, c.names as names
+            select c.publicId as publicId, c.names as names
             from Country c where c.region.id = :regionId order by c.displayOrder, c.id
             """)
     List<DestinationEditorService.DestinationRow> editorCountries(@Param("regionId") long regionId);
 
     @Query("""
-            select c.id as id, c.names as names, r.names as regionNames
+            select c.publicId as publicId, c.names as names, r.names as regionNames
             from Country c join c.region r order by r.displayOrder, r.id, c.displayOrder, c.id
             """)
     List<DestinationEditorService.CountryChoice> assignmentChoices();
@@ -48,7 +54,7 @@ public interface CountryRepository extends JpaRepository<Country, Long> {
     }
 
     @Query("""
-            select distinct d.id as id, d.names as names, d.displayOrder as displayOrder,
+            select distinct d.id as internalId, d.publicId as publicId, d.names as names, d.displayOrder as displayOrder,
                    d.cover.width as width, d.cover.height as height
             from Country d join d.templates template join template.translations t
             where d.region.id = :regionId and t.language = :language and t.status = :status

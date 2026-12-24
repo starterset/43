@@ -138,13 +138,13 @@ public class QuestionnaireOption {
 
     public String targetKey() {
         if (targetRegion != null) {
-            return "region:" + targetRegion.id();
+            return "region:" + targetRegion.publicId();
         }
         if (targetCountry != null) {
-            return "country:" + targetCountry.id();
+            return "country:" + targetCountry.publicId();
         }
         if (targetSubregion != null) {
-            return "subregion:" + targetSubregion.id();
+            return "subregion:" + targetSubregion.publicId();
         }
         return "";
     }

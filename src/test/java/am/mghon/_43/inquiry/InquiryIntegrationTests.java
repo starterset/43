@@ -842,6 +842,7 @@ class InquiryIntegrationTests {
                         .param("hy", "Հայաստան").param("en", "Armenia").param("ru", "Армения").param("displayOrder", "10"))
                 .andExpect(status().isFound()).andReturn().getResponse().getRedirectedUrl();
         String countryId = countryPath.substring(countryPath.lastIndexOf('/') + 1);
+        long internalCountryId = countries.findByPublicId(UUID.fromString(countryId)).orElseThrow().id();
         String newTour = "/staff/editor/tours/new";
         mvc.perform(post(newTour).with(user(agent)).with(csrf())
                         .param("pace", "RELAXED").param("suitableMonths", "5").param("tagIds", interest))
@@ -887,7 +888,7 @@ class InquiryIntegrationTests {
                 select r.id from SeasonalRate r where r.template.id = :tourId
                 """, Long.class).setParameter("tourId", tourId).getSingleResult();
         mvc.perform(packageRequest(keys.issue(), tourId, "en",
-                        CatalogService.countryDestinationKey(Long.parseLong(countryId)))
+                        CatalogService.countryDestinationKey(internalCountryId))
                         .param("preferredMonth", "2027-05"))
                 .andExpect(status().isSeeOther());
         var originalSnapshots = storedSnapshots();

@@ -128,14 +128,14 @@ class FreshDatabaseSmokeTests {
         mvc.perform(editorPost(regionPath + "/new").param("hy", "Կովկաս").param("en", "Caucasus")
                         .param("ru", "Кавказ").param("displayOrder", "1"))
                 .andExpect(status().is3xxRedirection());
-        long regionId = regions.findAll().getFirst().id();
-        mvc.perform(editorPost(regionPath + "/" + regionId + "/countries/new")
+        var region = regions.findAll().getFirst();
+        mvc.perform(editorPost(regionPath + "/" + region.publicId() + "/countries/new")
                         .param("hy", "Հայաստան").param("en", "Armenia")
                         .param("ru", "Армения").param("displayOrder", "1"))
                 .andExpect(status().is3xxRedirection());
         var country = countries.findAll().getFirst();
         assertThat(country.names().en()).isEqualTo("Armenia");
-        completeAsTraveler(buildAndReopenQuestionnaire(country.id()));
+        completeAsTraveler(buildAndReopenQuestionnaire(country.publicId().toString()));
     }
 
     private void submitDirectCallback() throws Exception {
@@ -202,7 +202,7 @@ class FreshDatabaseSmokeTests {
                 .andExpect(status().isOk()).andReturn()), "input[name=revision]");
     }
 
-    private List<String> buildAndReopenQuestionnaire(long countryId) throws Exception {
+    private List<String> buildAndReopenQuestionnaire(String countryPublicId) throws Exception {
         assertThat(questions.count()).isZero();
         assertThat(weights.count()).isZero();
         assertThat(tags.findAll()).extracting(Tag::code).containsExactlyInAnyOrder("relaxed", "moderate", "active");
@@ -238,7 +238,7 @@ class FreshDatabaseSmokeTests {
                         .param("order", "10").param("active", "true")
                         .param("hy", "Տարբերակ").param("en", "Option").param("ru", "Вариант");
                 if (geographic) {
-                    option.param("target", "country:" + countryId);
+                    option.param("target", "country:" + countryPublicId);
                 }
                 mvc.perform(option).andExpect(redirectedUrl(EDITOR));
             }
@@ -274,7 +274,7 @@ class FreshDatabaseSmokeTests {
         assertThat(weights.findAll()).hasSize(4)
                 .allSatisfy(weight -> assertThat(weight.weight()).isEqualByComparingTo("2"));
         assertThat(active.get(4).activeOptions()).singleElement()
-                .satisfies(option -> assertThat(option.targetKey()).isEqualTo("country:" + countryId));
+                .satisfies(option -> assertThat(option.targetKey()).isEqualTo("country:" + countryPublicId));
         mvc.perform(get("/").cookie(ENGLISH))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Question 1")));

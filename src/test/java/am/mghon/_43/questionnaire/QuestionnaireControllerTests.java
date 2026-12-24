@@ -1026,7 +1026,7 @@ class QuestionnaireControllerTests {
                         .param("hy", loriOption.label(TourLanguage.HY))
                         .param("en", loriOption.label(TourLanguage.EN))
                         .param("ru", loriOption.label(TourLanguage.RU))
-                        .param("target", "country:" + armenia.id())
+                        .param("target", "country:" + armenia.publicId())
                         .param("revision", editorRevision(optionPath)))
                 .andExpect(redirectedUrl("/staff/editor/questionnaire"));
 
@@ -1075,6 +1075,25 @@ class QuestionnaireControllerTests {
     }
 
     @Test
+    void shouldRejectNumericGeographicReferencesWithoutWriting() throws Exception {
+        fixture.load();
+        accounts.save(StaffAccountFixtures.editor());
+        var region = regions.saveAndFlush(new Region(UUID.randomUUID().toString(),
+                new DestinationNames("Կովկաս", "Caucasus", "Кавказ"), 10, null));
+        var question = questions.findByKey("traveler-region").orElseThrow();
+        String path = editorQuestionPath(question) + "/options/0";
+
+        mvc.perform(optionPost(path).param("target", "region:" + region.id()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Each choice needs a region")));
+
+        entities.flush();
+        entities.clear();
+        assertThat(questions.findByKey("traveler-region").orElseThrow().options())
+                .extracting(QuestionnaireOption::key).doesNotContain("test-option");
+    }
+
+    @Test
     void shouldValidateOptionsAndMappingsAndFlagMissingWeights() throws Exception {
         fixture.load();
         accounts.save(StaffAccountFixtures.editor());
@@ -1094,6 +1113,15 @@ class QuestionnaireControllerTests {
         var noPreference = region.options().stream().filter(o -> "no-preference".equals(o.key())).findFirst().orElseThrow();
         String noPrefPath = editorQuestionPath(region) + "/options/" + noPreference.id();
 
+        mvc.perform(get(regionOption).with(user("editor")).cookie(ENGLISH))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("value=\"region:" + regionEntity.publicId() + "\"")))
+                .andExpect(content().string(containsString("value=\"country:" + armenia.publicId() + "\"")))
+                .andExpect(content().string(containsString("value=\"subregion:" + loriSub.publicId() + "\"")))
+                .andExpect(content().string(not(containsString("value=\"region:" + regionEntity.id() + "\""))))
+                .andExpect(content().string(not(containsString("value=\"country:" + armenia.id() + "\""))))
+                .andExpect(content().string(not(containsString("value=\"subregion:" + loriSub.id() + "\""))));
+
         mvc.perform(editorPost(options + "/0").param("key", "test-option").param("order", "42").param("active", "true")
                         .param("hy", " ").param("en", "Test").param("ru", "Test"))
                 .andExpect(status().isOk())
@@ -1106,14 +1134,14 @@ class QuestionnaireControllerTests {
                 .andExpect(content().string(containsString("Each choice needs a region")));
         mvc.perform(editorPost(noPrefPath).param("key", "no-preference").param("order", "50").param("active", "true")
                         .param("hy", "ՀՀ").param("en", "No preference").param("ru", "Нет")
-                        .param("target", "country:" + armenia.id())
+                        .param("target", "country:" + armenia.publicId())
                         .param("revision", editorRevision(noPrefPath)))
                 .andExpect(content().string(containsString("Only the designated single-choice region question")));
-        mvc.perform(optionPost(regionOption).param("target", "subregion:" + loriSub.id()))
+        mvc.perform(optionPost(regionOption).param("target", "subregion:" + loriSub.publicId()))
                 .andExpect(redirectedUrl("/staff/editor/questionnaire"));
         mvc.perform(editorPost(regionOption).param("key", "caucasus").param("order", "43").param("active", "true")
                         .param("hy", "Կովկաս").param("en", "Caucasus").param("ru", "Кавказ")
-                        .param("target", "region:" + regionEntity.id()))
+                        .param("target", "region:" + regionEntity.publicId()))
                 .andExpect(redirectedUrl("/staff/editor/questionnaire"));
 
         mvc.perform(editorPost(noPrefPath + "/mappings/0").param("tagId", relaxed.id().toString()).param("weight", "1"))
@@ -1208,7 +1236,7 @@ class QuestionnaireControllerTests {
         var regionQuestion = questions.findByKey("traveler-region").orElseThrow();
         service.saveOption(regionQuestion.id(), 0, new QuestionnaireEditorForms.Option(
                 optionKey, order, true, subregion.names().in(TourLanguage.HY), subregion.names().in(TourLanguage.EN),
-                subregion.names().in(TourLanguage.RU), "subregion:" + subregion.id(), null));
+                subregion.names().in(TourLanguage.RU), "subregion:" + subregion.publicId(), null));
     }
 
     @Test

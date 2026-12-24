@@ -189,14 +189,14 @@ class QuestionnaireService {
         return questions.size() + 1;
     }
 
-    private static long parseTargetId(String raw) {
+    private static UUID parseTargetReference(String raw) {
         try {
-            long id = Long.parseLong(raw);
-            if (id <= 0) {
+            UUID publicId = UUID.fromString(raw);
+            if (!publicId.toString().equalsIgnoreCase(raw)) {
                 throw new EditorError("region");
             }
-            return id;
-        } catch (NumberFormatException error) {
+            return publicId;
+        } catch (IllegalArgumentException error) {
             throw new EditorError("region");
         }
     }
@@ -489,15 +489,15 @@ class QuestionnaireService {
 
     private Object resolveGeographicTarget(String rawTarget) {
         if (rawTarget.startsWith("region:")) {
-            return regions.findById(parseTargetId(rawTarget.substring("region:".length())))
+            return regions.findByPublicId(parseTargetReference(rawTarget.substring("region:".length())))
                     .orElseThrow(() -> new EditorError("region"));
         }
         if (rawTarget.startsWith("country:")) {
-            return countries.findById(parseTargetId(rawTarget.substring("country:".length())))
+            return countries.findByPublicId(parseTargetReference(rawTarget.substring("country:".length())))
                     .orElseThrow(() -> new EditorError("region"));
         }
         if (rawTarget.startsWith("subregion:")) {
-            return subregions.findById(parseTargetId(rawTarget.substring("subregion:".length())))
+            return subregions.findByPublicId(parseTargetReference(rawTarget.substring("subregion:".length())))
                     .orElseThrow(() -> new EditorError("region"));
         }
         throw new EditorError("region");
