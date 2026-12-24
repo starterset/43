@@ -127,6 +127,20 @@ class MediaMigrationTests {
         });
         var small = media.preview(imageId, MediaVariantKind.INLINE_SMALL).orElseThrow();
         var large = media.preview(imageId, MediaVariantKind.INLINE).orElseThrow();
+        var savedImage = images.findById(imageId).orElseThrow();
+        assertThat(savedImage.publicId()).isNotNull();
+        assertThat(savedImage.publicId().version()).isEqualTo(4);
+        assertThat(images.findByPublicId(savedImage.publicId())).isPresent()
+                .get().extracting(img -> img.id).isEqualTo(imageId);
+        assertThat(images.findByPublicIdAndRole(savedImage.publicId(), MediaImage.Role.BODY)).isPresent()
+                .get().extracting(img -> img.id).isEqualTo(imageId);
+        tx.executeWithoutResult(_ -> {
+            var loaded = images.findByPublicId(savedImage.publicId()).orElseThrow();
+            loaded.recordUpload(inline, Instant.now());
+            images.saveAndFlush(loaded);
+        });
+        assertThat(images.findByPublicId(savedImage.publicId())).isPresent()
+                .get().extracting(MediaImage::publicId).isEqualTo(savedImage.publicId());
         assertThat(small.payloadId()).isEqualTo(large.payloadId());
         assertThat(media.altText(imageId, EN)).isEqualTo("A mountain");
         assertThat(media.altText(imageId, RU)).isEqualTo("Гора");

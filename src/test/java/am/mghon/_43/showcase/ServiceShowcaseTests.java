@@ -75,6 +75,25 @@ class ServiceShowcaseTests {
     }
 
     @Test
+    void shouldPreservePublicIdAcrossReloadAndDisplayOrderEdit() {
+        var service = templates.saveAndFlush(new ServiceTemplate("uuid-service", 1));
+        var publicId = service.publicId();
+        assertThat(publicId).isNotNull();
+        assertThat(publicId.version()).isEqualTo(4);
+        entityManager.clear();
+
+        var reloaded = templates.findByPublicId(publicId).orElseThrow();
+        assertThat(reloaded.id()).isEqualTo(service.id());
+        reloaded.changeDisplayOrder(2);
+        templates.saveAndFlush(reloaded);
+        entityManager.clear();
+
+        var edited = templates.findByPublicId(publicId).orElseThrow();
+        assertThat(edited.publicId()).isEqualTo(publicId);
+        assertThat(edited.displayOrder()).isEqualTo(2);
+    }
+
+    @Test
     void shouldRenderEmptyListsWithNoSeededServiceContent() throws Exception {
         assertThat(templates.count()).isZero();
         assertThat(translations.count()).isZero();

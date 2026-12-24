@@ -94,8 +94,24 @@ class CatalogPersistenceTests {
                 "A & B", summary, "<p>Travelers</p>", signature, itinerary));
         var substitution = new TourOption.Values(TourOption.Kind.SUBSTITUTION, "forest-trail",
                 "Գյուղ", "Village walk", "Деревня", -15_000L);
-        options.save(new TourOption(template, "village-walk", substitution));
+        var savedOption = options.save(new TourOption(template, "village-walk", substitution));
+        var optionPublicId = savedOption.publicId();
+        assertThat(optionPublicId).isNotNull();
+        assertThat(optionPublicId.version()).isEqualTo(4);
         entityManager.flush();
+        entityManager.clear();
+
+        var reloadedOption = options.findByTemplateIdAndPublicId(template.id(), optionPublicId).orElseThrow();
+        reloadedOption.update(new TourOption.Values(TourOption.Kind.SUBSTITUTION, "forest-trail",
+                "Գյուղ", "Village walk updated", "Деревня", -15_000L));
+        options.saveAndFlush(reloadedOption);
+        entityManager.clear();
+        assertThat(options.findByTemplateIdAndPublicId(template.id(), optionPublicId)).isPresent()
+                .get().extracting(TourOption::publicId).isEqualTo(optionPublicId);
+        // Restore original label for downstream assertions in this test.
+        var restored = options.findByTemplateIdAndPublicId(template.id(), optionPublicId).orElseThrow();
+        restored.update(substitution);
+        options.saveAndFlush(restored);
         entityManager.clear();
 
         var stored = translations.findById(copy.id()).orElseThrow();

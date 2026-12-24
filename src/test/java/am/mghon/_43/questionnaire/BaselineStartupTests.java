@@ -165,124 +165,151 @@ class BaselineStartupTests {
                 VALUES (:publicId, 'RELAXED') RETURNING id
                 """).param("publicId", UUID.randomUUID()).query(Long.class).single();
 
-        for (var owner : List.of(
-                new OwnerColumn("blog_article_id", articleId),
-                new OwnerColumn("service_template_id", serviceId),
-                new OwnerColumn("tour_template_id", tourId))) {
-            long firstId = jdbc.sql("""
-                    INSERT INTO media_image (public_id, %s, role, display_order, upload_byte_count, source_sha256, created_at, modified_at)
-                    VALUES (:publicId, :ownerId, 'BODY', 0, 128, :digest, now(), now()) RETURNING id
-                    """.formatted(owner.column()))
-                    .param("publicId", UUID.randomUUID()).param("ownerId", owner.id()).param("digest", digest)
-                    .query(Long.class).single();
-            long secondId = jdbc.sql("""
-                    INSERT INTO media_image (public_id, %s, role, display_order, upload_byte_count, source_sha256, created_at, modified_at)
-                    VALUES (:publicId, :ownerId, 'BODY', 1, 128, :digest, now(), now()) RETURNING id
-                    """.formatted(owner.column()))
-                    .param("publicId", UUID.randomUUID()).param("ownerId", owner.id()).param("digest", digest)
-                    .query(Long.class).single();
+        try {
+            for (var owner : List.of(
+                    new OwnerColumn("blog_article_id", articleId),
+                    new OwnerColumn("service_template_id", serviceId),
+                    new OwnerColumn("tour_template_id", tourId))) {
+                long firstId = jdbc.sql("""
+                        INSERT INTO media_image (public_id, %s, role, display_order, upload_byte_count, source_sha256, created_at, modified_at)
+                        VALUES (:publicId, :ownerId, 'BODY', 0, 128, :digest, now(), now()) RETURNING id
+                        """.formatted(owner.column()))
+                        .param("publicId", UUID.randomUUID()).param("ownerId", owner.id()).param("digest", digest)
+                        .query(Long.class).single();
+                long secondId = jdbc.sql("""
+                        INSERT INTO media_image (public_id, %s, role, display_order, upload_byte_count, source_sha256, created_at, modified_at)
+                        VALUES (:publicId, :ownerId, 'BODY', 1, 128, :digest, now(), now()) RETURNING id
+                        """.formatted(owner.column()))
+                        .param("publicId", UUID.randomUUID()).param("ownerId", owner.id()).param("digest", digest)
+                        .query(Long.class).single();
 
-            // Swapping display_order in two statements succeeds because the unique constraint is DEFERRABLE INITIALLY DEFERRED.
-            tx.executeWithoutResult(_ -> {
-                jdbc.sql("UPDATE media_image SET display_order = 1 WHERE id = :id").param("id", firstId).update();
-                jdbc.sql("UPDATE media_image SET display_order = 0 WHERE id = :id").param("id", secondId).update();
-            });
+                // Swapping display_order in two statements succeeds because the unique constraint is DEFERRABLE INITIALLY DEFERRED.
+                tx.executeWithoutResult(_ -> {
+                    jdbc.sql("UPDATE media_image SET display_order = 1 WHERE id = :id").param("id", firstId).update();
+                    jdbc.sql("UPDATE media_image SET display_order = 0 WHERE id = :id").param("id", secondId).update();
+                });
 
-            assertThat(jdbc.sql("""
-                    SELECT id FROM media_image WHERE %s = :ownerId AND role = 'BODY' ORDER BY display_order
-                    """.formatted(owner.column())).param("ownerId", owner.id()).query(Long.class).list())
-                    .containsExactly(secondId, firstId);
+                assertThat(jdbc.sql("""
+                        SELECT id FROM media_image WHERE %s = :ownerId AND role = 'BODY' ORDER BY display_order
+                        """.formatted(owner.column())).param("ownerId", owner.id()).query(Long.class).list())
+                        .containsExactly(secondId, firstId);
 
-            // Committing a duplicate display_order still fails at commit time.
-            assertThatThrownBy(() -> tx.executeWithoutResult(_ ->
-                    jdbc.sql("UPDATE media_image SET display_order = 0 WHERE id = :id").param("id", firstId).update()))
-                    .isInstanceOf(DataIntegrityViolationException.class);
+                // Committing a duplicate display_order still fails at commit time.
+                assertThatThrownBy(() -> tx.executeWithoutResult(_ ->
+                        jdbc.sql("UPDATE media_image SET display_order = 0 WHERE id = :id").param("id", firstId).update()))
+                        .isInstanceOf(DataIntegrityViolationException.class);
+            }
+        } finally {
+            jdbc.sql("DELETE FROM blog_article WHERE id = :id").param("id", articleId).update();
+            jdbc.sql("DELETE FROM service_template WHERE id = :id").param("id", serviceId).update();
+            jdbc.sql("DELETE FROM tour_template WHERE id = :id").param("id", tourId).update();
         }
-
-        jdbc.sql("DELETE FROM blog_article WHERE id = :id").param("id", articleId).update();
-        jdbc.sql("DELETE FROM service_template WHERE id = :id").param("id", serviceId).update();
-        jdbc.sql("DELETE FROM tour_template WHERE id = :id").param("id", tourId).update();
     }
 
     @Test
     void shouldEnforceNonNullUniqueAndImmutablePublicIdsAcrossEntities() {
         runningContext = context;
         var names = new DestinationNames("Կովկաս", "Caucasus", "Кавказ");
-        var region = regions.saveAndFlush(new Region("uuid-region", names, 1, null));
-        assertUuidV4(region.publicId());
-        assertThat(regions.findByPublicId(region.publicId())).isPresent()
-                .get().extracting(Region::id).isEqualTo(region.id());
+        Region region = null;
+        Country country = null;
+        Subregion subregion = null;
+        Tag tag = null;
+        TourTemplate tour = null;
+        SeasonalRate rate = null;
+        QuestionnaireQuestion savedQuestion = null;
+        PublicIdentifierFixtures.Fixture fixture = null;
+        try {
+            region = regions.saveAndFlush(new Region("uuid-region", names, 1, null));
+            assertUuidV4(region.publicId());
+            assertThat(regions.findByPublicId(region.publicId())).isPresent()
+                    .get().extracting(Region::id).isEqualTo(region.id());
 
-        var country = countries.saveAndFlush(new Country(region, "uuid-country", names, 1, null));
-        assertUuidV4(country.publicId());
-        assertThat(countries.findByPublicId(country.publicId())).isPresent()
-                .get().extracting(Country::id).isEqualTo(country.id());
+            country = countries.saveAndFlush(new Country(region, "uuid-country", names, 1, null));
+            assertUuidV4(country.publicId());
+            assertThat(countries.findByPublicId(country.publicId())).isPresent()
+                    .get().extracting(Country::id).isEqualTo(country.id());
 
-        var subregion = subregions.saveAndFlush(new Subregion(country, "uuid-subregion", names, 1));
-        assertUuidV4(subregion.publicId());
-        assertThat(subregions.findByPublicId(subregion.publicId())).isPresent()
-                .get().extracting(Subregion::id).isEqualTo(subregion.id());
+            subregion = subregions.saveAndFlush(new Subregion(country, "uuid-subregion", names, 1));
+            assertUuidV4(subregion.publicId());
+            assertThat(subregions.findByPublicId(subregion.publicId())).isPresent()
+                    .get().extracting(Subregion::id).isEqualTo(subregion.id());
 
-        var tag = tags.saveAndFlush(new Tag("uuid-tag"));
-        assertUuidV4(tag.publicId());
-        assertThat(tags.findByPublicId(tag.publicId())).isPresent()
-                .get().extracting(Tag::id).isEqualTo(tag.id());
+            tag = tags.saveAndFlush(new Tag("uuid-tag"));
+            assertUuidV4(tag.publicId());
+            assertThat(tags.findByPublicId(tag.publicId())).isPresent()
+                    .get().extracting(Tag::id).isEqualTo(tag.id());
 
-        var tour = templates.saveAndFlush(new TourTemplate(TourPace.MODERATE, Set.of(tag), Set.of(5)));
-        UUID originalTourPublicId = tour.publicId();
-        assertUuidV4(originalTourPublicId);
-        tour.assignCountries(Set.of(country));
-        templates.saveAndFlush(tour);
-        var reloadedTour = templates.findByPublicId(originalTourPublicId).orElseThrow();
-        assertThat(reloadedTour.id()).isEqualTo(tour.id());
-        assertThat(reloadedTour.publicId()).isEqualTo(originalTourPublicId);
+            tour = templates.saveAndFlush(new TourTemplate(TourPace.MODERATE, Set.of(tag), Set.of(5)));
+            UUID originalTourPublicId = tour.publicId();
+            assertUuidV4(originalTourPublicId);
+            tour.assignCountries(Set.of(country));
+            templates.saveAndFlush(tour);
+            var reloadedTour = templates.findByPublicId(originalTourPublicId).orElseThrow();
+            assertThat(reloadedTour.id()).isEqualTo(tour.id());
+            assertThat(reloadedTour.publicId()).isEqualTo(originalTourPublicId);
 
-        var rate = rates.saveAndFlush(new SeasonalRate(tour, LocalDate.of(2027, 5, 1), LocalDate.of(2027, 5, 10), 100_000L));
-        assertUuidV4(rate.publicId());
-        assertThat(rates.findByTemplateIdAndPublicId(tour.id(), rate.publicId())).isPresent()
-                .get().extracting(SeasonalRate::id).isEqualTo(rate.id());
+            rate = rates.saveAndFlush(new SeasonalRate(tour, LocalDate.of(2027, 5, 1), LocalDate.of(2027, 5, 10), 100_000L));
+            assertUuidV4(rate.publicId());
+            assertThat(rates.findByTemplateIdAndPublicId(tour.id(), rate.publicId())).isPresent()
+                    .get().extracting(SeasonalRate::id).isEqualTo(rate.id());
 
-        var question = new QuestionnaireQuestion("uuid-question", QuestionnaireQuestion.Category.INTEREST,
-                QuestionnaireAnswerType.SINGLE_CHOICE, 1, true, true, "Հարց", "Question", "Вопрос");
-        var option = question.addOption("uuid-option", 1, "Տարբերակ", "Option", "Вариант");
-        option.addMapping(new QuestionnaireTagKey(TagCategory.INTEREST, tag.code()), BigDecimal.ONE);
-        var savedQuestion = questions.saveAndFlush(question);
-        var savedOption = savedQuestion.options().getFirst();
-        var savedMapping = savedOption.mappings().iterator().next();
-        assertUuidV4(savedQuestion.publicId());
-        assertUuidV4(savedOption.publicId());
-        assertUuidV4(savedMapping.publicId());
-        assertThat(questions.findByPublicId(savedQuestion.publicId())).isPresent()
-                .get().extracting(QuestionnaireQuestion::id).isEqualTo(savedQuestion.id());
-        assertThat(questions.findOptionByPublicId(savedOption.publicId())).isPresent()
-                .get().extracting(QuestionnaireOption::id).isEqualTo(savedOption.id());
-        assertThat(questions.findMappingByPublicId(savedMapping.publicId())).isPresent()
-                .get().extracting(QuestionnaireProfileMapping::id).isEqualTo(savedMapping.id());
+            var question = new QuestionnaireQuestion("uuid-question", QuestionnaireQuestion.Category.INTEREST,
+                    QuestionnaireAnswerType.SINGLE_CHOICE, 1, true, true, "Հարց", "Question", "Вопрос");
+            var option = question.addOption("uuid-option", 1, "Տարբերակ", "Option", "Вариант");
+            option.addMapping(new QuestionnaireTagKey(TagCategory.INTEREST, tag.code()), BigDecimal.ONE);
+            savedQuestion = questions.saveAndFlush(question);
+            var savedOption = savedQuestion.options().getFirst();
+            var savedMapping = savedOption.mappings().iterator().next();
+            assertUuidV4(savedQuestion.publicId());
+            assertUuidV4(savedOption.publicId());
+            assertUuidV4(savedMapping.publicId());
+            assertThat(questions.findByPublicId(savedQuestion.publicId())).isPresent()
+                    .get().extracting(QuestionnaireQuestion::id).isEqualTo(savedQuestion.id());
+            assertThat(questions.findOptionByPublicId(savedOption.publicId())).isPresent()
+                    .get().extracting(QuestionnaireOption::id).isEqualTo(savedOption.id());
+            assertThat(questions.findMappingByPublicId(savedMapping.publicId())).isPresent()
+                    .get().extracting(QuestionnaireProfileMapping::id).isEqualTo(savedMapping.id());
 
-        // Fixture helper creates known internal IDs and distinct public UUIDs across all resource types.
-        var fixture = PublicIdentifierFixtures.seed(jdbc);
-        assertThat(fixture.allPublicIds().stream().distinct().count()).isEqualTo(fixture.allPublicIds().size());
-        assertThat(fixture.inquiry().publicId()).isNotEqualTo(fixture.inquirySubmissionUuid());
-        assertThat(inquiries.findByPublicId(fixture.inquiry().publicId())).isPresent();
-        assertThat(inquiryWorkflows.findByPublicId(fixture.inquiry().publicId())).isPresent();
-        assertThat(options.findByTemplateIdAndPublicId(fixture.tour().id(), fixture.tourOption().publicId())).isPresent();
+            // Fixture helper creates known internal IDs and distinct public UUIDs across all resource types.
+            fixture = PublicIdentifierFixtures.seed(jdbc);
+            assertThat(fixture.allPublicIds().stream().distinct().count()).isEqualTo(fixture.allPublicIds().size());
+            assertThat(fixture.inquiry().publicId()).isNotEqualTo(fixture.inquirySubmissionUuid());
+            assertThat(inquiries.findByPublicId(fixture.inquiry().publicId())).isPresent();
+            assertThat(inquiryWorkflows.findByPublicId(fixture.inquiry().publicId())).isPresent();
+            assertThat(options.findByTemplateIdAndPublicId(fixture.tour().id(), fixture.tourOption().publicId())).isPresent();
 
-        // PostgreSQL enforces NOT NULL and UNIQUE on public_id.
-        assertThatThrownBy(() -> jdbc.sql("INSERT INTO tour_template (pace) VALUES ('ACTIVE')").update())
-                .isInstanceOf(DataIntegrityViolationException.class);
-        assertThatThrownBy(() -> jdbc.sql("INSERT INTO tour_template (public_id, pace) VALUES (:publicId, 'ACTIVE')")
-                .param("publicId", originalTourPublicId).update())
-                .isInstanceOf(DataIntegrityViolationException.class);
-
-        // Clean up test rows so other tests in this class see a clean baseline if run in any order.
-        fixture.cleanup(jdbc);
-        questions.delete(savedQuestion);
-        rates.delete(rate);
-        templates.delete(tour);
-        tags.delete(tag);
-        subregions.delete(subregion);
-        countries.delete(country);
-        regions.delete(region);
+            // PostgreSQL enforces NOT NULL and UNIQUE on public_id.
+            assertThatThrownBy(() -> jdbc.sql("INSERT INTO tour_template (pace) VALUES ('ACTIVE')").update())
+                    .isInstanceOf(DataIntegrityViolationException.class);
+            assertThatThrownBy(() -> jdbc.sql("INSERT INTO tour_template (public_id, pace) VALUES (:publicId, 'ACTIVE')")
+                    .param("publicId", originalTourPublicId).update())
+                    .isInstanceOf(DataIntegrityViolationException.class);
+        } finally {
+            if (fixture != null) {
+                fixture.cleanup(jdbc);
+            }
+            if (savedQuestion != null) {
+                questions.delete(savedQuestion);
+            }
+            if (rate != null) {
+                rates.delete(rate);
+            }
+            if (tour != null) {
+                templates.delete(tour);
+            }
+            if (tag != null) {
+                tags.delete(tag);
+            }
+            if (subregion != null) {
+                subregions.delete(subregion);
+            }
+            if (country != null) {
+                countries.delete(country);
+            }
+            if (region != null) {
+                regions.delete(region);
+            }
+        }
     }
 
     private record OwnerColumn(String column, long id) {

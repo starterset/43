@@ -20,7 +20,5 @@ public interface SeasonalRateRepository extends JpaRepository<SeasonalRate, Long
 
     Optional<SeasonalRate> findByTemplateIdAndId(long templateId, long id);
 
-    Optional<SeasonalRate> findByPublicId(UUID publicId);
-
     Optional<SeasonalRate> findByTemplateIdAndPublicId(long templateId, UUID publicId);
 }

@@ -73,6 +73,23 @@ class BlogPersistenceTests {
     }
 
     @Test
+    void shouldPreservePublicIdAcrossReloadAndDateEdit() {
+        var article = articles.saveAndFlush(new BlogArticle(DATE));
+        var publicId = article.publicId();
+        assertThat(publicId).isNotNull();
+        assertThat(publicId.version()).isEqualTo(4);
+        assertThat(articles.findByPublicId(publicId)).isPresent()
+                .get().extracting(BlogArticle::id).isEqualTo(article.id());
+
+        article.changeDate(DATE.plusDays(1));
+        articles.saveAndFlush(article);
+        var reloaded = articles.findByPublicId(publicId).orElseThrow();
+        assertThat(reloaded.publicId()).isEqualTo(publicId);
+        assertThat(reloaded.articleDate()).isEqualTo(DATE.plusDays(1));
+        articles.delete(reloaded);
+    }
+
+    @Test
     void shouldAllowNullableAndEmptyDraftFieldsAndRejectDuplicateLanguage() {
         var article = articles.save(new BlogArticle(DATE));
         var draft = new Copy(null, "", " ");

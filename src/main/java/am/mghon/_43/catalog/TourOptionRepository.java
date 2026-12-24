@@ -11,8 +11,6 @@ public interface TourOptionRepository extends JpaRepository<TourOption, Long> {
 
     Optional<TourOption> findByTemplateIdAndId(long templateId, long id);
 
-    Optional<TourOption> findByPublicId(UUID publicId);
-
     Optional<TourOption> findByTemplateIdAndPublicId(long templateId, UUID publicId);
 
     boolean existsByTemplateIdAndOptionKey(long templateId, String optionKey);
