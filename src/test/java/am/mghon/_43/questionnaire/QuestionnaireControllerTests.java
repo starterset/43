@@ -777,7 +777,7 @@ class QuestionnaireControllerTests {
         }
         tourOptions.create(tour.id(), "village", new TourOption.Values(TourOption.Kind.SUBSTITUTION,
                 "forest-trail", "Գյուղ", "Village walk", "Деревня", -15_000));
-        String path = "/staff/editor/tours/" + tour.id();
+        String path = "/staff/editor/tours/" + tour.publicId();
         mvc.perform(get(path + "/options").with(user("editor")).cookie(ENGLISH))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("forest-trail")))

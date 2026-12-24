@@ -15,6 +15,8 @@ import java.util.UUID;
 public interface TagRepository extends JpaRepository<Tag, Long> {
     Optional<Tag> findByPublicId(UUID publicId);
 
+    List<Tag> findByPublicIdIn(Collection<UUID> publicIds);
+
     List<Tag> findByCodeIn(Collection<String> codes);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

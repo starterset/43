@@ -104,8 +104,9 @@ class DestinationEditorTests {
         return regions.findByPublicId(publicId).orElseThrow().id();
     }
 
-    private static String assignmentPath(long tourId) {
-        return "/staff/editor/tours/" + tourId + "/countries";
+    private String assignmentPath(long tourId) {
+        UUID publicId = tours.findById(tourId).orElseThrow().publicId();
+        return "/staff/editor/tours/" + publicId + "/countries";
     }
 
     @BeforeEach

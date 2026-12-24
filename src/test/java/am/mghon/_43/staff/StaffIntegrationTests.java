@@ -396,7 +396,9 @@ class StaffIntegrationTests {
                 VALUES (:id, 'EN', 'PUBLISHED', 'Race Tour', 'Summary', 'All', 'View', 'Day 1')
                 """).param("id", tourId).update();
 
-        String deletePath = "/staff/editor/tours/" + tourId + "/delete";
+        UUID tourPublicId = jdbc.sql("SELECT public_id FROM tour_template WHERE id = :id")
+                .param("id", tourId).query(UUID.class).single();
+        String deletePath = "/staff/editor/tours/" + tourPublicId + "/delete";
         String deleteHtml = mvc.perform(get(deletePath).session(session).param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         var revMatcher = Pattern.compile("name=\"revision\" value=\"([a-f0-9]{64})\"").matcher(deleteHtml);

@@ -5,6 +5,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import static am.mghon._43.catalog.CatalogEditException.Code.*;
 
@@ -51,8 +52,8 @@ public class TourOptionEditorService {
     }
 
     @Transactional(readOnly = true)
-    public Optional<TourOption> find(long templateId, long optionId) {
-        return options.findByTemplateIdAndId(templateId, optionId);
+    public Optional<TourOption> find(long templateId, UUID optionPublicId) {
+        return options.findByTemplateIdAndPublicId(templateId, optionPublicId);
     }
 
     public long create(long templateId, String optionKey, TourOption.Values values) {
@@ -64,20 +65,20 @@ public class TourOptionEditorService {
         return options.save(new TourOption(template, optionKey, values)).id();
     }
 
-    public void update(long templateId, long optionId, TourOption.Values original, TourOption.Values values) {
-        TourOption option = lockCurrent(templateId, optionId, original);
+    public void update(long templateId, UUID optionPublicId, TourOption.Values original, TourOption.Values values) {
+        TourOption option = lockCurrent(templateId, optionPublicId, original);
         validateActivity(values);
         option.update(values);
     }
 
-    public void remove(long templateId, long optionId, TourOption.Values original) {
-        options.delete(lockCurrent(templateId, optionId, original));
+    public void remove(long templateId, UUID optionPublicId, TourOption.Values original) {
+        options.delete(lockCurrent(templateId, optionPublicId, original));
     }
 
-    private TourOption lockCurrent(long templateId, long optionId, TourOption.Values original) {
+    private TourOption lockCurrent(long templateId, UUID optionPublicId, TourOption.Values original) {
         lockTemplate(templateId);
-        TourOption option = options.findByTemplateIdAndId(templateId, optionId)
-                .orElseThrow(() -> new CatalogEditException(STALE_EDIT));
+        TourOption option = options.findByTemplateIdAndPublicId(templateId, optionPublicId)
+                .orElseThrow(() -> new CatalogEditException(NOT_FOUND));
         if (!option.values().equals(original)) {
             throw new CatalogEditException(STALE_EDIT);
         }

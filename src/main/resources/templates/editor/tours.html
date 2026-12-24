@@ -5,8 +5,8 @@
     <p th:if="${domainError == null and #lists.isEmpty(templates)}" th:text="#{editor.tours.empty}"></p>
     <ul class="space-y-4">
         <li class="editor-row" th:each="item : ${templates}">
-            <a class="underline" th:href="@{/staff/editor/tours/{id}(id=${item.id})}"
-               th:text="${#strings.isEmpty(#strings.trim(item.title))} ? #{editor.tour.identifier(${item.id})} : ${item.title}"></a>
+            <a class="underline" th:href="@{/staff/editor/tours/{id}(id=${item.publicId})}"
+               th:text="${#strings.isEmpty(#strings.trim(item.title))} ? #{editor.tour.identifier(${item.publicId})} : ${item.title}"></a>
         </li>
     </ul>
 </section>

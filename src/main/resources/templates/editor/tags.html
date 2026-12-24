@@ -10,7 +10,7 @@
                 <div>
                     <dt class="font-semibold" th:text="#{editor.tag.name}"></dt>
                     <dd>
-                        <a class="underline" th:href="@{/staff/editor/tags/{id}(id=${tag.id})}"
+                        <a class="underline" th:href="@{/staff/editor/tags/{id}(id=${tag.publicId})}"
                            th:text="${tag.label(language)}"></a>
                     </dd>
                 </div>

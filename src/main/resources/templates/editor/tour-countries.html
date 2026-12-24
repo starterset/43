@@ -2,8 +2,8 @@
 <html th:replace="~{editor/layout :: page(#{editor.destination.assign}, ~{::section})}"
       xmlns:th="http://www.thymeleaf.org">
 <section class="space-y-4">
-    <a class="underline" th:href="@{/staff/editor/tours/{id}(id=${tourId})}"
-       th:text="#{editor.tour.identifier(${tourId})}"></a>
+    <a class="underline" th:href="@{/staff/editor/tours/{id}(id=${tourPublicId})}"
+       th:text="${#strings.isEmpty(#strings.trim(tourTitle))} ? ${tourPublicId} : ${tourTitle}"></a>
     <th:block th:replace="~{editor/layout :: domainError}"></th:block>
     <form class="space-y-4" method="post" th:action="@{${path}}" th:object="${form}">
         <input th:field="*{revision}" type="hidden">

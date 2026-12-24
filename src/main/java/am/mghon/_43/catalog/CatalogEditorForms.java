@@ -83,7 +83,7 @@ final class CatalogEditorForms {
             @Min(value = 1, message = "{editor.validation.invalid}")
             @Max(value = 12, message = "{editor.validation.invalid}") Integer> suitableMonths,
             Set<@NotNull(message = "{editor.validation.invalid}")
-            @Positive(message = "{editor.validation.invalid}") Long> tagIds,
+                    UUID> tagIds,
             Boolean featured,
             @NotBlank(groups = Edit.class, message = "{editor.error.STALE_EDIT}") String revision,
             MultipartFile cover, String coverConfirmation, @Valid CoverCrop crop, UUID coverFormId,

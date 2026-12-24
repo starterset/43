@@ -129,7 +129,7 @@ public class TourEditorService {
     }
 
     @Transactional
-    public long createTemplate(TemplateDetails details, Set<Long> tagIds) {
+    public long createTemplate(TemplateDetails details, Set<UUID> tagIds) {
         return createTemplate(details, tagIds, null);
     }
 
@@ -139,12 +139,12 @@ public class TourEditorService {
     }
 
     @Transactional
-    public long createTemplate(TemplateDetails details, Set<Long> tagIds, String creatorLogin) {
+    public long createTemplate(TemplateDetails details, Set<UUID> tagIds, String creatorLogin) {
         return createTemplate(details, tagIds, creatorLogin, null);
     }
 
     @Transactional
-    public long createTemplate(TemplateDetails details, Set<Long> tagIds, String creatorLogin, PreparedImage cover) {
+    public long createTemplate(TemplateDetails details, Set<UUID> tagIds, String creatorLogin, PreparedImage cover) {
         validateMonths(details);
         long id = templates.save(new TourTemplate(details.pace(), resolveTags(tagIds), details.suitableMonths(),
                 resolveCreator(creatorLogin), details.featured())).id();
@@ -179,15 +179,15 @@ public class TourEditorService {
     }
 
     @Transactional
-    public void assignTags(long templateId, TemplateValues original, Set<Long> tagIds) {
+    public void assignTags(long templateId, TemplateValues original, Set<UUID> tagIds) {
         TourTemplate template = lockCurrentTemplate(templateId, original);
         Set<Tag> assigned = resolveTags(tagIds);
         validateSharedEdit(template, original.details(), assigned);
         template.assignTags(assigned);
     }
 
-    private Set<Tag> resolveTags(Set<Long> tagIds) {
-        Set<Tag> assigned = new HashSet<>(tags.findAllById(tagIds));
+    private Set<Tag> resolveTags(Set<UUID> tagIds) {
+        Set<Tag> assigned = new HashSet<>(tags.findByPublicIdIn(tagIds));
         if (assigned.size() != tagIds.size()
                 || assigned.stream().anyMatch(tag -> tag.category() == TagCategory.PACE)) {
             throw new CatalogEditException(INVALID_VALUE, "tagIds");
@@ -564,7 +564,7 @@ public class TourEditorService {
         }
     }
 
-    public record TemplateValues(TemplateDetails details, Set<Long> tagIds) {
+    public record TemplateValues(TemplateDetails details, Set<UUID> tagIds) {
         public TemplateValues {
             tagIds = Set.copyOf(tagIds);
         }
@@ -572,7 +572,7 @@ public class TourEditorService {
         public static TemplateValues from(TourTemplate template) {
             return new TemplateValues(TemplateDetails.from(template),
                     template.tags().stream()
-                            .map(Tag::id)
+                            .map(Tag::publicId)
                             .collect(Collectors.toSet()));
         }
     }

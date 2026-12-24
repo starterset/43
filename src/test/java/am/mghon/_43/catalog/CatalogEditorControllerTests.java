@@ -38,10 +38,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import java.time.LocalDate;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -68,15 +65,24 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class CatalogEditorControllerTests {
     private static final String TAGS = "/staff/editor/tags";
     private static final String TOURS = "/staff/editor/tours";
-    private static final String TRANSLATION = TOURS + "/3/translations/EN";
-    private static final String RATES = TOURS + "/3/rates";
-    private static final String OPTIONS = TOURS + "/3/options";
+    private static final UUID TOUR_PUBLIC_ID = UUID.fromString("00000000-0000-0000-0000-000000000003");
+    private static final UUID TAG_PUBLIC_ID = UUID.fromString("00000000-0000-0000-0000-000000000007");
+    private static final UUID RATE_PUBLIC_ID = UUID.fromString("00000000-0000-0000-0000-000000000011");
+    private static final UUID OPTION_PUBLIC_ID = UUID.fromString("00000000-0000-0000-0000-000000000012");
+    private static final UUID PACE_TAG_PUBLIC_ID = UUID.fromString("00000000-0000-0000-0000-000000000008");
+    private static final String TOUR_PATH = TOURS + "/" + TOUR_PUBLIC_ID;
+    private static final String TAG_PATH = TAGS + "/" + TAG_PUBLIC_ID;
+    private static final String TRANSLATION = TOUR_PATH + "/translations/EN";
+    private static final String RATES = TOUR_PATH + "/rates";
+    private static final String OPTIONS = TOUR_PATH + "/options";
+    private static final String RATE_PATH = RATES + "/" + RATE_PUBLIC_ID;
+    private static final String OPTION_PATH = OPTIONS + "/" + OPTION_PUBLIC_ID;
     private static final TourOption.Values EXTRA = new TourOption.Values(TourOption.Kind.EXTRA, null,
             "Լճի էքսկուրսիա", "Lake excursion", "Экскурсия к озеру", 7002L);
     private static final String TEMPLATE_REVISION = "b".repeat(64);
     private static final CoverChange NO_COVER_CHANGE = new CoverChange(null, List.of(), false, false);
     private static final TemplateValues TEMPLATE =
-            new TemplateValues(new TemplateDetails(TourPace.RELAXED, Set.of(5)), Set.of(7L));
+            new TemplateValues(new TemplateDetails(TourPace.RELAXED, Set.of(5)), Set.of(TAG_PUBLIC_ID));
 
     @Autowired
     MockMvc mvc;
@@ -141,14 +147,14 @@ class CatalogEditorControllerTests {
     TourOptionRepository optionRepository;
 
     private static Stream<Arguments> editorGetRequests() {
-        return withEachAccount(Stream.of(TAGS, TAGS + "/new", TAGS + "/7", TAGS + "/7/delete", TOURS, TOURS + "/new",
-                TOURS + "/3", TRANSLATION, RATES, RATES + "/11", OPTIONS, OPTIONS + "/12"));
+        return withEachAccount(Stream.of(TAGS, TAGS + "/new", TAG_PATH, TAG_PATH + "/delete", TOURS, TOURS + "/new",
+                TOUR_PATH, TRANSLATION, RATES, RATE_PATH, OPTIONS, OPTION_PATH));
     }
 
     private static Stream<Arguments> editorPostRequests() {
-        return withEachAccount(Stream.of(TAGS + "/new", TAGS + "/7", TOURS + "/new", TOURS + "/3",
+        return withEachAccount(Stream.of(TAGS + "/new", TAG_PATH, TOURS + "/new", TOUR_PATH,
                 TRANSLATION, TRANSLATION + "/publish", TRANSLATION + "/withdraw", RATES,
-                RATES + "/11", RATES + "/11/remove", OPTIONS, OPTIONS + "/12", OPTIONS + "/12/remove"));
+                RATE_PATH, RATE_PATH + "/remove", OPTIONS, OPTION_PATH, OPTION_PATH + "/remove"));
     }
 
     private static Stream<Arguments> withEachAccount(Stream<String> paths) {
@@ -178,22 +184,30 @@ class CatalogEditorControllerTests {
         when(covers.resolve(anyList())).thenReturn(Map.of());
         var tag = new Tag("walk", TagCategory.INTEREST, "Քայլք", "Walking", "Прогулки");
         ReflectionTestUtils.setField(tag, "id", 7L);
+        ReflectionTestUtils.setField(tag, "publicId", TAG_PUBLIC_ID);
         when(queries.tags()).thenReturn(List.of(tag));
         when(queries.tagGroups()).thenReturn(List.of(new CatalogEditorQueries.TagGroup("INTEREST", List.of(tag))));
-        when(queries.tag(7)).thenReturn(tag);
+        when(queries.tag(TAG_PUBLIC_ID)).thenReturn(tag);
+        when(queries.tagPublicId(7)).thenReturn(TAG_PUBLIC_ID);
         when(tags.deletePreview(eq(7L), any())).thenReturn(new TagEditorService.TagDeletePreview(
                 7L, "walk", "Walking", false, "a".repeat(64), List.of()));
-        when(queries.templates(TourLanguage.HY)).thenReturn(List.of(new CatalogEditorQueries.TemplateRow(3L, "Քայլարշավ")));
+        when(queries.templates(TourLanguage.HY)).thenReturn(List.of(new CatalogEditorQueries.TemplateRow(
+                TOUR_PUBLIC_ID, "Քայլարշավ")));
+        when(queries.templateId(TOUR_PUBLIC_ID)).thenReturn(3L);
+        when(queries.templatePublicId(3)).thenReturn(TOUR_PUBLIC_ID);
+        when(queries.templateTitle(eq(3L), any())).thenReturn("Valley walk");
         when(tours.sharedPreview(3)).thenReturn(sharedPreview(TEMPLATE));
         var rate = new SeasonalRate(new TourTemplate(TourPace.RELAXED, Set.of(), Set.of(5)),
                 LocalDate.of(2027, 5, 1), LocalDate.of(2027, 5, 31), 1500L);
         ReflectionTestUtils.setField(rate, "id", 11L);
+        ReflectionTestUtils.setField(rate, "publicId", RATE_PUBLIC_ID);
         when(queries.rates(3)).thenReturn(List.of(rate));
-        when(queries.rate(3, 11)).thenReturn(Optional.of(rate));
+        when(queries.rate(3, RATE_PUBLIC_ID)).thenReturn(Optional.of(rate));
         var option = new TourOption(new TourTemplate(TourPace.RELAXED, Set.of(), Set.of(5)), "lake-excursion", EXTRA);
         ReflectionTestUtils.setField(option, "id", 12L);
+        ReflectionTestUtils.setField(option, "publicId", OPTION_PUBLIC_ID);
         when(options.list(3)).thenReturn(List.of(option));
-        when(options.find(3, 12)).thenReturn(Optional.of(option));
+        when(options.find(3, OPTION_PUBLIC_ID)).thenReturn(Optional.of(option));
         when(staffAccounts.findByLogin("editor")).thenReturn(Optional.of(StaffAccountFixtures.editor()));
         when(staffAccounts.findByLogin("agent")).thenReturn(Optional.of(StaffAccountFixtures.agent()));
         when(staffAccounts.findByLogin("both")).thenReturn(Optional.of(StaffAccountFixtures.editorAndAgent()));
@@ -207,8 +221,8 @@ class CatalogEditorControllerTests {
         BlogEditorFixtures.stubMissingTranslation(blogEditor, 3L, TourLanguage.EN);
         when(templateRepository.findById(3L)).thenReturn(Optional.of(
                 new TourTemplate(TourPace.RELAXED, Set.of(), Set.of(5))));
-        for (String path : List.of(TAGS, TAGS + "/new", TAGS + "/7", TOURS, TOURS + "/new", TOURS + "/3",
-                TRANSLATION, RATES, RATES + "/11", OPTIONS, OPTIONS + "/12", TOURS + "/3/countries",
+        for (String path : List.of(TAGS, TAGS + "/new", TAG_PATH, TOURS, TOURS + "/new", TOUR_PATH,
+                TRANSLATION, RATES, RATE_PATH, OPTIONS, OPTION_PATH, TOUR_PATH + "/countries",
                 root + "/services", root + "/services/new", root + "/services/3/translations/EN",
                 root + "/blog", root + "/blog/new", root + "/blog/3/translations/EN",
                 root + "/pages", root + "/pages/about/translations/EN", root + "/pages/contacts/translations/RU",
@@ -267,9 +281,9 @@ class CatalogEditorControllerTests {
         var update = new TourOption.Values(EXTRA.kind(), null, EXTRA.hy(), EXTRA.en(), EXTRA.ru(), -7002L);
         verify(options).create(3, "lake-excursion", update);
 
-        String path = OPTIONS + "/12";
+        String path = OPTION_PATH;
         doThrow(new CatalogEditException(CatalogEditException.Code.STALE_EDIT))
-                .when(options).update(3, 12, EXTRA, update);
+                .when(options).update(3, OPTION_PUBLIC_ID, EXTRA, update);
         mvc.perform(optionSubmit(path, "-7002").param("revision", revision(path)).header("HX-Request", "true"))
                 .andExpect(status().isConflict())
                 .andExpect(content().string(containsString("This record changed. Reload the page before trying again.")))
@@ -289,6 +303,14 @@ class CatalogEditorControllerTests {
         // Submit invalid form data so an authorized request renders the form without saving anything.
         assertEditorAccess(post(path).with(csrf()).param("pace", "invalid"), account);
         mvc.perform(post(path).param("pace", "invalid").with(account.principal())).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void shouldRetireNumericTourEditorReferences() throws Exception {
+        for (String path : List.of(TOURS + "/3", TOURS + "/3/translations/EN", TOURS + "/3/rates",
+                TOURS + "/3/rates/11", TOURS + "/3/options/12", TOURS + "/3/countries", TAGS + "/7")) {
+            mvc.perform(get(path).with(user("editor"))).andExpect(status().isNotFound());
+        }
     }
 
     private void assertEditorAccess(MockHttpServletRequestBuilder request, EditorAccess account) throws Exception {
@@ -327,7 +349,7 @@ class CatalogEditorControllerTests {
         assertTrue(createHtml.contains("Name in Armenian"));
         assertTrue(createHtml.contains("Name in English"));
         assertTrue(createHtml.contains("Name in Russian"));
-        String editHtml = formHtml(TAGS + "/7");
+        String editHtml = formHtml(TAG_PATH);
         assertTrue(editHtml.contains("Tag name"));
         assertTrue(editHtml.contains("Walking"));
         assertTrue(editHtml.contains("Tag type"));
@@ -337,7 +359,7 @@ class CatalogEditorControllerTests {
         assertTrue(editHtml.contains("Name in Russian"));
         mvc.perform(get(TOURS).with(user("both")))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString(TOURS + "/3")))
+                .andExpect(content().string(containsString(TOUR_PATH)))
                 .andExpect(content().string(containsString("Քայլարշավ")));
     }
 
@@ -347,19 +369,19 @@ class CatalogEditorControllerTests {
         when(tags.createTagInCategory("trail", "GROUP_TYPE", newLabels)).thenReturn(7L);
         mvc.perform(submit(TAGS + "/new").param("code", "trail").param("category", "GROUP_TYPE")
                         .param("hy", newLabels.hy()).param("en", newLabels.en()).param("ru", newLabels.ru()))
-                .andExpect(redirectedUrl(TAGS + "/7"));
+                .andExpect(redirectedUrl(TAG_PATH));
         verify(tags).createTagInCategory("trail", "GROUP_TYPE", newLabels);
-        String revision = revision(TAGS + "/7");
-        mvc.perform(submit(TAGS + "/7").param("code", "walk").param("category", "INTEREST")
+        String revision = revision(TAG_PATH);
+        mvc.perform(submit(TAG_PATH).param("code", "walk").param("category", "INTEREST")
                         .param("revision", revision).param("hy", newLabels.hy()).param("en", newLabels.en())
                         .param("ru", newLabels.ru()))
-                .andExpect(redirectedUrl(TAGS + "/7"));
-        verify(tags).updateTag(7, TagLabels.from(queries.tag(7)), newLabels);
+                .andExpect(redirectedUrl(TAG_PATH));
+        verify(tags).updateTag(7, TagLabels.from(queries.tag(TAG_PUBLIC_ID)), newLabels);
 
         // Missing or blank translations must be rejected on create and edit.
         mvc.perform(submit(TAGS + "/new").param("code", "trail").param("category", "GROUP_TYPE"))
                 .andExpect(status().isOk()).andExpect(content().string(containsString("This field is required.")));
-        mvc.perform(submit(TAGS + "/7").param("code", "walk").param("category", "INTEREST")
+        mvc.perform(submit(TAG_PATH).param("code", "walk").param("category", "INTEREST")
                         .param("revision", revision).param("hy", " ").param("en", "Trail").param("ru", ""))
                 .andExpect(status().isOk()).andExpect(content().string(containsString("This field is required.")));
 
@@ -378,33 +400,33 @@ class CatalogEditorControllerTests {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Check the values for the following fields.")));
         verify(tags).createTagInCategory("bogus", "FORGED", newLabels);
-        mvc.perform(submit(TAGS + "/7").param("code", "walk").param("category", "GROUP_TYPE")
+        mvc.perform(submit(TAG_PATH).param("code", "walk").param("category", "GROUP_TYPE")
                         .param("revision", revision).param("hy", newLabels.hy()).param("en", newLabels.en())
                         .param("ru", newLabels.ru()))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Check the values for the following fields.")));
-        mvc.perform(submit(TAGS + "/7").param("code", "walk").param("category", "PACE")
+        mvc.perform(submit(TAG_PATH).param("code", "walk").param("category", "PACE")
                         .param("revision", revision).param("hy", newLabels.hy()).param("en", newLabels.en())
                         .param("ru", newLabels.ru()))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Check the values for the following fields.")));
-        mvc.perform(submit(TAGS + "/7").param("code", "walk").param("category", "FORGED")
+        mvc.perform(submit(TAG_PATH).param("code", "walk").param("category", "FORGED")
                         .param("revision", revision).param("hy", newLabels.hy()).param("en", newLabels.en())
                         .param("ru", newLabels.ru()))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Check the values for the following fields.")));
-        mvc.perform(submit(TAGS + "/7").param("code", "hacked").param("category", "INTEREST")
+        mvc.perform(submit(TAG_PATH).param("code", "hacked").param("category", "INTEREST")
                         .param("revision", revision).param("hy", newLabels.hy()).param("en", newLabels.en())
                         .param("ru", newLabels.ru()))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Check the values for the following fields.")));
 
         // Stale-edit conflict behavior remains unchanged and preserves submitted labels.
-        mvc.perform(submit(TAGS + "/7").param("code", "walk").param("category", "INTEREST")
+        mvc.perform(submit(TAG_PATH).param("code", "walk").param("category", "INTEREST")
                         .param("revision", "stale").param("hy", "Նոր").param("en", "New name").param("ru", "Новое"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Reload the page before trying again.")))
-                .andExpect(content().string(containsString("href=\"" + TAGS + "/7\">Reload editor</a>")))
+                .andExpect(content().string(containsString("href=\"" + TAG_PATH + "\">Reload editor</a>")))
                 .andExpect(content().string(containsString("value=\"New name\"")));
 
         verifyNoMoreInteractions(tags);
@@ -437,10 +459,13 @@ class CatalogEditorControllerTests {
     void shouldGroupTourTagPickerByTypeExcludePaceAndShowLocalizedNames() throws Exception {
         var interest = new Tag("walk", TagCategory.INTEREST, "Քայլք", "Walking", "Прогулки");
         ReflectionTestUtils.setField(interest, "id", 7L);
+        ReflectionTestUtils.setField(interest, "publicId", TAG_PUBLIC_ID);
         var budget = new Tag("midrange", TagCategory.BUDGET_BAND, "Միջին", "Midrange", "Средний");
         ReflectionTestUtils.setField(budget, "id", 8L);
+        ReflectionTestUtils.setField(budget, "publicId", UUID.fromString("00000000-0000-0000-0000-000000000008"));
         var accessible = new Tag("step-free", "ACCESSIBILITY", "Առանց աստիճանների", "Step-free", "Без ступеней");
         ReflectionTestUtils.setField(accessible, "id", 10L);
+        ReflectionTestUtils.setField(accessible, "publicId", UUID.fromString("00000000-0000-0000-0000-000000000010"));
         when(queries.tagGroups()).thenReturn(List.of(
                 new CatalogEditorQueries.TagGroup("INTEREST", List.of(interest)),
                 new CatalogEditorQueries.TagGroup("BUDGET_BAND", List.of(budget)),
@@ -458,8 +483,9 @@ class CatalogEditorControllerTests {
                 Pattern.DOTALL).matcher(html).find(), "Expected Accessibility fieldset containing Step-free");
         assertTrue(!html.contains(">Pace</legend>") && !html.contains("name=\"tagIds\" value=\"9\""),
                 "Pace must not appear in the tour tag picker");
+        assertTrue(html.contains("value=\"" + TAG_PUBLIC_ID + "\""), html);
 
-        String ruHtml = mvc.perform(get(TOURS + "/3").with(user("editor")).cookie(new Cookie("language", "ru")))
+        String ruHtml = mvc.perform(get(TOUR_PATH).with(user("editor")).cookie(new Cookie("language", "ru")))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertTrue(ruHtml.contains("Прогулки") && ruHtml.contains("Средний"));
@@ -468,23 +494,25 @@ class CatalogEditorControllerTests {
     @Test
     void shouldSaveTemplateFieldsAndTagsTogetherAndRejectInvalidMonthsOrForgedTags() throws Exception {
         formHtml(TOURS + "/new");
-        var values = new TemplateValues(new TemplateDetails(TourPace.ACTIVE, Set.of(5, 6)), Set.of(7L));
+        var values = new TemplateValues(new TemplateDetails(TourPace.ACTIVE, Set.of(5, 6)), Set.of(TAG_PUBLIC_ID));
         when(tours.createTemplate(values.details(), values.tagIds(), "editor", null)).thenReturn(3L);
         mvc.perform(submit(TOURS + "/new").param("pace", "ACTIVE").param("suitableMonths", "5", "6")
-                        .param("tagIds", "7"))
-                .andExpect(redirectedUrl(TOURS + "/3"));
-        mvc.perform(submit(TOURS + "/3").param("revision", revision(TOURS + "/3"))
-                        .param("pace", "ACTIVE").param("suitableMonths", "5", "6").param("tagIds", "7"))
-                .andExpect(redirectedUrl(TOURS + "/3"));
+                        .param("tagIds", TAG_PUBLIC_ID.toString()))
+                .andExpect(redirectedUrl(TOUR_PATH));
+        mvc.perform(submit(TOUR_PATH).param("revision", revision(TOUR_PATH))
+                        .param("pace", "ACTIVE").param("suitableMonths", "5", "6")
+                        .param("tagIds", TAG_PUBLIC_ID.toString()))
+                .andExpect(redirectedUrl(TOUR_PATH));
         verify(tours).updateTemplate(3, TEMPLATE_REVISION, values, NO_COVER_CHANGE);
         mvc.perform(submit(TOURS + "/new").param("suitableMonths", "13"))
                 .andExpect(status().isOk()).andExpect(content().string(containsString("Choose a valid option.")));
 
-        var forgedValues = new TemplateValues(new TemplateDetails(TourPace.RELAXED, Set.of(5)), Set.of(999L));
+        UUID forgedTagPublicId = UUID.fromString("00000000-0000-0000-0000-000000000999");
+        var forgedValues = new TemplateValues(new TemplateDetails(TourPace.RELAXED, Set.of(5)), Set.of(forgedTagPublicId));
         when(tours.createTemplate(forgedValues.details(), forgedValues.tagIds(), "editor", null))
                 .thenThrow(new CatalogEditException(CatalogEditException.Code.INVALID_VALUE, "tagIds"));
         mvc.perform(submit(TOURS + "/new").param("pace", "RELAXED").param("suitableMonths", "5")
-                        .param("tagIds", "999"))
+                        .param("tagIds", forgedTagPublicId.toString()))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Check the values for the following fields.")))
                 .andExpect(content().string(containsString("Assigned tags")));
@@ -496,37 +524,40 @@ class CatalogEditorControllerTests {
         assertTrue(createHtml.contains("Feature on homepage"));
         assertTrue(createHtml.contains("name=\"featured\""));
 
-        mvc.perform(get(TOURS + "/3").with(user("editor")).cookie(new Cookie("language", "hy")))
+        mvc.perform(get(TOUR_PATH).with(user("editor")).cookie(new Cookie("language", "hy")))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Ցուցադրել գլխավոր էջում")));
-        mvc.perform(get(TOURS + "/3").with(user("editor")).cookie(new Cookie("language", "ru")))
+        mvc.perform(get(TOUR_PATH).with(user("editor")).cookie(new Cookie("language", "ru")))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Показывать на главной странице")));
 
-        var featuredValues = new TemplateValues(new TemplateDetails(TourPace.RELAXED, Set.of(5), true), Set.of(7L));
+        var featuredValues = new TemplateValues(new TemplateDetails(TourPace.RELAXED, Set.of(5), true),
+                Set.of(TAG_PUBLIC_ID));
         when(tours.sharedPreview(3)).thenReturn(sharedPreview(featuredValues));
-        String checkedHtml = mvc.perform(get(TOURS + "/3").with(user("editor")).cookie(new Cookie("language", "en")))
+        String checkedHtml = mvc.perform(get(TOUR_PATH).with(user("editor")).cookie(new Cookie("language", "en")))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertTrue(Pattern.compile("<input[^>]*id=\"featured\"[^>]*checked=\"checked\"").matcher(checkedHtml).find());
 
         when(tours.sharedPreview(3)).thenReturn(sharedPreview(TEMPLATE));
-        mvc.perform(submit(TOURS + "/3").param("revision", revision(TOURS + "/3"))
-                        .param("pace", "RELAXED").param("suitableMonths", "5").param("tagIds", "7")
+        mvc.perform(submit(TOUR_PATH).param("revision", revision(TOUR_PATH))
+                        .param("pace", "RELAXED").param("suitableMonths", "5")
+                        .param("tagIds", TAG_PUBLIC_ID.toString())
                         .param("featured", "on"))
-                .andExpect(redirectedUrl(TOURS + "/3"));
+                .andExpect(redirectedUrl(TOUR_PATH));
         verify(tours).updateTemplate(3, TEMPLATE_REVISION, featuredValues, NO_COVER_CHANGE);
 
         when(tours.sharedPreview(3)).thenReturn(sharedPreview(featuredValues));
-        mvc.perform(submit(TOURS + "/3").param("revision", revision(TOURS + "/3"))
-                        .param("pace", "RELAXED").param("suitableMonths", "5").param("tagIds", "7")
+        mvc.perform(submit(TOUR_PATH).param("revision", revision(TOUR_PATH))
+                        .param("pace", "RELAXED").param("suitableMonths", "5")
+                        .param("tagIds", TAG_PUBLIC_ID.toString())
                         .param("_featured", "on"))
-                .andExpect(redirectedUrl(TOURS + "/3"));
+                .andExpect(redirectedUrl(TOUR_PATH));
         verify(tours).updateTemplate(3, TEMPLATE_REVISION, TEMPLATE, NO_COVER_CHANGE);
 
-        mvc.perform(post(TOURS + "/3").with(user("agent")).with(csrf()).param("featured", "on"))
+        mvc.perform(post(TOUR_PATH).with(user("agent")).with(csrf()).param("featured", "on"))
                 .andExpect(status().isForbidden());
-        mvc.perform(post(TOURS + "/3").with(csrf()).param("featured", "on"))
+        mvc.perform(post(TOUR_PATH).with(csrf()).param("featured", "on"))
                 .andExpect(status().isFound()).andExpect(redirectedUrl("/staff/login"));
     }
 
@@ -583,17 +614,18 @@ class CatalogEditorControllerTests {
         var row = new SeasonalRate(new TourTemplate(TourPace.ACTIVE, Set.of(), Set.of()),
                 original.startDate(), original.endDate(), original.amountAmd());
         ReflectionTestUtils.setField(row, "id", 11L);
+        ReflectionTestUtils.setField(row, "publicId", RATE_PUBLIC_ID);
         when(queries.rates(3)).thenReturn(List.of(row));
-        when(queries.rate(3, 11)).thenReturn(Optional.of(row));
+        when(queries.rate(3, RATE_PUBLIC_ID)).thenReturn(Optional.of(row));
         formHtml(RATES);
         mvc.perform(rateSubmit(RATES, "1500")).andExpect(redirectedUrl(RATES));
         verify(rates).createRate(3, original);
-        String revision = revision(RATES + "/11");
-        mvc.perform(rateSubmit(RATES + "/11", "1900").param("revision", revision))
+        String revision = revision(RATE_PATH);
+        mvc.perform(rateSubmit(RATE_PATH, "1900").param("revision", revision))
                 .andExpect(redirectedUrl(RATES));
-        verify(rates).updateRate(3, 11, original, new RateValues(original.startDate(), original.endDate(), 1900L));
-        mvc.perform(submit(RATES + "/11/remove").param("revision", revision)).andExpect(redirectedUrl(RATES));
-        verify(rates).deleteRate(3, 11, original);
+        verify(rates).updateRate(3, RATE_PUBLIC_ID, original, new RateValues(original.startDate(), original.endDate(), 1900L));
+        mvc.perform(submit(RATE_PATH + "/remove").param("revision", revision)).andExpect(redirectedUrl(RATES));
+        verify(rates).deleteRate(3, RATE_PUBLIC_ID, original);
     }
 
     @Test
@@ -619,7 +651,7 @@ class CatalogEditorControllerTests {
 
     @Test
     void shouldEnforceRolesCsrfGetSafetyAndConfirmationOnTourDelete() throws Exception {
-        String deletePath = TOURS + "/3/delete";
+        String deletePath = TOUR_PATH + "/delete";
         var preview = new DeletePreview(3L, "Valley walk", "alice", "a".repeat(64), List.of(), List.of(TourLanguage.EN));
         when(tours.deletePreview(3L, TourLanguage.EN)).thenReturn(preview);
 
@@ -668,7 +700,7 @@ class CatalogEditorControllerTests {
                 .andExpect(status().isConflict())
                 .andExpect(content().string(containsString("Customer inquiries referencing this record")))
                 .andExpect(content().string(containsString("Withdraw")))
-                .andExpect(content().string(containsString(TOURS + "/3/translations/EN")));
+                .andExpect(content().string(containsString(TRANSLATION)));
 
         // Not found returns 404
         doThrow(new CatalogEditException(NOT_FOUND)).when(tours).deleteTemplate(3L, "gone");
@@ -684,21 +716,23 @@ class CatalogEditorControllerTests {
 
     @Test
     void shouldConfirmAndHandleErrorsWhenDeletingTag() throws Exception {
-        String deletePath = TAGS + "/7/delete";
+        String deletePath = TAG_PATH + "/delete";
 
         // GET edit page shows delete link for non-pace tag
-        mvc.perform(get(TAGS + "/7").with(user("editor")).param("lang", "en"))
+        mvc.perform(get(TAG_PATH).with(user("editor")).param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(deletePath)));
 
         // GET edit page for fixed pace tag shows protection notice and hides delete link
         var paceTag = new Tag("relaxed", TagCategory.PACE, "Հանգիստ", "Relaxed", "Спокойный");
         ReflectionTestUtils.setField(paceTag, "id", 8L);
-        when(queries.tag(8)).thenReturn(paceTag);
-        mvc.perform(get(TAGS + "/8").with(user("editor")).param("lang", "en"))
+        ReflectionTestUtils.setField(paceTag, "publicId", PACE_TAG_PUBLIC_ID);
+        when(queries.tag(PACE_TAG_PUBLIC_ID)).thenReturn(paceTag);
+        String pacePath = TAGS + "/" + PACE_TAG_PUBLIC_ID;
+        mvc.perform(get(pacePath).with(user("editor")).param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Fixed pace tags cannot be deleted.")))
-                .andExpect(content().string(not(containsString(TAGS + "/8/delete"))));
+                .andExpect(content().string(not(containsString(pacePath + "/delete"))));
 
         // GET confirmation page is side-effect free and shows confirmation form
         mvc.perform(get(deletePath).with(user("editor")).param("lang", "en"))
@@ -720,12 +754,12 @@ class CatalogEditorControllerTests {
         // Fixed pace tag confirmation page and POST are blocked
         when(tags.deletePreview(8L, TourLanguage.EN)).thenReturn(new TagEditorService.TagDeletePreview(
                 8L, "relaxed", "Relaxed", true, "p".repeat(64), List.of()));
-        mvc.perform(get(TAGS + "/8/delete").with(user("editor")).param("lang", "en"))
+        mvc.perform(get(pacePath + "/delete").with(user("editor")).param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Fixed pace tags cannot be deleted.")))
                 .andExpect(content().string(not(containsString("Delete permanently"))));
         doThrow(new CatalogEditException(DELETE_BLOCKED, "fixedTag")).when(tags).deleteTag(8L, "p".repeat(64));
-        mvc.perform(submit(TAGS + "/8/delete").param("revision", "p".repeat(64)))
+        mvc.perform(submit(pacePath + "/delete").param("revision", "p".repeat(64)))
                 .andExpect(status().isConflict())
                 .andExpect(content().string(containsString("Fixed pace tags cannot be deleted.")));
 

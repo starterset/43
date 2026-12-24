@@ -1,8 +1,8 @@
 <!doctype html>
 <html th:replace="~{editor/layout :: page(#{editor.options}, ~{::section})}" xmlns:th="http://www.thymeleaf.org">
 <section class="space-y-4">
-    <a class="underline" th:href="@{/staff/editor/tours/{id}(id=${templateId})}"
-       th:text="#{editor.tour.identifier(${templateId})}"></a>
+    <a class="underline" th:href="@{/staff/editor/tours/{id}(id=${templatePublicId})}"
+       th:text="${#strings.isEmpty(#strings.trim(tourTitle))} ? ${templatePublicId} : ${tourTitle}"></a>
     <th:block th:replace="~{editor/layout :: domainError}"></th:block>
     <div th:if="${removal != null}" th:object="${removal}">
         <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
@@ -12,7 +12,7 @@
         <li th:each="swap : ${unmappedSwaps}">
             <span th:text="#{editor.option.unmapped(${swap.optionKey},${swap.activityKey})}"></span>
             <a class="underline"
-               th:href="@{/staff/editor/tours/{id}/translations/{lang}(id=${templateId},lang=${swap.language})}"
+               th:href="@{/staff/editor/tours/{id}/translations/{lang}(id=${templatePublicId},lang=${swap.language})}"
                th:text="#{editor.translation.language(#{${'language.' + #strings.toLowerCase(swap.language.name())}})}"></a>
         </li>
     </ul>
@@ -24,10 +24,10 @@
             <span th:text="#{${'editor.option.kind.' + row.option.values().kind}}"></span>
             <span th:text="#{editor.option.delta(${row.option.values().deltaAmd})}"></span>
             <a class="underline"
-               th:href="@{/staff/editor/tours/{id}/options/{optionId}(id=${templateId},optionId=${row.option.id})}"
+               th:href="@{/staff/editor/tours/{id}/options/{optionId}(id=${templatePublicId},optionId=${row.option.publicId})}"
                th:text="#{editor.edit}"></a>
             <form method="post"
-                  th:action="@{/staff/editor/tours/{id}/options/{optionId}/remove(id=${templateId},optionId=${row.option.id})}">
+                  th:action="@{/staff/editor/tours/{id}/options/{optionId}/remove(id=${templatePublicId},optionId=${row.option.publicId})}">
                 <input name="revision" th:value="${row.revision}" type="hidden">
                 <button class="button-secondary" th:text="#{editor.remove}"></button>
             </form>
@@ -100,7 +100,7 @@
         <div class="editor-actions">
             <button class="button-primary"
                     th:text="${optionId == null} ? #{editor.add} : #{editor.save}"></button>
-            <a class="button-secondary" th:href="@{/staff/editor/tours/{id}/options(id=${templateId})}"
+            <a class="button-secondary" th:href="@{/staff/editor/tours/{id}/options(id=${templatePublicId})}"
                th:if="${optionId != null}" th:text="#{editor.cancel}"></a>
         </div>
     </form>

@@ -850,8 +850,11 @@ class InquiryIntegrationTests {
         String tour = mvc.perform(editorPost(newTour, session)
                         .param("pace", "RELAXED").param("suitableMonths", "5").param("tagIds", interest))
                 .andExpect(status().isFound()).andReturn().getResponse().getRedirectedUrl();
-        assertThat(tour).matches("/staff/editor/tours/[0-9]+");
-        long tourId = Long.parseLong(tour.substring(tour.lastIndexOf('/') + 1));
+        assertThat(tour).matches("/staff/editor/tours/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}");
+        UUID tourPublicId = UUID.fromString(tour.substring(tour.lastIndexOf('/') + 1));
+        long tourId = entityManager.createQuery("""
+                select t.id from TourTemplate t where t.publicId = :publicId
+                """, Long.class).setParameter("publicId", tourPublicId).getSingleResult();
         mvc.perform(editorPost(tour + "/countries", session)
                         .param("revision", editorRevision(tour + "/countries", session))
                         .param("countryIds", countryId))
@@ -860,7 +863,7 @@ class InquiryIntegrationTests {
                 select tag.code from TourTemplate t join t.tags tag where t.id = :tourId
                 """, String.class).setParameter("tourId", tourId).getResultList())
                 .containsExactly("forest-walking");
-        String detail = "/tours/" + entityManager.find(TourTemplate.class, tourId).publicId();
+        String detail = "/tours/" + tourPublicId;
         String translation = tour + "/translations/EN";
         saveEditorCopy(session, translation, "Lori forest walk");
         assertTourUnavailable(detail, "en");
@@ -884,9 +887,9 @@ class InquiryIntegrationTests {
         mvc.perform(editorRate(rates, session, "2027-05-31", "2027-06-05", "200000"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("This date range overlaps another seasonal rate.")));
-        long rateId = entityManager.createQuery("""
-                select r.id from SeasonalRate r where r.template.id = :tourId
-                """, Long.class).setParameter("tourId", tourId).getSingleResult();
+        UUID ratePublicId = entityManager.createQuery("""
+                select r.publicId from SeasonalRate r where r.template.id = :tourId
+                """, UUID.class).setParameter("tourId", tourId).getSingleResult();
         mvc.perform(packageRequest(keys.issue(), tourId, "en",
                         CatalogService.countryDestinationKey(internalCountryId))
                         .param("preferredMonth", "2027-05"))
@@ -907,7 +910,7 @@ class InquiryIntegrationTests {
                 .andExpect(content().string(containsString("Revised forest walk")));
         assertThat(storedSnapshots()).isEqualTo(originalSnapshots);
 
-        String editRate = rates + "/" + rateId;
+        String editRate = rates + "/" + ratePublicId;
         mvc.perform(editorRate(editRate, session, "2027-05-01", "2027-05-31", "175000")
                         .param("revision", editorRevision(editRate, session)))
                 .andExpect(redirectedUrl(rates));
@@ -937,7 +940,7 @@ class InquiryIntegrationTests {
                         .param("code", code).param("category", category)
                         .param("hy", "Արահետ").param("en", label).param("ru", "Тропа"))
                 .andExpect(status().isFound()).andReturn().getResponse().getRedirectedUrl();
-        assertThat(path).matches("/staff/editor/tags/[0-9]+");
+        assertThat(path).matches("/staff/editor/tags/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}");
         return path.substring(path.lastIndexOf('/') + 1);
     }
 
@@ -1516,6 +1519,8 @@ class InquiryIntegrationTests {
         var originalOption = new TourOption.Values(TourOption.Kind.EXTRA, null,
                 "Էքսկուրսիա", "Lake excursion", "Экскурсия", 7002);
         long optionId = options.create(tourId, "lake-excursion", originalOption);
+        UUID optionPublicId = options.list(tourId).stream().filter(option -> option.id() == optionId)
+                .findFirst().orElseThrow().publicId();
         var weightKey = new QuestionnaireTagKey(TagCategory.INTEREST, "snapshot-lakes");
         new TransactionTemplate(transactions).executeWithoutResult(tx -> {
             entityManager.persist(new Tag(weightKey.key()));
@@ -1559,7 +1564,7 @@ class InquiryIntegrationTests {
                     .setParameter("weight", BigDecimal.valueOf(9)).setParameter("key", weightKey).executeUpdate();
         });
         updatePrice(rate.id(), 175000);
-        options.update(tourId, optionId, originalOption, new TourOption.Values(TourOption.Kind.EXTRA, null,
+        options.update(tourId, optionPublicId, originalOption, new TourOption.Values(TourOption.Kind.EXTRA, null,
                 "Էքսկուրսիա", "Revised excursion", "Экскурсия", 9000));
 
         assertThat(storedSnapshots()).containsExactly(stored);
@@ -1616,6 +1621,8 @@ class InquiryIntegrationTests {
         long tour = heritageTour();
         var lake = new TourOption.Values(TourOption.Kind.EXTRA, null, "Լիճ", "Lake excursion", "Озеро", 7002);
         long lakeId = options.create(tour, "lake", lake);
+        UUID lakePublicId = options.list(tour).stream().filter(option -> option.id() == lakeId)
+                .findFirst().orElseThrow().publicId();
         options.create(tour, "picnic", new TourOption.Values(TourOption.Kind.EXTRA, null,
                 "Պիկնիկ", "Picnic lunch", "Пикник", 5000));
         options.create(tour, "village", new TourOption.Values(TourOption.Kind.SUBSTITUTION, "forest-trail",
@@ -1696,7 +1703,7 @@ class InquiryIntegrationTests {
                 entityManager.createQuery("update QuestionnaireScoringWeight set weight = 9 where tagKey = :key")
                         .setParameter("key", new QuestionnaireTagKey(TagCategory.INTEREST, "cultural-heritage")).executeUpdate();
             });
-            options.update(tour, lakeId, lake, new TourOption.Values(TourOption.Kind.EXTRA, null,
+            options.update(tour, lakePublicId, lake, new TourOption.Values(TourOption.Kind.EXTRA, null,
                     "Լիճ", "New excursion", "Озеро", 9000));
             clearInvocations(catalog, pricing);
 

@@ -153,6 +153,7 @@ class CatalogEditorTests {
         long optionId = optionEditor.create(templateId, "village",
                 new TourOption.Values(TourOption.Kind.SUBSTITUTION, "forest-trail",
                         "Գյուղ", "Village walk", "Деревня", -15000L));
+        UUID optionPublicId = options.findByTemplateIdAndId(templateId, optionId).orElseThrow().publicId();
 
         var formatted = new TranslationCopy(initial.title(), initial.summary(), initial.whomItSuits(),
                 initial.signatureExperience(), "<p>[[forest-trail|<em>Forest</em>&nbsp;trail]]</p>");
@@ -162,7 +163,7 @@ class CatalogEditorTests {
                 () -> editor.saveTranslation(templateId, EN, Optional.of(updated),
                         new TranslationCopy(initial.title(), initial.summary(), initial.whomItSuits(),
                                 initial.signatureExperience(), "<p>Forest trail</p>")), "itinerary");
-        assertThat(optionEditor.find(templateId, optionId)).hasValueSatisfying(option -> {
+        assertThat(optionEditor.find(templateId, optionPublicId)).hasValueSatisfying(option -> {
             assertThat(option.optionKey()).isEqualTo("village");
             assertThat(option.values().deltaAmd()).isEqualTo(-15000L);
         });
@@ -262,18 +263,41 @@ class CatalogEditorTests {
         var original = new TourOption.Values(TourOption.Kind.SUBSTITUTION, "summit-picnic",
                 "Լճի էքսկուրսիա", "Lake excursion", "Экскурсия к озеру", -7002L);
         long id = optionEditor.create(templateId, "lake-excursion", original);
+        UUID publicId = options.findByTemplateIdAndId(templateId, id).orElseThrow().publicId();
         var first = new TourOption.Values(original.kind(), original.activityKey(),
                 original.hy(), "Guided lake excursion", original.ru(), -9000L);
-        optionEditor.update(templateId, id, original, first);
+        optionEditor.update(templateId, publicId, original, first);
 
-        assertEditError(STALE_EDIT, () -> optionEditor.update(templateId, id, original, original));
-        assertEditError(STALE_EDIT, () -> optionEditor.remove(templateId, id, original));
-        assertThat(optionEditor.find(templateId, id)).hasValueSatisfying(option -> {
+        assertEditError(STALE_EDIT, () -> optionEditor.update(templateId, publicId, original, original));
+        assertEditError(STALE_EDIT, () -> optionEditor.remove(templateId, publicId, original));
+        assertThat(optionEditor.find(templateId, publicId)).hasValueSatisfying(option -> {
             assertThat(option.optionKey()).isEqualTo("lake-excursion");
             assertThat(option.values()).isEqualTo(first);
         });
-        optionEditor.remove(templateId, id, first);
+        optionEditor.remove(templateId, publicId, first);
         assertThat(optionEditor.list(templateId)).isEmpty();
+    }
+
+    @Test
+    void shouldScopeNestedRecordUuidsToTheirTour() {
+        long ownerTemplateId = editor.createTemplate(DETAILS);
+        long otherTemplateId = editor.createTemplate(DETAILS);
+        var rateValues = new RateValues(MAY, MAY.plusDays(2), 100_000L);
+        long rateId = rateEditor.createRate(ownerTemplateId, rateValues);
+        UUID ratePublicId = rates.findById(rateId).orElseThrow().publicId();
+        var optionValues = new TourOption.Values(TourOption.Kind.EXTRA, null,
+                "Հավելյալ", "Extra", "Дополнительная", 5_000L);
+        long optionId = optionEditor.create(ownerTemplateId, "cross-tour", optionValues);
+        UUID optionPublicId = options.findById(optionId).orElseThrow().publicId();
+
+        assertThat(queries.rate(otherTemplateId, ratePublicId)).isEmpty();
+        assertThat(optionEditor.find(otherTemplateId, optionPublicId)).isEmpty();
+        assertEditError(NOT_FOUND,
+                () -> rateEditor.updateRate(otherTemplateId, ratePublicId, rateValues, rateValues));
+        assertEditError(NOT_FOUND,
+                () -> optionEditor.update(otherTemplateId, optionPublicId, optionValues, optionValues));
+        assertThat(rates.findById(rateId)).isPresent();
+        assertThat(options.findById(optionId)).isPresent();
     }
 
     @Test
@@ -317,7 +341,7 @@ class CatalogEditorTests {
     @Test
     void shouldRejectInvalidatingPublishedCopyOrSharedFields() {
         long templateId = editor.createTemplate(DETAILS);
-        var assigned = Set.of(createTag(TagCategory.INTEREST));
+        var assigned = Set.of(tagPublicId(createTag(TagCategory.INTEREST)));
         editor.assignTags(templateId, new TemplateValues(DETAILS, Set.of()), assigned);
         assignAnyCountry(templateId);
         var original = new TemplateValues(DETAILS, assigned);
@@ -339,7 +363,7 @@ class CatalogEditorTests {
     void shouldAllowUnassignedDraftsButRequireCountriesToPublishRepublishOrEditPublishedCopy() {
         long draftId = editor.createTemplate(DETAILS);
         long interestId = createTag(TagCategory.INTEREST);
-        editor.assignTags(draftId, new TemplateValues(DETAILS, Set.of()), Set.of(interestId));
+        editor.assignTags(draftId, new TemplateValues(DETAILS, Set.of()), Set.of(tagPublicId(interestId)));
         var draft = editor.saveTranslation(draftId, EN, Optional.empty(), COPY);
 
         assertEditError(REQUIRED_FOR_PUBLICATION, () -> editor.publishTranslation(draftId, EN, draft), "countries");
@@ -375,8 +399,11 @@ class CatalogEditorTests {
         long tagId = tagEditor.createTag(code, TagCategory.GROUP_TYPE, LABELS);
         long interestId = createTag(TagCategory.INTEREST);
         long budgetId = createTag(TagCategory.BUDGET_BAND);
+        UUID tagPublicId = tagPublicId(tagId);
+        UUID interestPublicId = tagPublicId(interestId);
+        UUID budgetPublicId = tagPublicId(budgetId);
 
-        long templateId = editor.createTemplate(DETAILS, Set.of(tagId, interestId, budgetId));
+        long templateId = editor.createTemplate(DETAILS, Set.of(tagPublicId, interestPublicId, budgetPublicId));
 
         assertEditError(DUPLICATE_TAG_CODE, () -> tagEditor.createTag(code, TagCategory.INTEREST, LABELS), "code");
         assertEditError(INVALID_VALUE, () -> tagEditor.createTag("pace-custom", TagCategory.PACE, LABELS), "category");
@@ -402,7 +429,7 @@ class CatalogEditorTests {
 
         var savedTemplate = queries.template(templateId);
         assertThat(savedTemplate.details().pace()).isEqualTo(TourPace.MODERATE);
-        assertThat(savedTemplate.tagIds()).containsExactlyInAnyOrder(tagId, interestId, budgetId);
+        assertThat(savedTemplate.tagIds()).containsExactlyInAnyOrder(tagPublicId, interestPublicId, budgetPublicId);
 
         assertThat(queries.tagGroups())
                 .allSatisfy(group -> {
@@ -416,8 +443,9 @@ class CatalogEditorTests {
 
         long paceId = tags.findAll().stream().filter(candidate -> candidate.category() == TagCategory.PACE)
                 .findFirst().orElseThrow().id();
+        UUID pacePublicId = tags.findById(paceId).orElseThrow().publicId();
         assertEditError(INVALID_VALUE,
-                () -> editor.assignTags(templateId, savedTemplate, Set.of(paceId)), "tagIds");
+                () -> editor.assignTags(templateId, savedTemplate, Set.of(pacePublicId)), "tagIds");
     }
 
     @Test
@@ -435,8 +463,9 @@ class CatalogEditorTests {
         assertThat(queries.customTagTypeLabels(RU)).containsEntry(category, labels.ru());
 
         long tagId = tagEditor.createTagInCategory(UUID.randomUUID().toString(), category, LABELS);
-        long templateId = editor.createTemplate(DETAILS, Set.of(tagId));
-        assertThat(queries.template(templateId).tagIds()).containsExactly(tagId);
+        UUID tagPublicId = tagPublicId(tagId);
+        long templateId = editor.createTemplate(DETAILS, Set.of(tagPublicId));
+        assertThat(queries.template(templateId).tagIds()).containsExactly(tagPublicId);
         assertThat(queries.tagGroups()).filteredOn(group -> group.category().equals(category))
                 .singleElement().satisfies(group -> assertThat(group.tags())
                         .extracting(Tag::id).containsExactly(tagId));
@@ -469,18 +498,19 @@ class CatalogEditorTests {
         rateEditor.createRate(templateId, first);
         assertEditError(RATE_OVERLAP, () -> rateEditor.createRate(templateId, overlapping), "startDate", "endDate");
         long rateId = rateEditor.createRate(templateId, adjacent);
-        assertEditError(RATE_OVERLAP, () -> rateEditor.updateRate(templateId, rateId, adjacent, overlapping),
+        UUID ratePublicId = rates.findById(rateId).orElseThrow().publicId();
+        assertEditError(RATE_OVERLAP, () -> rateEditor.updateRate(templateId, ratePublicId, adjacent, overlapping),
                 "startDate", "endDate");
         assertEditError(INVALID_VALUE, () -> rateEditor.createRate(templateId, new RateValues(MAY.plusDays(1), MAY, 0L)),
                 "startDate", "endDate");
 
         var repriced = new RateValues(adjacent.startDate(), adjacent.endDate(), 175_000L);
-        rateEditor.updateRate(templateId, rateId, adjacent, repriced);
-        assertEditError(STALE_EDIT, () -> rateEditor.deleteRate(templateId, rateId, adjacent));
+        rateEditor.updateRate(templateId, ratePublicId, adjacent, repriced);
+        assertEditError(STALE_EDIT, () -> rateEditor.deleteRate(templateId, ratePublicId, adjacent));
         assertThat(RateValues.from(rates.findById(rateId).orElseThrow())).isEqualTo(repriced);
-        rateEditor.deleteRate(templateId, rateId, repriced);
+        rateEditor.deleteRate(templateId, ratePublicId, repriced);
         assertThat(rates.findById(rateId)).isEmpty();
-        assertEditError(STALE_EDIT, () -> rateEditor.updateRate(templateId, rateId, repriced, repriced));
+        assertEditError(NOT_FOUND, () -> rateEditor.updateRate(templateId, ratePublicId, repriced, repriced));
     }
 
     @Test
@@ -521,7 +551,7 @@ class CatalogEditorTests {
     @Test
     void shouldHardDeleteUnreferencedTourWithOwnedChildrenWhilePreservingSharedTagsAndDestinations() {
         long interestId = createTag(TagCategory.INTEREST);
-        long templateId = editor.createTemplate(DETAILS, Set.of(interestId));
+        long templateId = editor.createTemplate(DETAILS, Set.of(tagPublicId(interestId)));
         long[] destinationIds = tx.execute(status -> {
             var region = regions.saveAndFlush(new Region(UUID.randomUUID().toString(),
                     new DestinationNames("Կովկաս", "Caucasus", "Кавказ"), 1, null));
@@ -709,7 +739,7 @@ class CatalogEditorTests {
         // Tag linked to a tour template is blocked
         long templateTagId = createTag(TagCategory.INTEREST);
         long templateId = editor.createTemplate(DETAILS);
-        editor.assignTags(templateId, new TemplateValues(DETAILS, Set.of()), Set.of(templateTagId));
+        editor.assignTags(templateId, new TemplateValues(DETAILS, Set.of()), Set.of(tagPublicId(templateTagId)));
         var templatePreview = tagEditor.deletePreview(templateTagId, EN);
         assertThat(templatePreview.dependencies()).containsExactly("tourTemplates");
         assertEditError(DELETE_BLOCKED, () -> tagEditor.deleteTag(templateTagId, templatePreview.revision()),
@@ -830,7 +860,7 @@ class CatalogEditorTests {
     private long readyTemplate() {
         long templateId = editor.createTemplate(DETAILS);
         editor.assignTags(templateId, new TemplateValues(DETAILS, Set.of()),
-                Set.of(createTag(TagCategory.INTEREST)));
+                Set.of(tagPublicId(createTag(TagCategory.INTEREST))));
         assignAnyCountry(templateId);
         return templateId;
     }
@@ -856,6 +886,10 @@ class CatalogEditorTests {
 
     private long createTag(TagCategory category) {
         return tagEditor.createTag(UUID.randomUUID().toString(), category, LABELS);
+    }
+
+    private UUID tagPublicId(long tagId) {
+        return tags.findById(tagId).orElseThrow().publicId();
     }
 
     private TranslationValues publish(long templateId, TourLanguage language) {

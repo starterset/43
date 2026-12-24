@@ -88,8 +88,14 @@ class CatalogCoverEditorTests {
                 .param("coverReview[EN].altText", "Updated alt").param("coverReview[EN].caption", "New caption");
     }
 
-    private static long id(String shared) {
-        return Long.parseLong(shared.substring(shared.lastIndexOf('/') + 1));
+    private long id(String shared) {
+        String identifier = shared.substring(shared.lastIndexOf('/') + 1);
+        if (shared.startsWith("/staff/editor/tours/")) {
+            UUID publicId = UUID.fromString(identifier);
+            return em.createQuery("select tour.id from TourTemplate tour where tour.publicId = :publicId", Long.class)
+                    .setParameter("publicId", publicId).getSingleResult();
+        }
+        return Long.parseLong(identifier);
     }
 
     private static MockMultipartHttpServletRequestBuilder create(String path, String key, String formId,
@@ -349,7 +355,7 @@ class CatalogCoverEditorTests {
         String tag = transactions.execute(_ -> {
             var interest = new Tag("interest-" + UUID.randomUUID());
             em.persist(interest);
-            return interest.id().toString();
+            return interest.publicId().toString();
         });
         mvc.perform(update(shared, revision(shared), null, tag)).andExpect(redirectedUrl(shared));
         return tag;

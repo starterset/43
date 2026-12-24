@@ -65,16 +65,34 @@ class CatalogEditorQueries {
                 .toList();
     }
 
-    Tag tag(long id) {
-        return tags.findById(id).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
+    Tag tag(UUID publicId) {
+        return tags.findByPublicId(publicId).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
+    }
+
+    UUID tagPublicId(long id) {
+        return tags.findById(id).map(Tag::publicId).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
     }
 
     List<TemplateRow> templates(TourLanguage language) {
         var titles = translations.findEditorTitles(language).stream().collect(Collectors.toMap(
                 TourTranslationRepository.EditorTitle::getTemplateId, TourTranslationRepository.EditorTitle::getTitle));
         return templates.findAll(Sort.by("id")).stream()
-                .map(template -> new TemplateRow(template.id(), titles.getOrDefault(template.id(), "")))
+                .map(template -> new TemplateRow(template.publicId(), titles.getOrDefault(template.id(), "")))
                 .toList();
+    }
+
+    long templateId(UUID publicId) {
+        return templates.findByPublicId(publicId).map(TourTemplate::id)
+                .orElseThrow(() -> new CatalogEditException(NOT_FOUND));
+    }
+
+    UUID templatePublicId(long id) {
+        return templates.findById(id).map(TourTemplate::publicId)
+                .orElseThrow(() -> new CatalogEditException(NOT_FOUND));
+    }
+
+    String templateTitle(long id, TourLanguage language) {
+        return translations.findByTemplateIdAndLanguage(id, language).map(TourTranslation::title).orElse(null);
     }
 
     TemplateValues template(long id) {
@@ -97,9 +115,9 @@ class CatalogEditorQueries {
         return rates.findByTemplateIdOrderByStartDateAsc(templateId);
     }
 
-    Optional<SeasonalRate> rate(long templateId, long rateId) {
+    Optional<SeasonalRate> rate(long templateId, UUID ratePublicId) {
         requireTemplate(templateId);
-        return rates.findByTemplateIdAndId(templateId, rateId);
+        return rates.findByTemplateIdAndPublicId(templateId, ratePublicId);
     }
 
     private void requireTemplate(long templateId) {
@@ -111,6 +129,6 @@ class CatalogEditorQueries {
     public record TagGroup(String category, List<Tag> tags) {
     }
 
-    public record TemplateRow(long id, String title) {
+    public record TemplateRow(UUID publicId, String title) {
     }
 }

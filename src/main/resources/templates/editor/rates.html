@@ -1,8 +1,8 @@
 <!doctype html>
 <html th:replace="~{editor/layout :: page(#{editor.rates}, ~{::section})}" xmlns:th="http://www.thymeleaf.org">
 <section class="space-y-4">
-    <a class="underline" hx-boost="true" th:href="@{/staff/editor/tours/{id}(id=${templateId})}"
-       th:text="#{editor.tour.identifier(${templateId})}"></a>
+    <a class="underline" hx-boost="true" th:href="@{/staff/editor/tours/{id}(id=${templatePublicId})}"
+       th:text="${#strings.isEmpty(#strings.trim(tourTitle))} ? ${templatePublicId} : ${tourTitle}"></a>
     <p th:if="${#lists.isEmpty(rates)}" th:text="#{editor.rates.empty}"></p>
     <ul class="space-y-3" th:unless="${#lists.isEmpty(rates)}">
         <li class="space-y-3 rounded-control border border-basalt/20 bg-white p-4" th:each="rate : ${rates}">
@@ -22,10 +22,10 @@
             </dl>
             <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-4">
                 <a class="underline" hx-boost="true"
-                   th:href="@{/staff/editor/tours/{id}/rates/{rateId}(id=${templateId},rateId=${rate.id})}"
+                   th:href="@{/staff/editor/tours/{id}/rates/{rateId}(id=${templatePublicId},rateId=${rate.publicId})}"
                    th:text="#{editor.edit}"></a>
                 <form method="post"
-                      th:action="@{/staff/editor/tours/{id}/rates/{rateId}/remove(id=${templateId},rateId=${rate.id})}">
+                      th:action="@{/staff/editor/tours/{id}/rates/{rateId}/remove(id=${templatePublicId},rateId=${rate.publicId})}">
                     <input name="revision" th:value="${rate.revision}" type="hidden">
                     <button class="button-secondary" th:text="#{editor.remove}"></button>
                 </form>
@@ -72,7 +72,8 @@
         <div class="editor-actions">
             <button class="button-primary"
                     th:text="${rateId == null} ? #{editor.add} : #{editor.save}"></button>
-            <a class="button-secondary" hx-boost="true" th:href="@{/staff/editor/tours/{id}/rates(id=${templateId})}"
+            <a class="button-secondary" hx-boost="true"
+               th:href="@{/staff/editor/tours/{id}/rates(id=${templatePublicId})}"
                th:if="${rateId != null}" th:text="#{editor.cancel}"></a>
         </div>
     </form>

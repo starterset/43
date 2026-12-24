@@ -11,6 +11,7 @@ import org.springframework.validation.BindingResult;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.security.Principal;
 import java.util.List;
@@ -25,9 +26,11 @@ import static am.mghon._43.catalog.DestinationEditorForms.*;
 class DestinationEditorController {
     private static final String DESTINATIONS = "/staff/editor/destinations";
     private final DestinationEditorService editor;
+    private final CatalogEditorQueries queries;
 
-    DestinationEditorController(DestinationEditorService editor) {
+    DestinationEditorController(DestinationEditorService editor, CatalogEditorQueries queries) {
         this.editor = editor;
+        this.queries = queries;
     }
 
     private static void showError(CatalogEditException error, Model model, HttpServletResponse response) {
@@ -65,8 +68,8 @@ class DestinationEditorController {
         return countryPath(regionId, countryId) + "/subregions/" + subregionId;
     }
 
-    private static String assignmentPath(long tourId) {
-        return "/staff/editor/tours/" + tourId + "/countries";
+    private static String assignmentPath(UUID tourPublicId) {
+        return "/staff/editor/tours/" + tourPublicId + "/countries";
     }
 
     private static String deleteSuccessRedirect(UUID regionId, UUID countryId, UUID subregionId) {
@@ -286,24 +289,26 @@ class DestinationEditorController {
         return deletePage(regionPublicId, countryPublicId, subregionPublicId, preview, dependencies, model);
     }
 
-    @GetMapping("/tours/{tourId}/countries")
-    String assignment(@PathVariable long tourId, Locale locale, Model model) {
+    @GetMapping("/tours/{tourPublicId}/countries")
+    String assignment(@PathVariable UUID tourPublicId, Locale locale, Model model) {
+        long tourId = queries.templateId(tourPublicId);
         model.addAttribute("form", editor.assignment(tourId));
-        return assignmentPage(tourId, locale, model);
+        return assignmentPage(tourPublicId, tourId, locale, model);
     }
 
-    @PostMapping("/tours/{tourId}/countries")
-    String assign(@PathVariable long tourId, @Valid @ModelAttribute("form") AssignmentForm form,
+    @PostMapping("/tours/{tourPublicId}/countries")
+    String assign(@PathVariable UUID tourPublicId, @Valid @ModelAttribute("form") AssignmentForm form,
                   BindingResult binding, Locale locale, Model model, HttpServletResponse response) {
+        long tourId = queries.templateId(tourPublicId);
         if (!binding.hasErrors()) {
             try {
                 editor.assign(tourId, form);
-                return "redirect:" + assignmentPath(tourId);
+                return "redirect:" + assignmentPath(tourPublicId);
             } catch (CatalogEditException error) {
                 showError(error, model, response);
             }
         }
-        return assignmentPage(tourId, locale, model);
+        return assignmentPage(tourPublicId, tourId, locale, model);
     }
 
     @ExceptionHandler(CatalogEditException.class)
@@ -312,6 +317,11 @@ class DestinationEditorController {
         model.addAttribute("domainError", "editor.error.NOT_FOUND");
         model.addAttribute("path", DESTINATIONS);
         return "editor/destinations";
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    String invalidReference(HttpServletResponse response, Model model) {
+        return missing(response, model);
     }
 
     private DestinationEditorService.DeletePreview deletePreview(UUID regionId, UUID countryId, UUID subregionId,
@@ -391,9 +401,10 @@ class DestinationEditorController {
         return "editor/destination";
     }
 
-    private String assignmentPage(long tourId, Locale locale, Model model) {
-        model.addAttribute("path", assignmentPath(tourId));
-        model.addAttribute("tourId", tourId);
+    private String assignmentPage(UUID tourPublicId, long tourId, Locale locale, Model model) {
+        model.addAttribute("path", assignmentPath(tourPublicId));
+        model.addAttribute("tourPublicId", tourPublicId);
+        model.addAttribute("tourTitle", queries.templateTitle(tourId, language(locale)));
         if (!model.containsAttribute("form")) {
             model.addAttribute("form", editor.assignment(tourId));
         }

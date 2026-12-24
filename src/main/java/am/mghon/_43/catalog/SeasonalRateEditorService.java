@@ -6,6 +6,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.UUID;
 
 import static am.mghon._43.catalog.CatalogEditException.Code.*;
 
@@ -35,21 +36,21 @@ public class SeasonalRateEditorService {
         return saveRate(new SeasonalRate(template, values.startDate(), values.endDate(), values.amountAmd()));
     }
 
-    public void updateRate(long templateId, long rateId, RateValues original, RateValues values) {
-        SeasonalRate rate = lockCurrentRate(templateId, rateId, original);
+    public void updateRate(long templateId, UUID ratePublicId, RateValues original, RateValues values) {
+        SeasonalRate rate = lockCurrentRate(templateId, ratePublicId, original);
         validate(values);
         rate.changeRate(values.startDate(), values.endDate(), values.amountAmd());
         saveRate(rate);
     }
 
-    public void deleteRate(long templateId, long rateId, RateValues original) {
-        rates.delete(lockCurrentRate(templateId, rateId, original));
+    public void deleteRate(long templateId, UUID ratePublicId, RateValues original) {
+        rates.delete(lockCurrentRate(templateId, ratePublicId, original));
     }
 
-    private SeasonalRate lockCurrentRate(long templateId, long rateId, RateValues original) {
+    private SeasonalRate lockCurrentRate(long templateId, UUID ratePublicId, RateValues original) {
         lockTemplate(templateId);
-        SeasonalRate rate = rates.findByTemplateIdAndId(templateId, rateId)
-                .orElseThrow(() -> new CatalogEditException(STALE_EDIT));
+        SeasonalRate rate = rates.findByTemplateIdAndPublicId(templateId, ratePublicId)
+                .orElseThrow(() -> new CatalogEditException(NOT_FOUND));
         if (!RateValues.from(rate).equals(original)) {
             throw new CatalogEditException(STALE_EDIT);
         }

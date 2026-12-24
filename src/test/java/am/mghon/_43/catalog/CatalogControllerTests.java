@@ -612,7 +612,7 @@ class CatalogControllerTests {
     }
 
     private void changePublication(long id, TourLanguage language, String action) throws Exception {
-        String path = "/staff/editor/tours/" + id + "/translations/" + language;
+        String path = "/staff/editor/tours/" + tourPublicId(id) + "/translations/" + language;
         var response = mvc.perform(get(path).with(user("editor")))
                 .andExpect(status().isOk()).andReturn().getResponse();
         var revision = REVISION.matcher(response.getContentAsString());
