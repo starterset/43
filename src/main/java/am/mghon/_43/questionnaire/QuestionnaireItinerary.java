@@ -12,7 +12,6 @@ import am.mghon._43.questionnaire.QuestionnaireSession.Shortlist;
 import am.mghon._43.recommendation.RecommendationService.Recommendation;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
 import org.jsoup.nodes.Entities;
 import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Service;
@@ -37,13 +36,13 @@ public class QuestionnaireItinerary {
         return option.kind() == TourOption.Kind.SUBSTITUTION;
     }
 
-    boolean update(QuestionnaireSession state, Shortlist shortlist, SelectionForm form, int partySize) {
-        var options = shortlist.options().get(form.templateId());
+    boolean update(QuestionnaireSession state, Shortlist shortlist, long templateId, SelectionForm form, int partySize) {
+        var options = shortlist.options().get(templateId);
         if (options == null) {
             return false;
         }
         var selection = new ItinerarySelection(partySize, form.optionKeys());
-        var tour = shortlist.tours().stream().filter(candidate -> candidate.templateId() == form.templateId())
+        var tour = shortlist.tours().stream().filter(candidate -> candidate.templateId() == templateId)
                 .findFirst().orElseThrow();
         try {
             if (preview(tour, options, selection) == null) {
@@ -52,7 +51,7 @@ public class QuestionnaireItinerary {
         } catch (ArithmeticException overflow) {
             return false;
         }
-        state.selections.put(form.templateId(), selection);
+        state.selections.put(templateId, selection);
         return true;
     }
 
@@ -104,7 +103,7 @@ public class QuestionnaireItinerary {
         return ImageMarkers.removeMarkers(RichText.sanitizeForRender(text.toString()));
     }
 
-    record SelectionForm(@NotNull UUID revision, @NotNull @Positive Long templateId,
+    record SelectionForm(@NotNull UUID revision, @NotNull UUID tourPublicId,
                          @NotBlank(message = "{inquiry.error.partySize}") String partySize,
                          List<String> optionKeys) {
         SelectionForm {

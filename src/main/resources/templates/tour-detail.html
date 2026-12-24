@@ -2,7 +2,7 @@
 <html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(${tour.title})}"></head>
 <body th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
-<th:block th:replace="~{layout :: header(${'/tours/' + tour.id}, 'main-content')}"></th:block>
+<th:block th:replace="~{layout :: header(${'/tours/' + tour.publicId}, 'main-content')}"></th:block>
 <main class="design-container design-body py-12 wrap-anywhere" data-image-gallery id="main-content" tabindex="-1">
     <div class="mx-auto max-w-reading space-y-8">
         <nav th:aria-label="#{catalog.breadcrumbs}">
@@ -48,7 +48,8 @@
             <h2 class="display-heading text-section-title" th:text="#{catalog.price.title}"></h2>
             <form class="space-y-4" hx-sync="this:replace" hx-target="#tour-price" hx-trigger="submit, change"
                   id="tour-price-form" method="get"
-                  th:action="@{/tours/{id}(id=${tour.id})}" th:attr="hx-get=@{/tours/{id}/price(id=${tour.id})}">
+                  th:action="@{/tours/{publicId}(publicId=${tour.publicId})}"
+                  th:attr="hx-get=@{/tours/{publicId}/price(publicId=${tour.publicId})}">
                 <p id="price-help" th:text="#{catalog.price.help}"></p>
                 <div class="grid gap-4 sm:grid-cols-2">
                     <label class="min-w-0 space-y-2">

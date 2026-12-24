@@ -131,11 +131,10 @@ class QuestionnaireControllerTests {
         return ENTRY + "/steps/" + number;
     }
 
-    private static String estimatePanel(String html, long templateId) {
-        var panel = Pattern.compile("(?s)<section[^>]*id=\"itinerary-preview-" + templateId
-                + "\"[^>]*>.*?</section>").matcher(html);
-        assertThat(panel.find()).isTrue();
-        return panel.group();
+    private static String packageCallbackLink(String html) {
+        var link = Pattern.compile("href=\"(/callback\\?[^\"]*tourPublicId=[^\"]*)\"").matcher(html);
+        assertThat(link.find()).isTrue();
+        return link.group(1).replace("&amp;", "&");
     }
 
     @Test
@@ -421,20 +420,30 @@ class QuestionnaireControllerTests {
                 });
     }
 
-    private static String packageCallbackLink(String html) {
-        var link = Pattern.compile("href=\"(/callback\\?[^\"]*tourTemplateId=[^\"]*)\"").matcher(html);
-        assertThat(link.find()).isTrue();
-        return link.group(1).replace("&amp;", "&");
+    private String estimatePanel(String html, long templateId) {
+        String publicId = tourPublicId(templateId);
+        var panel = Pattern.compile("(?s)<section[^>]*id=\"itinerary-preview-" + publicId
+                + "\"[^>]*>.*?</section>").matcher(html);
+        assertThat(panel.find()).isTrue();
+        return panel.group();
     }
 
-    private static MockHttpServletRequestBuilder selectItinerary(MockHttpSession session, long templateId) {
+    private MockHttpServletRequestBuilder selectItinerary(MockHttpSession session, long templateId) {
         return selectItinerary(session, templateId, "4");
     }
 
-    private static MockHttpServletRequestBuilder selectItinerary(MockHttpSession session, long templateId, String count) {
+    private MockHttpServletRequestBuilder selectItinerary(MockHttpSession session, long templateId, String count) {
+        return selectItinerary(session, tourPublicId(templateId), count);
+    }
+
+    private MockHttpServletRequestBuilder selectItinerary(MockHttpSession session, String publicId, String count) {
         return post(RESULTS).session(session).cookie(ENGLISH).with(csrf())
                 .param("revision", state(session).shortlist.revision().toString())
-                .param("templateId", Long.toString(templateId)).param("partySize", count);
+                .param("tourPublicId", publicId).param("partySize", count);
+    }
+
+    private String tourPublicId(long templateId) {
+        return templates.findById(templateId).orElseThrow().publicId().toString();
     }
 
     @Test
@@ -497,6 +506,27 @@ class QuestionnaireControllerTests {
         assertThat(state(session).selections.get(tour.id()).partySize()).isEqualTo(Integer.parseInt(raw));
     }
 
+    @Test
+    void shouldRejectNumericTourDatabaseReferencesOnResultSelection() throws Exception {
+        fixture.load();
+        var tour = publish("Heritage trip", "cultural-heritage", TourLanguage.EN);
+        var session = completeQuestionnaire();
+
+        String results = mvc.perform(get(RESULTS).session(session).cookie(ENGLISH))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var page = Jsoup.parse(results);
+        assertThat(page.select("h2 a[href='/tours/" + tour.publicId() + "']")).hasSize(1);
+        assertThat(page.select("form input[name=tourPublicId][value='" + tour.publicId() + "']")).hasSize(1);
+        assertThat(page.select("form input[name=templateId], form input[name=tourTemplateId]")).isEmpty();
+
+        mvc.perform(post(RESULTS).session(session).cookie(ENGLISH).with(csrf())
+                        .param("revision", state(session).shortlist.revision().toString())
+                        .param("templateId", Long.toString(tour.id())).param("partySize", "4"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("id=\"questionnaire-content\"")));
+        assertThat(state(session).selections).isEmpty();
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"1000", "", "0", "-1", "1.5", "many", "1e2", "2147483648", "١", "+1", " 1", "0x1"})
     void shouldRejectInvalidTravelerCountsWithoutChangingThePreview(String raw) throws Exception {
@@ -508,7 +538,8 @@ class QuestionnaireControllerTests {
         for (String htmx : List.of("false", "true")) {
             mvc.perform(selectItinerary(session, tour.id(), raw).header("HX-Request", htmx))
                     .andExpect(status().isOk())
-                    .andExpect(content().string(containsString("aria-describedby=\"party-size-error-" + tour.id() + "\"")))
+                    .andExpect(content().string(containsString("aria-describedby=\"party-size-error-"
+                            + tourPublicId(tour.id()) + "\"")))
                     .andExpect(content().string(containsString("value=\"" + raw + "\"")))
                     .andExpect(content().string(containsString("type=\"text\"")));
         }
@@ -533,7 +564,8 @@ class QuestionnaireControllerTests {
                 .andExpect(content().string(containsString("hx-history=\"false\"")))
                 .andExpect(content().string(containsString("aria-live=\"polite\"")))
                 .andExpect(content().string(containsString("Update estimate")))
-                .andExpect(content().string(containsString("action=\"/questionnaire/results#itinerary-preview-" + tour.id() + "\"")))
+                .andExpect(content().string(containsString("action=\"/questionnaire/results#itinerary-preview-"
+                        + tourPublicId(tour.id()) + "\"")))
                 .andExpect(content().string(not(containsString("hx-trigger=\"change"))))
                 .andExpect(content().string(containsString("data-preview-focus")))
                 .andExpect(content().string(containsString("aria-atomic=\"true\"")))
@@ -587,7 +619,7 @@ class QuestionnaireControllerTests {
         mvc.perform(get(RESULTS).session(session).cookie(ENGLISH))
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(result -> assertThat(result.getResponse().getContentAsString())
-                        .contains("Only heritage match", "href=\"/tours/" + tour.id() + "\"",
+                        .contains("Only heritage match", "href=\"/tours/" + tour.publicId() + "\"",
                                 "Lake excursion", "Request a quote", "hx-history=\"false\"")
                         .doesNotContain(" AMD", state(session).opaqueId.toString()));
 
@@ -616,19 +648,20 @@ class QuestionnaireControllerTests {
     }
 
     @Test
-    void shouldRefreshTheResultsContentWhenAnEstimateTargetsAnUnlistedTour() throws Exception {
+    void shouldRefreshTheResultsContentWhenAnEstimateTargetsAnUnknownPublicUuid() throws Exception {
         fixture.load();
         var tour = publish("Only heritage match", "cultural-heritage", TourLanguage.EN);
         var session = completeQuestionnaire();
+        String unknownPublicId = UUID.randomUUID().toString();
 
-        mvc.perform(selectItinerary(session, Long.MAX_VALUE).header("HX-Request", "true")
+        mvc.perform(selectItinerary(session, unknownPublicId, "4").header("HX-Request", "true")
                         .param("optionKeys", "unknown"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("HX-Retarget", "#questionnaire-content"))
                 .andExpect(header().string("HX-Reselect", "#questionnaire-content"))
                 .andExpect(content().string(containsString("The estimate could not be updated")))
                 .andExpect(content().string(containsString("Only heritage match")));
-        assertThat(state(session).selections).doesNotContainKeys(tour.id(), Long.MAX_VALUE);
+        assertThat(state(session).selections).doesNotContainKey(tour.id());
     }
 
     @Test
@@ -772,11 +805,11 @@ class QuestionnaireControllerTests {
         var session = completeQuestionnaire();
         mvc.perform(get(RESULTS).session(session).cookie(ENGLISH)).andExpect(status().isOk());
         mvc.perform(post(RESULTS).session(session).cookie(ENGLISH).with(csrf()).header("HX-Request", "true")
-                        .param("revision", UUID.randomUUID().toString()).param("templateId", tour.id().toString())
+                        .param("revision", UUID.randomUUID().toString()).param("tourPublicId", tourPublicId(tour.id()))
                         .param("partySize", "7"))
                 .andExpect(header().string("HX-Redirect", RESULTS));
         mvc.perform(post(RESULTS).session(session).cookie(ENGLISH).with(csrf())
-                        .param("revision", UUID.randomUUID().toString()).param("templateId", tour.id().toString())
+                        .param("revision", UUID.randomUUID().toString()).param("tourPublicId", tourPublicId(tour.id()))
                         .param("partySize", "7"))
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(redirectedUrl(RESULTS));

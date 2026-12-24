@@ -106,12 +106,12 @@ class DestinationCatalogControllerTests {
         for (var country : Set.of(armenia, georgia)) {
             mvc.perform(get(countryPath(country)).param("lang", "en"))
                     .andExpect(status().isOk())
-                    .andExpect(content().string(containsString(link("/tours/" + shared.id()))))
+                    .andExpect(content().string(containsString(link("/tours/" + shared.publicId()))))
                     .andExpect(content().string(not(containsString("Unassigned trip"))));
         }
         mvc.perform(get("/tours/all").param("lang", "en"))
                 .andExpect(content().string(not(containsString("Unassigned trip"))));
-        mvc.perform(get("/tours/{id}", shared.id()).param("lang", "en"))
+        mvc.perform(get("/tours/{publicId}", shared.publicId()).param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Mountain trip")));
     }
@@ -234,11 +234,12 @@ class DestinationCatalogControllerTests {
         String coastNorthKey = CatalogService.countryDestinationKey(coastNorth.id());
         String coastSouthKey = CatalogService.countryDestinationKey(coastSouth.id());
 
-        // Package link from /tours/{id} -> /callback?tourTemplateId=... for single-country tour prefills it.
-        mvc.perform(get("/tours/{id}", singleTour.id()).param("lang", "en"))
+        // Package link from /tours/{publicId} -> /callback?tourPublicId=... prefills a single-country tour.
+        mvc.perform(get("/tours/{publicId}", singleTour.publicId()).param("lang", "en"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString(link("/callback?tourTemplateId=" + singleTour.id()))));
-        mvc.perform(get("/callback").param("lang", "en").param("tourTemplateId", Long.toString(singleTour.id())))
+                .andExpect(content().string(containsString(link("/callback?tourPublicId=" + singleTour.publicId()
+                        + "&amp;lang=en"))));
+        mvc.perform(get("/callback").param("lang", "en").param("tourPublicId", singleTour.publicId().toString()))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(
                         "<option value=\"" + singleKey + "\" selected=\"selected\">Armenia</option>")))
@@ -246,10 +247,11 @@ class DestinationCatalogControllerTests {
                 .andExpect(content().string(not(containsString(georgiaKey))));
 
         // Multi-country package link opens callback requiring choice among assigned countries only.
-        mvc.perform(get("/tours/{id}", multiTour.id()).param("lang", "en"))
+        mvc.perform(get("/tours/{publicId}", multiTour.publicId()).param("lang", "en"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString(link("/callback?tourTemplateId=" + multiTour.id()))));
-        mvc.perform(get("/callback").param("lang", "en").param("tourTemplateId", Long.toString(multiTour.id())))
+                .andExpect(content().string(containsString(link("/callback?tourPublicId=" + multiTour.publicId()
+                        + "&amp;lang=en"))));
+        mvc.perform(get("/callback").param("lang", "en").param("tourPublicId", multiTour.publicId().toString()))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("value=\"\">Choose a destination</option>")))
                 .andExpect(content().string(containsString("<option value=\"" + singleKey + "\">Armenia</option>")))
@@ -259,7 +261,7 @@ class DestinationCatalogControllerTests {
                 .andExpect(content().string(not(containsString(coastNorthKey))))
                 .andExpect(content().string(not(containsString(coastSouthKey))));
 
-        mvc.perform(get("/callback").param("lang", "en").param("tourTemplateId", Long.toString(unassignedTour.id())))
+        mvc.perform(get("/callback").param("lang", "en").param("tourPublicId", unassignedTour.publicId().toString()))
                 .andExpect(status().isNotFound());
 
         // General callbacks include discuss and countries without published tours.

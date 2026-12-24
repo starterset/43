@@ -1,5 +1,6 @@
 <!doctype html>
-<html th:lang="${#locale.language}" th:with="title=${countryName ?: (regionName ?: (tours != null ? #messages.msg('catalog.all') : #messages.msg('catalog.title')))}"
+<html th:lang="${#locale.language}"
+      th:with="title=${countryName ?: (regionName ?: (tours != null ? #messages.msg('catalog.all') : #messages.msg('catalog.title')))}"
       xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(${title})}"></head>
 <body th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
@@ -52,7 +53,7 @@
                     <th:block th:replace="~{media :: cover(${tour.cover}, false)}"></th:block>
                 </div>
                 <h2 class="display-heading text-section-title">
-                    <a class="design-focus underline" th:href="@{/tours/{id}(id=${tour.id})}"
+                    <a class="design-focus underline" th:href="@{/tours/{publicId}(publicId=${tour.publicId})}"
                        th:text="${tour.title}"></a>
                 </h2>
                 <div class="rich-text" th:utext="${tour.summary}"></div>

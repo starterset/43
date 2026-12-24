@@ -33,7 +33,7 @@
                     <th:block th:replace="~{media :: cover(${tour.cover()}, false)}"></th:block>
                 </div>
                 <h2 class="display-heading text-section-title">
-                    <a class="design-focus underline" th:href="@{/tours/{id}(id=${tour.id()})}"
+                    <a class="design-focus underline" th:href="@{/tours/{publicId}(publicId=${tour.publicId()})}"
                        th:text="${tour.title()}"></a>
                 </h2>
                 <div th:unless="${tour.reasons().isEmpty()}">
@@ -48,15 +48,15 @@
                 <div class="space-y-3"
                      hx-on::after-settle="if (event.target === this) this.querySelector('[data-preview-focus]').focus()"
                      th:id="${editorId}"
-                     th:with="preview=${tour.preview()}, previewId=|itinerary-preview-${tour.id()}|,
-                              editorId=|itinerary-editor-${tour.id()}|, partyId=|party-size-${tour.id()}|,
-                              helpId=|party-size-help-${tour.id()}|, errorId=|party-size-error-${tour.id()}|,
-                              invalidPartySize=${partySizeError == true and errorTemplate == tour.id()}">
+                     th:with="preview=${tour.preview()}, previewId=|itinerary-preview-${tour.publicId()}|,
+                              editorId=|itinerary-editor-${tour.publicId()}|, partyId=|party-size-${tour.publicId()}|,
+                              helpId=|party-size-help-${tour.publicId()}|, errorId=|party-size-error-${tour.publicId()}|,
+                              invalidPartySize=${partySizeError == true and errorTemplate == tour.publicId()}">
                     <form class="space-y-4" hx-push-url="false" hx-swap="outerHTML"
                           method="post" th:action="@{/questionnaire/results} + '#' + ${previewId}"
                           th:attr="hx-post=@{/questionnaire/results},hx-select=|#${editorId}|,hx-target=|#${editorId}|">
                         <input name="revision" th:value="${revision}" type="hidden">
-                        <input name="templateId" th:value="${tour.id()}" type="hidden">
+                        <input name="tourPublicId" th:value="${tour.publicId()}" type="hidden">
                         <div>
                             <label class="block font-semibold" th:for="${partyId}"
                                    th:text="#{inquiry.partySize}"></label>
@@ -113,7 +113,7 @@
                         <section class="design-card surface-white space-y-3"
                                  th:id="${previewId}">
                             <p class="field-error field-error-design" data-preview-focus role="alert" tabindex="-1"
-                               th:if="${selectionError == true and errorTemplate == tour.id() and !invalidPartySize}"
+                               th:if="${selectionError == true and errorTemplate == tour.publicId() and !invalidPartySize}"
                                th:text="#{questionnaire.results.selectionError}"></p>
                             <h3 class="font-semibold" data-preview-focus tabindex="-1"
                                 th:text="#{questionnaire.results.preview}"></h3>
@@ -125,7 +125,7 @@
                                 <p class="text-small" th:text="#{questionnaire.results.estimateBasis}"></p>
                             </th:block>
                             <a class="button-ember"
-                               th:href="@{/callback(questionnaire=true,revision=${revision},tourTemplateId=${tour.id()},selectionRevision=${preview.selection().revision()})}"
+                               th:href="@{/callback(questionnaire=true,revision=${revision},tourPublicId=${tour.publicId()},selectionRevision=${preview.selection().revision()},lang=${#locale.language})}"
                                th:text="${preview.total() == null} ? #{catalog.price.quote} : #{inquiry.itinerary.customize}"></a>
                         </section>
                     </div>

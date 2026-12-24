@@ -25,6 +25,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 import static java.util.Objects.requireNonNull;
@@ -91,12 +92,17 @@ class CatalogControllerTests {
         }
     }
 
-    private static String tourLink(long id) {
+    private String tourLink(long id) {
         return "href=\"" + tourPath(id) + "\"";
     }
 
-    private static String tourPath(long id) {
-        return "/tours/" + id;
+    private String tourPath(long id) {
+        return templates.findById(id).map(tour -> "/tours/" + tour.publicId())
+                .orElseGet(() -> "/tours/" + UUID.randomUUID());
+    }
+
+    private String tourPublicId(long id) {
+        return templates.findById(id).orElseThrow().publicId().toString();
     }
 
     @Test
@@ -241,7 +247,7 @@ class CatalogControllerTests {
 
         assertThat(homeTours("en", null).select("article img").eachAttr("src")).doesNotContain(expectedCover);
 
-        var detail = Jsoup.parse(mvc.perform(get("/tours/{id}", tour.id()).param("lang", "en"))
+        var detail = Jsoup.parse(mvc.perform(get(tourPath(tour.id())).param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(detail.select("img").eachAttr("src")).doesNotContain(expectedCover);
     }
@@ -256,7 +262,7 @@ class CatalogControllerTests {
         mvc.perform(get("/tours/all").param("lang", "en"))
                 .andExpect(content().string(containsString("<strong>Curated route</strong>")))
                 .andExpect(content().string(not(containsString("hidden()"))));
-        mvc.perform(get("/tours/{id}", id).param("lang", "en"))
+        mvc.perform(get(tourPath(id)).param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("<em>Families</em>")))
                 .andExpect(content().string(containsString("<blockquote>Mountain picnic</blockquote>")))
@@ -308,23 +314,23 @@ class CatalogControllerTests {
 
     @Test
     void shouldRenderNotFoundGuidanceForUnknownToursAndUnpublishedTranslations() throws Exception {
-        assertNotFoundView(Long.MAX_VALUE, "en", "Page not found",
+        assertNotFoundView("not-a-uuid", "en", "Page not found",
                 "You can return to the home page, browse tours, or request a callback for help planning your trip.",
                 "Browse tours", "Request a callback");
-        assertNotFoundView(fixtures.gap().id(), "en", "Page not found",
+        assertNotFoundView(tourPublicId(fixtures.gap().id()), "en", "Page not found",
                 "You can return to the home page, browse tours, or request a callback for help planning your trip.",
                 "Browse tours", "Request a callback");
-        assertNotFoundView(fixtures.gap().id(), "ru", "Страница не найдена",
+        assertNotFoundView(tourPublicId(fixtures.gap().id()), "ru", "Страница не найдена",
                 "Вы можете вернуться на главную страницу, посмотреть туры или заказать обратный звонок, чтобы обсудить поездку.",
                 "Каталог туров", "Заказать обратный звонок");
-        assertNotFoundView(fixtures.fullMonth().id(), "hy", "Էջը չի գտնվել",
+        assertNotFoundView(tourPublicId(fixtures.fullMonth().id()), "hy", "Էջը չի գտնվել",
                 "Կարող եք վերադառնալ գլխավոր էջ, դիտել շրջագայությունները կամ հետադարձ զանգ խնդրել՝ ձեր ուղևորությունը քննարկելու համար։",
                 "Դիտել շրջագայությունները", "Զանգի հայտ ուղարկել");
     }
 
-    private void assertNotFoundView(long id, String language, String title, String guidance,
+    private void assertNotFoundView(String reference, String language, String title, String guidance,
                                     String toursLabel, String callbackLabel) throws Exception {
-        var request = mvc.perform(get("/tours/{id}", id).cookie(new Cookie("language", language)))
+        var request = mvc.perform(get("/tours/{reference}", reference).cookie(new Cookie("language", language)))
                 .andExpect(status().isNotFound()).andReturn();
 
         // MockMvc leaves the servlet container's error dispatch to the test.
@@ -364,7 +370,8 @@ class CatalogControllerTests {
     @Test
     void shouldRenderTourDetailsAndKeepInquiryAvailableBeforeSelection() throws Exception {
         long id = fixtures.fullMonth().id();
-        mvc.perform(get("/tours/{id}", id).param("lang", "en"))
+        String publicId = tourPublicId(id);
+        mvc.perform(get(tourPath(id)).param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(stringContainsInOrder(
                         "A picnic at the summit", "Travelers who enjoy hiking", "Moderate",
@@ -372,12 +379,51 @@ class CatalogControllerTests {
                 .andExpect(content().string(containsString("Hiking")))
                 .andExpect(content().string(containsString("May")))
                 .andExpect(content().string(containsString("June")))
-                .andExpect(content().string(containsString("hx-get=\"/tours/" + id + "/price\"")))
-                .andExpect(content().string(containsString("action=\"/tours/" + id + "\"")))
+                .andExpect(content().string(containsString("hx-get=\"/tours/" + publicId + "/price\"")))
+                .andExpect(content().string(containsString("action=\"/tours/" + publicId + "\"")))
                 .andExpect(content().string(containsString("aria-live=\"polite\"")))
-                .andExpect(content().string(containsString(inquiryLink(id, ""))))
+                .andExpect(content().string(containsString(inquiryLink(id, "", "en"))))
                 .andExpect(content().string(not(containsString("150,000 AMD"))))
                 .andExpect(content().string(not(containsString("Request a quote"))));
+    }
+
+    @Test
+    void shouldBrowseAndCalculatePricesUsingTheTourPublicUuid() throws Exception {
+        var tour = fixtures.fullMonth();
+        tour.changeDetails(tour.pace(), tour.suitableMonths(), true);
+        String publicId = tour.publicId().toString();
+
+        assertThat(homeTours("en", null).select("a[href='/tours/" + publicId + "']")).hasSize(1);
+        var listing = Jsoup.parse(mvc.perform(get("/tours/all").param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(listing.select("a[href='/tours/" + publicId + "']")).hasSize(1);
+
+        String detail = mvc.perform(get("/tours/{reference}", publicId).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(detail).contains("hx-get=\"/tours/" + publicId + "/price\"",
+                "action=\"/tours/" + publicId + "\"");
+
+        String estimate = mvc.perform(get("/tours/{reference}/price", publicId).param("lang", "en")
+                        .param("date", "2027-05-01").header("HX-Request", "true"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(estimate).contains("150,000 AMD", "tourPublicId=" + publicId)
+                .doesNotContain("tourTemplateId=" + tour.id());
+
+        var callback = Jsoup.parse(mvc.perform(get("/callback").param("tourPublicId", publicId).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(callback.select("input[name=tourPublicId]").val()).isEqualTo(publicId);
+        assertThat(callback.select("input[name=tourTemplateId]")).isEmpty();
+    }
+
+    @Test
+    void shouldReturnNotFoundForInvalidAndNumericTourReferences() throws Exception {
+        long id = fixtures.fullMonth().id();
+        mvc.perform(get("/tours/{reference}", id)).andExpect(status().isNotFound());
+        mvc.perform(get("/tours/{reference}/price", id)).andExpect(status().isNotFound());
+        mvc.perform(get("/tours/{reference}", "not-a-uuid")).andExpect(status().isNotFound());
+        mvc.perform(get("/tours/{reference}/price", "not-a-uuid")).andExpect(status().isNotFound());
+        mvc.perform(get("/callback").param("tourPublicId", Long.toString(id)))
+                .andExpect(status().isNotFound());
     }
 
     private static MediaUpload.PreparedImage coverImage(String sourceDigest) {
@@ -394,7 +440,7 @@ class CatalogControllerTests {
                 new DestinationCover(new byte[]{1}, "image/jpeg", 480, 320));
         countries.saveAndFlush(destination);
         media.addCover(MediaService.CoverOwner.COUNTRY, destination.id(), coverImage("e".repeat(64)));
-        var countryFallback = Jsoup.parse(mvc.perform(get("/tours/{id}", fixtures.fullMonth().id()).param("lang", "en"))
+        var countryFallback = Jsoup.parse(mvc.perform(get(tourPath(fixtures.fullMonth().id())).param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(countryFallback.select("main a[data-gallery-image]")).isEmpty();
         assertThat(countryFallback.select("main img[src^=/media/]")).hasSize(1);
@@ -402,7 +448,7 @@ class CatalogControllerTests {
         media.changeCountryCover(destination.id(), null);
         destination.update(destination.names(), destination.displayOrder(), null);
         countries.saveAndFlush(destination);
-        var brandedFallback = Jsoup.parse(mvc.perform(get("/tours/{id}", fixtures.fullMonth().id()).param("lang", "en"))
+        var brandedFallback = Jsoup.parse(mvc.perform(get(tourPath(fixtures.fullMonth().id())).param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(brandedFallback.select("main a[data-gallery-image]")).isEmpty();
         assertThat(brandedFallback.select("main span[aria-hidden=true]")).isNotEmpty();
@@ -420,7 +466,7 @@ class CatalogControllerTests {
         long id = fixtures.fullMonth().id();
         media.addCover(MediaService.CoverOwner.TOUR, id, coverImage("f".repeat(64)));
 
-        var page = Jsoup.parse(mvc.perform(get("/tours/{id}", id).param("lang", "en"))
+        var page = Jsoup.parse(mvc.perform(get(tourPath(id)).param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         var link = page.selectFirst("main a[data-gallery-image]");
 
@@ -432,7 +478,8 @@ class CatalogControllerTests {
     @Test
     void shouldKeepPriceControlsOutsideTheLiveEstimateAndRenderASelectedMonthWithoutJavaScript() throws Exception {
         long id = fixtures.fullMonth().id();
-        var response = mvc.perform(get("/tours/{id}", id).param("lang", "en").param("month", "2027-05"))
+        String publicId = tourPublicId(id);
+        var response = mvc.perform(get(tourPath(id)).param("lang", "en").param("month", "2027-05"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse();
         var page = Jsoup.parse(response.getContentAsString());
@@ -443,7 +490,7 @@ class CatalogControllerTests {
         assertThat(page.select("#tour-price-form button[type=submit]")).hasSize(1);
         assertThat(page.select("#tour-price[aria-live=polite] input")).isEmpty();
         assertThat(page.select("#tour-price a.button-ember").eachAttr("href"))
-                .containsExactly("/callback?tourTemplateId=" + id + "&preferredMonth=2027-05");
+                .containsExactly("/callback?tourPublicId=" + publicId + "&preferredMonth=2027-05&lang=en");
     }
 
     @Test
@@ -451,7 +498,7 @@ class CatalogControllerTests {
         long id = fixtures.fullMonth().id();
         matchingPreview(id, "en", "date", "2027-05-01")
                 .andExpect(content().string(containsString("150,000 AMD for the whole package, based on the selected departure date.")))
-                .andExpect(content().string(containsString(inquiryLink(id, "&amp;startDate=2027-05-01"))));
+                .andExpect(content().string(containsString(inquiryLink(id, "&amp;startDate=2027-05-01", "en"))));
     }
 
     @Test
@@ -459,7 +506,7 @@ class CatalogControllerTests {
         long id = fixtures.fullMonth().id();
         matchingPreview(id, "en", "month", "2027-05")
                 .andExpect(content().string(containsString("150,000 AMD for the whole package, based on the selected month.")))
-                .andExpect(content().string(containsString(inquiryLink(id, "&amp;preferredMonth=2027-05"))));
+                .andExpect(content().string(containsString(inquiryLink(id, "&amp;preferredMonth=2027-05", "en"))));
     }
 
     @Test
@@ -468,7 +515,7 @@ class CatalogControllerTests {
         matchingPreview(id, "ru", "month", "2027-05")
                 .andExpect(content().string(containsString("Запросить расчёт стоимости")))
                 .andExpect(content().string(not(containsString("AMD"))))
-                .andExpect(content().string(containsString(inquiryLink(id, "&amp;preferredMonth=2027-05"))));
+                .andExpect(content().string(containsString(inquiryLink(id, "&amp;preferredMonth=2027-05", "ru"))));
     }
 
     @Test
@@ -477,7 +524,7 @@ class CatalogControllerTests {
         matchingPreview(id, "en", "date", "2027-05-01")
                 .andExpect(content().string(containsString("Request a quote")))
                 .andExpect(content().string(not(containsString("AMD"))))
-                .andExpect(content().string(containsString(inquiryLink(id, "&amp;startDate=2027-05-01"))));
+                .andExpect(content().string(containsString(inquiryLink(id, "&amp;startDate=2027-05-01", "en"))));
     }
 
     @Test
@@ -486,7 +533,7 @@ class CatalogControllerTests {
         matchingPreview(id, "en", "month", "2027-05")
                 .andExpect(content().string(containsString("Request a quote")))
                 .andExpect(content().string(not(containsString("AMD"))))
-                .andExpect(content().string(containsString(inquiryLink(id, "&amp;preferredMonth=2027-05"))));
+                .andExpect(content().string(containsString(inquiryLink(id, "&amp;preferredMonth=2027-05", "en"))));
     }
 
     @Test
@@ -501,7 +548,7 @@ class CatalogControllerTests {
                 .andExpect(content().string(containsString("Enter one valid departure date or preferred month.")))
                 .andExpect(content().string(not(containsString("AMD"))))
                 .andExpect(content().string(not(containsString("Request a quote"))))
-                .andExpect(content().string(containsString(inquiryLink(id, ""))));
+                .andExpect(content().string(containsString(inquiryLink(id, "", "en"))));
     }
 
     @Test
@@ -510,7 +557,7 @@ class CatalogControllerTests {
         var tour = templates.save(new TourTemplate(TourPace.ACTIVE, Set.of(tag), Set.of()));
         tour.assignCountries(Set.of(destination));
         translations.save(CatalogFixtures.translation(tour, TourLanguage.EN, TranslationStatus.PUBLISHED, "Tour"));
-        mvc.perform(get("/tours/{id}", tour.id()).param("lang", "en"))
+        mvc.perform(get(tourPath(tour.id())).param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString("untranslated-tag"))));
     }
@@ -579,7 +626,7 @@ class CatalogControllerTests {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(tourLink(id))))
                 .andExpect(content().string(containsString(title)));
-        mvc.perform(get("/tours/{id}", id).param("lang", language))
+        mvc.perform(get(tourPath(id)).param("lang", language))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(title)));
     }
@@ -594,27 +641,27 @@ class CatalogControllerTests {
         mvc.perform(get("/callback").param("tourTemplateId", Long.toString(id))
                         .cookie(new Cookie("language", language)))
                 .andExpect(status().isNotFound());
-        mvc.perform(get("/tours/{id}", id).cookie(new Cookie("language", language)))
+        mvc.perform(get(tourPath(id)).cookie(new Cookie("language", language)))
                 .andExpect(status().isNotFound());
-        mvc.perform(get("/tours/{id}/price", id).cookie(new Cookie("language", language))
+        mvc.perform(get(tourPath(id) + "/price").cookie(new Cookie("language", language))
                         .param("date", "2027-05-01"))
                 .andExpect(status().isNotFound());
     }
 
     private ResultActions matchingPreview(long id, String language, String parameter, String value) throws Exception {
-        var preview = mvc.perform(get("/tours/{id}/price", id).cookie(new Cookie("language", language))
+        var preview = mvc.perform(get(tourPath(id) + "/price").cookie(new Cookie("language", language))
                         .header("HX-Request", "true").param(parameter, value))
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString("<html"))));
         String fragment = preview.andReturn().getResponse().getContentAsString().strip();
-        mvc.perform(get("/tours/{id}", id).cookie(new Cookie("language", language)).param(parameter, value))
+        mvc.perform(get(tourPath(id)).cookie(new Cookie("language", language)).param(parameter, value))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(fragment)));
         return preview;
     }
 
-    private String inquiryLink(long id, String selection) {
-        return "href=\"/callback?tourTemplateId=" + id + selection + "\"";
+    private String inquiryLink(long id, String selection, String language) {
+        return "href=\"/callback?tourPublicId=" + tourPublicId(id) + selection + "&amp;lang=" + language + "\"";
     }
 
     @Test
@@ -629,7 +676,7 @@ class CatalogControllerTests {
                 "<p>Views from the ridge.</p><p>[image:" + signatureImage + "]</p>",
                 "<p>Follow the trail.</p><p>[image:" + itineraryImage + "]</p>");
 
-        String html = mvc.perform(get("/tours/{id}", id).param("lang", "en"))
+        String html = mvc.perform(get(tourPath(id)).param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         var document = Jsoup.parse(html);
         assertThat(document.select("figure.rich-text-figure")).hasSize(2);

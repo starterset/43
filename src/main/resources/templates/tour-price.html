@@ -6,9 +6,9 @@
     <p class="text-subheading font-semibold" th:if="${panel.requestQuote()}"
        th:text="#{catalog.price.quote}"></p>
     <a class="button-ember" th:href="${panel.date != null}
-        ? @{/callback(tourTemplateId=${panel.id},startDate=${panel.date})}
+        ? @{/callback(tourPublicId=${panel.publicId},startDate=${panel.date},lang=${#locale.language})}
         : (${panel.month != null}
-            ? @{/callback(tourTemplateId=${panel.id},preferredMonth=${panel.month})}
-            : @{/callback(tourTemplateId=${panel.id})})"
+            ? @{/callback(tourPublicId=${panel.publicId},preferredMonth=${panel.month},lang=${#locale.language})}
+            : @{/callback(tourPublicId=${panel.publicId},lang=${#locale.language})})"
        th:text="#{inquiry.title}"></a>
 </div>

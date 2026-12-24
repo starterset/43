@@ -1,6 +1,7 @@
 <!doctype html>
 <html th:lang="${#locale.language}"
-      th:with="title=${inquiryError == 'inquiry.error.conflict' ? 'inquiry.conflict.title' : 'inquiry.title'}" xmlns:th="http://www.thymeleaf.org">
+      th:with="title=${inquiryError == 'inquiry.error.conflict' ? 'inquiry.conflict.title' : 'inquiry.title'}"
+      xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(#{${title}})}"></head>
 <body hx-history="false" th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
 <th:block th:replace="~{layout :: header(${null}, 'main-content')}"></th:block>
@@ -48,8 +49,8 @@
                    type="hidden">
             <input name="phone" th:if="${refreshState.phone != null}" th:value="${refreshState.phone}" type="hidden">
             <input name="consent" th:if="${refreshState.consent}" type="hidden" value="true">
-            <input name="tourTemplateId" th:if="${refreshState.tourTemplateId != null}"
-                   th:value="${refreshState.tourTemplateId}"
+            <input name="tourPublicId" th:if="${refreshState.tourPublicId != null}"
+                   th:value="${refreshState.tourPublicId}"
                    type="hidden">
             <input name="serviceId" th:if="${refreshState.serviceId != null}" th:value="${refreshState.serviceId}"
                    type="hidden">

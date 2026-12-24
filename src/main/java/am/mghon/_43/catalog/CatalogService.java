@@ -15,15 +15,17 @@ import java.util.*;
 @Transactional(readOnly = true)
 public class CatalogService {
     private final TourTranslationRepository translations;
+    private final TourTemplateRepository templates;
     private final MessageSource messages;
     private final RegionRepository regions;
     private final CountryRepository countries;
     private final CoverResolver covers;
 
-    public CatalogService(TourTranslationRepository translations, MessageSource messages,
+    public CatalogService(TourTranslationRepository translations, TourTemplateRepository templates, MessageSource messages,
                           RegionRepository regions, CountryRepository countries, CoverResolver covers) {
         this.messages = messages;
         this.translations = translations;
+        this.templates = templates;
         this.regions = regions;
         this.countries = countries;
         this.covers = covers;
@@ -34,10 +36,8 @@ public class CatalogService {
                 tile.getWidth(), tile.getHeight())).toList();
     }
 
-    private List<TourCard> tourCards(List<TourTranslation> tours) {
-        var coversByTour = covers.resolve(tours.stream().map(tour -> tour.template().id()).toList());
-        return tours.stream().map(tour -> new TourCard(tour.template().id(), tour.title(),
-                RichText.sanitizeForRender(tour.summary()), coversByTour.get(tour.template().id()))).toList();
+    private static PublishedTour publishedTour(TourTranslation tour) {
+        return new PublishedTour(tour.template().id(), tour.language(), tour.title());
     }
 
     List<TourCard> list(Locale locale) {
@@ -49,33 +49,8 @@ public class CatalogService {
         return covers.resolve(tourIds);
     }
 
-    public HomeTours homeTours(Locale locale, String requestedCode) {
-        var language = TourLanguage.fromLocale(locale);
-        var eligible = translations
-                .findHomeToursByLanguageAndStatusAndTemplateFeaturedTrueAndTemplateCountriesIsNotEmptyOrderByTitleAscTemplateIdAsc(
-                        language, TranslationStatus.PUBLISHED);
-        var filters = eligible.stream()
-                .flatMap(tour -> tour.template().tags().stream())
-                .filter(tag -> tag.category() == TagCategory.INTEREST)
-                .map(tag -> new InterestFilter(tag.code(), tag.label(language)))
-                .distinct()
-                .sorted(Comparator.comparing(InterestFilter::label, Collator.getInstance(locale))
-                        .thenComparing(InterestFilter::code))
-                .toList();
-        String selectedCode = requestedCode == null || requestedCode.isBlank() ? null : requestedCode;
-        var preview = eligible.stream()
-                .filter(tour -> selectedCode == null || tour.template().tags().stream()
-                        .anyMatch(tag -> tag.category() == TagCategory.INTEREST && tag.code().equals(selectedCode)))
-                .limit(6)
-                .toList();
-        var coversByTour = covers.resolve(preview.stream().map(tour -> tour.template().id()).toList());
-        var cards = preview.stream().map(tour -> {
-            long id = tour.template().id();
-            String summary = Jsoup.parseBodyFragment(RichText.sanitizeForRender(tour.summary())).body().text();
-            return new HomeTourCard(id, tour.title(), summary, coversByTour.get(id));
-        }).toList();
-        return new HomeTours(filters, selectedCode, eligible.size(), cards,
-                requestedCode != null && (selectedCode == null || cards.isEmpty()));
+    private static PublicTour publicTour(TourTranslation tour) {
+        return new PublicTour(tour.template().id(), tour.template().publicId(), tour.language(), tour.title());
     }
 
     public record HomeTours(List<InterestFilter> filters, String selectedCode, int total,
@@ -104,19 +79,43 @@ public class CatalogService {
                 tiles(countries.findPublishedTiles(region.id(), language, TranslationStatus.PUBLISHED), language)));
     }
 
+    private List<TourCard> tourCards(List<TourTranslation> tours) {
+        var coversByTour = covers.resolve(tours.stream().map(tour -> tour.template().id()).toList());
+        return tours.stream().map(tour -> new TourCard(tour.template().publicId(), tour.title(),
+                RichText.sanitizeForRender(tour.summary()), coversByTour.get(tour.template().id()))).toList();
+    }
+
+    public HomeTours homeTours(Locale locale, String requestedCode) {
+        var language = TourLanguage.fromLocale(locale);
+        var eligible = translations
+                .findHomeToursByLanguageAndStatusAndTemplateFeaturedTrueAndTemplateCountriesIsNotEmptyOrderByTitleAscTemplateIdAsc(
+                        language, TranslationStatus.PUBLISHED);
+        var filters = eligible.stream()
+                .flatMap(tour -> tour.template().tags().stream())
+                .filter(tag -> tag.category() == TagCategory.INTEREST)
+                .map(tag -> new InterestFilter(tag.code(), tag.label(language)))
+                .distinct()
+                .sorted(Comparator.comparing(InterestFilter::label, Collator.getInstance(locale))
+                        .thenComparing(InterestFilter::code))
+                .toList();
+        String selectedCode = requestedCode == null || requestedCode.isBlank() ? null : requestedCode;
+        var preview = eligible.stream()
+                .filter(tour -> selectedCode == null || tour.template().tags().stream()
+                        .anyMatch(tag -> tag.category() == TagCategory.INTEREST && tag.code().equals(selectedCode)))
+                .limit(6)
+                .toList();
+        var coversByTour = covers.resolve(preview.stream().map(tour -> tour.template().id()).toList());
+        var cards = preview.stream().map(tour -> {
+            long id = tour.template().id();
+            String summary = Jsoup.parseBodyFragment(RichText.sanitizeForRender(tour.summary())).body().text();
+            return new HomeTourCard(tour.template().publicId(), tour.title(), summary, coversByTour.get(id));
+        }).toList();
+        return new HomeTours(filters, selectedCode, eligible.size(), cards,
+                requestedCode != null && (selectedCode == null || cards.isEmpty()));
+    }
+
     public Optional<TourDetail> detail(long id, Locale locale) {
-        return publishedTranslation(id, locale).map(tour -> {
-            var template = tour.template();
-            return new TourDetail(id, tour.title(), RichText.sanitizeForRender(tour.summary()),
-                    RichText.sanitizeForRender(tour.whomItSuits()), template.pace(),
-                    RichText.sanitizeForRender(tour.signatureExperience()),
-                    TourItinerary.renderHtml(tour.itinerary(), Map.of()),
-                    template.tags().stream().map(Tag::code).sorted()
-                            .map(code -> messages.getMessage("catalog.tag." + code, null, null, locale))
-                            .filter(Objects::nonNull).toList(),
-                    template.suitableMonths().stream().sorted().map(Month::of).toList(),
-                    covers.resolve(List.of(id)).get(id));
-        });
+        return publishedTranslation(id, locale).map(tour -> tourDetail(tour, locale));
     }
 
     public List<String> publishedInlineFields(long tourId) {
@@ -150,21 +149,53 @@ public class CatalogService {
     record CountryPage(String regionName, String name, List<TourCard> tours) {
     }
 
-    public record HomeTourCard(long id, String title, String summary, CoverResolver.ResolvedCover cover) {
+    public Optional<TourDetail> detail(UUID publicId, Locale locale) {
+        return publishedTranslation(publicId, locale).map(tour -> tourDetail(tour, locale));
+    }
+
+    private TourDetail tourDetail(TourTranslation tour, Locale locale) {
+        var template = tour.template();
+        long id = template.id();
+        return new TourDetail(id, template.publicId(), tour.title(), RichText.sanitizeForRender(tour.summary()),
+                RichText.sanitizeForRender(tour.whomItSuits()), template.pace(),
+                RichText.sanitizeForRender(tour.signatureExperience()), TourItinerary.renderHtml(tour.itinerary(), Map.of()),
+                template.tags().stream().map(Tag::code).sorted()
+                        .map(code -> messages.getMessage("catalog.tag." + code, null, null, locale))
+                        .filter(Objects::nonNull).toList(),
+                template.suitableMonths().stream().sorted().map(Month::of).toList(), covers.resolve(List.of(id)).get(id));
     }
 
     public Optional<PublishedTour> publishedTour(long id, Locale locale) {
-        return publishedTranslation(id, locale)
-                .map(tour -> new PublishedTour(id, tour.language(), tour.title()));
+        return publishedTranslation(id, locale).map(CatalogService::publishedTour);
+    }
+
+    public Optional<PublicTour> publicTour(UUID publicId, Locale locale) {
+        return publishedTranslation(publicId, locale).map(CatalogService::publicTour);
+    }
+
+    public Optional<UUID> publicId(long id) {
+        return templates.findById(id).map(TourTemplate::publicId);
     }
 
     boolean isPublished(long id, Locale locale) {
         return publishedTranslation(id, locale).isPresent();
     }
 
+    public Optional<Long> tourId(UUID publicId) {
+        return templates.findByPublicId(publicId).map(TourTemplate::id);
+    }
+
     private Optional<TourTranslation> publishedTranslation(long id, Locale locale) {
-        return translations.findByTemplateIdAndLanguageAndStatusAndTemplateCountriesIsNotEmpty(id, TourLanguage.fromLocale(locale),
-                TranslationStatus.PUBLISHED);
+        return translations.findByTemplateIdAndLanguageAndStatusAndTemplateCountriesIsNotEmpty(
+                id, TourLanguage.fromLocale(locale), TranslationStatus.PUBLISHED);
+    }
+
+    private Optional<TourTranslation> publishedTranslation(UUID publicId, Locale locale) {
+        return translations.findByTemplatePublicIdAndLanguageAndStatusAndTemplateCountriesIsNotEmpty(
+                publicId, TourLanguage.fromLocale(locale), TranslationStatus.PUBLISHED);
+    }
+
+    public record HomeTourCard(UUID publicId, String title, String summary, CoverResolver.ResolvedCover cover) {
     }
 
     public static final String DISCUSS_DESTINATION_KEY = "discuss";
@@ -278,10 +309,13 @@ public class CatalogService {
     public record PublishedTour(long templateId, TourLanguage language, String title) {
     }
 
-    public record TourCard(long id, String title, String summary, CoverResolver.ResolvedCover cover) {
+    public record PublicTour(long templateId, UUID publicId, TourLanguage language, String title) {
     }
 
-    public record TourDetail(long id, String title, String summary, String whomItSuits, TourPace pace,
+    public record TourCard(UUID publicId, String title, String summary, CoverResolver.ResolvedCover cover) {
+    }
+
+    public record TourDetail(long id, UUID publicId, String title, String summary, String whomItSuits, TourPace pace,
                              String signatureExperience, String itinerary, List<String> tags,
                              List<Month> suitableMonths, CoverResolver.ResolvedCover cover) {
     }

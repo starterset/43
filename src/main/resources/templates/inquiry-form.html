@@ -17,22 +17,22 @@
                        invalidDates=${dateError or #fields.hasErrors('startDate') or #fields.hasErrors('endDate')
                                       or #fields.hasErrors('preferredMonth')}">
             <input th:field="*{submissionKey}" type="hidden">
-            <input th:field="*{tourTemplateId}" type="hidden">
+            <input th:field="*{tourPublicId}" type="hidden">
             <input th:field="*{serviceId}" th:if="${serviceId != null or #fields.hasErrors('serviceId')}" type="hidden">
             <input name="lang" th:value="${#locale.language}" type="hidden">
             <input name="questionnaire" th:if="${questionnaireInquiry}" type="hidden" value="true">
             <fieldset class="callback-panel surface-white space-y-4" id="trip" tabindex="-1"
                       th:aria-describedby="${inquiryError == 'inquiry.error.service' or inquiryError == 'inquiry.error.tour'
                               or (inquiryError == 'inquiry.error.options' and baseItinerary == null)
-                              or #fields.hasErrors('tourTemplateId') or #fields.hasErrors('serviceId')
+                              or #fields.hasErrors('tourPublicId') or #fields.hasErrors('serviceId')
                               or #fields.hasErrors('serviceSelectionValid') ? 'trip-errors' : null}">
                 <legend class="display-heading text-section-title" th:text="#{inquiry.trip}"></legend>
-                <div id="trip-errors" role="alert" th:if="${#fields.hasErrors('tourTemplateId') or #fields.hasErrors('serviceId')
+                <div id="trip-errors" role="alert" th:if="${#fields.hasErrors('tourPublicId') or #fields.hasErrors('serviceId')
                         or #fields.hasErrors('serviceSelectionValid') or inquiryError == 'inquiry.error.service'
                         or inquiryError == 'inquiry.error.tour'
                         or (inquiryError == 'inquiry.error.options' and baseItinerary == null)}">
                     <ul class="field-error field-error-design">
-                        <li th:each="field : ${ {'tourTemplateId', 'serviceId', 'serviceSelectionValid'} }"
+                        <li th:each="field : ${ {'tourPublicId', 'serviceId', 'serviceSelectionValid'} }"
                             th:if="${#fields.hasErrors(field)}">
                             <a class="design-focus underline" href="#trip" th:each="error : ${#fields.errors(field)}"
                                th:text="${error}"></a>
@@ -52,7 +52,8 @@
                         <select class="field field-design" id="destination"
                                 required
                                 th:aria-describedby="${#fields.hasErrors('destination') ? 'destination-error' : null}"
-                                th:aria-invalid="${#fields.hasErrors('destination') ? 'true' : null}" th:field="*{destination}">
+                                th:aria-invalid="${#fields.hasErrors('destination') ? 'true' : null}"
+                                th:field="*{destination}">
                             <option th:if="${!destinationOptions.singleCountryOnly() or #fields.hasErrors('destination')}"
                                     th:text="#{inquiry.destination.choose}" value=""></option>
                             <option th:if="${destinationOptions.allowDiscuss}"
@@ -72,11 +73,13 @@
                                     th:aria-label="#{inquiry.partySize.decrease}"
                                     type="button">−
                             </button>
-                            <input class="field field-design min-w-0" id="partySize" inputmode="numeric" max="999" min="1"
+                            <input class="field field-design min-w-0" id="partySize" inputmode="numeric" max="999"
+                                   min="1"
                                    required
                                    step="1"
                                    th:aria-describedby="${#fields.hasErrors('partySize') ? 'partySize-error' : 'partySize-help'}"
-                                   th:aria-invalid="${#fields.hasErrors('partySize') ? 'true' : null}" th:field="*{partySize}"
+                                   th:aria-invalid="${#fields.hasErrors('partySize') ? 'true' : null}"
+                                   th:field="*{partySize}"
                                    th:type="${#fields.hasErrors('partySize') ? 'text' : 'number'}">
                             <button class="design-focus" data-party-step="1" hidden
                                     th:aria-label="#{inquiry.partySize.increase}"

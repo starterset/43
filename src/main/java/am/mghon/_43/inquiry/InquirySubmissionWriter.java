@@ -12,6 +12,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Clock;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -52,6 +53,10 @@ class InquirySubmissionWriter {
         if (key.assisted()) {
             var currentSession = session.get();
             var context = assisted.context(currentSession, key, form.tourTemplateId());
+            UUID expectedPublicId = context.tour() == null ? null : context.tour().publicId();
+            if (!Objects.equals(form.tourPublicId(), expectedPublicId)) {
+                throw new InquiryService.Rejected("inquiry.error.tour");
+            }
             snapshot = resolveDestination(fields, key.templateId(), locale);
             snapshot = assisted.prepare(currentSession, context, key, form, snapshot);
             completionId = context.result().completionId();

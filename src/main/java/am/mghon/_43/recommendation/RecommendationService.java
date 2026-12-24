@@ -12,10 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigInteger;
 import java.time.LocalDate;
 import java.time.YearMonth;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Optional;
+import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -100,7 +97,8 @@ public class RecommendationService {
             var reasons = result.contributingKeys().stream()
                     .map(key -> new MatchReason(key, labels.get(key.key())))
                     .toList();
-            return new Recommendation(result.templateId(), language, translation.title(), translation.itinerary(),
+            return new Recommendation(result.templateId(), translation.template().publicId(), language,
+                    translation.title(), translation.itinerary(),
                     result.score(), reasons,
                     resolvePrice(result.templateId(), departureDate, preferredMonth));
         }).toList();
@@ -134,8 +132,9 @@ public class RecommendationService {
     /**
      * Holds the displayed recommendation values independently of the catalog entities.
      */
-    public record Recommendation(long templateId, TourLanguage language, String title, String itinerary, Score score,
-                                 List<MatchReason> reasons, Optional<CatalogPricing.Result> indicativePrice) {
+    public record Recommendation(long templateId, UUID publicId, TourLanguage language, String title, String itinerary,
+                                 Score score, List<MatchReason> reasons,
+                                 Optional<CatalogPricing.Result> indicativePrice) {
         public Recommendation {
             reasons = List.copyOf(reasons);
         }

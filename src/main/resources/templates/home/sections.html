@@ -36,7 +36,7 @@
 
 <section aria-labelledby="matcher-title" class="questionnaire-panel surface-matcher design-body space-y-4" id="tailor"
          tabindex="-1"
-     th:fragment="matcher(resume, unavailable)" xmlns:th="http://www.thymeleaf.org">
+         th:fragment="matcher(resume, unavailable)" xmlns:th="http://www.thymeleaf.org">
     <p class="questionnaire-eyebrow" th:text="#{questionnaire.matcher.eyebrow}"></p>
     <h2 class="questionnaire-heading" id="matcher-title" th:text="#{questionnaire.matcher.heading}"></h2>
     <p th:if="${unavailable}" th:text="#{questionnaire.definition.unavailable}"></p>
@@ -96,10 +96,10 @@
         <th:block th:replace="~{media :: cover(${cover}, false)}"></th:block>
     </div>
     <div class="landing-tour-copy">
-        <h3 th:id="|tour-title-${card.id}|" th:text="${card.title}"></h3>
+        <h3 th:id="|tour-title-${card.publicId}|" th:text="${card.title}"></h3>
         <p th:text="${card.summary}" th:unless="${#strings.isEmpty(card.summary)}"></p>
-        <a class="landing-tour-action" th:attr="aria-describedby=|tour-title-${card.id}|"
-           th:href="@{/tours/{id}(id=${card.id})}" th:text="#{home.tours.itinerary}"></a>
+        <a class="landing-tour-action" th:attr="aria-describedby=|tour-title-${card.publicId}|"
+           th:href="@{/tours/{publicId}(publicId=${card.publicId})}" th:text="#{home.tours.itinerary}"></a>
     </div>
 </article>
 

@@ -1,5 +1,6 @@
 package am.mghon._43.catalog;
 
+import am.mghon._43.media.CoverResolver;
 import am.mghon._43.media.InlineImageService;
 import am.mghon._43.media.MediaService;
 import org.springframework.http.CacheControl;
@@ -16,8 +17,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.Month;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -54,6 +57,19 @@ public class CatalogController {
         } catch (IllegalArgumentException invalidReference) {
             throw notFound();
         }
+    }
+
+    private static UUID tourReference(String reference) {
+        UUID publicId;
+        try {
+            publicId = UUID.fromString(reference);
+        } catch (IllegalArgumentException invalidReference) {
+            throw notFound();
+        }
+        if (!publicId.toString().equalsIgnoreCase(reference)) {
+            throw notFound();
+        }
+        return publicId;
     }
 
     @GetMapping
@@ -111,11 +127,12 @@ public class CatalogController {
                 .orElseThrow(CatalogController::notFound));
     }
 
-    @GetMapping("/{id}")
-    String detail(@PathVariable long id, Locale locale, Model model,
+    @GetMapping("/{reference}")
+    String detail(@PathVariable String reference, Locale locale, Model model,
                   @RequestParam(defaultValue = "") String date, @RequestParam(defaultValue = "") String month) {
-        var tour = catalog.detail(id, locale)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        UUID publicId = tourReference(reference);
+        var tour = catalog.detail(publicId, locale).orElseThrow(CatalogController::notFound);
+        long id = tour.id();
         var language = TourLanguage.fromLocale(locale);
         var galleryCover = media.tourCover(id);
         model.addAttribute("galleryCover", galleryCover.orElse(null));
@@ -123,42 +140,40 @@ public class CatalogController {
             model.addAttribute("galleryCoverAlt", media.altText(cover.imageId(), language));
             model.addAttribute("galleryCoverCaption", media.coverCaption(cover.imageId(), language));
         });
-        model.addAttribute("tour", new CatalogService.TourDetail(tour.id(), tour.title(), tour.summary(),
-                tour.whomItSuits(), tour.pace(),
-                inlineImages.renderTourField(id, language, tour.signatureExperience()),
+        model.addAttribute("tour", new TourView(tour.publicId(), tour.title(), tour.summary(), tour.whomItSuits(),
+                tour.pace(), inlineImages.renderTourField(id, language, tour.signatureExperience()),
                 inlineImages.renderTourField(id, language, tour.itinerary()), tour.tags(), tour.suitableMonths(),
                 tour.cover()));
-        model.addAttribute("panel", panel(id, date, month));
+        model.addAttribute("panel", panel(id, publicId, date, month));
         return "tour-detail";
     }
 
-    @GetMapping("/{id}/price")
-    String price(@PathVariable long id, Locale locale, Model model,
+    @GetMapping("/{reference}/price")
+    String price(@PathVariable String reference, Locale locale, Model model,
                  @RequestParam(defaultValue = "") String date, @RequestParam(defaultValue = "") String month) {
-        if (!catalog.isPublished(id, locale)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        }
-        model.addAttribute("panel", panel(id, date, month));
+        UUID publicId = tourReference(reference);
+        var tour = catalog.publicTour(publicId, locale).orElseThrow(CatalogController::notFound);
+        model.addAttribute("panel", panel(tour.templateId(), publicId, date, month));
         return "tour-price :: panel";
     }
 
-    private PricePanel panel(long id, String date, String month) {
+    private PricePanel panel(long id, UUID publicId, String date, String month) {
         try {
             if (date.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}") && month.isEmpty()) {
                 var departure = LocalDate.parse(date);
-                return new PricePanel(id, departure, null, pricing.resolveForDate(id, departure), false);
+                return new PricePanel(publicId, departure, null, pricing.resolveForDate(id, departure), false);
             }
             if (date.isEmpty() && month.matches("[0-9]{4}-[0-9]{2}")) {
                 var preferred = YearMonth.parse(month);
-                return new PricePanel(id, null, preferred, pricing.resolveForMonth(id, preferred), false);
+                return new PricePanel(publicId, null, preferred, pricing.resolveForMonth(id, preferred), false);
             }
         } catch (DateTimeParseException ignored) {
             // Unusable selections are shown with the same localized guidance as conflicting inputs.
         }
-        return new PricePanel(id, null, null, null, !date.isEmpty() || !month.isEmpty());
+        return new PricePanel(publicId, null, null, null, !date.isEmpty() || !month.isEmpty());
     }
 
-    public record PricePanel(long id, LocalDate date, YearMonth month, CatalogPricing.Result result,
+    public record PricePanel(UUID publicId, LocalDate date, YearMonth month, CatalogPricing.Result result,
                              boolean invalid) {
         public Long amount() {
             return result instanceof CatalogPricing.Price price ? price.amd() : null;
@@ -167,5 +182,10 @@ public class CatalogController {
         public boolean requestQuote() {
             return result == CatalogPricing.RequestQuote.INSTANCE;
         }
+    }
+
+    private record TourView(UUID publicId, String title, String summary, String whomItSuits, TourPace pace,
+                            String signatureExperience, String itinerary, List<String> tags,
+                            List<Month> suitableMonths, CoverResolver.ResolvedCover cover) {
     }
 }

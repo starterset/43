@@ -29,9 +29,7 @@ import org.springframework.web.util.HttpSessionMutexListener;
 import org.springframework.web.util.WebUtils;
 
 import java.io.IOException;
-import java.util.List;
-import java.util.Locale;
-import java.util.Objects;
+import java.util.*;
 
 @Controller
 class QuestionnaireController {
@@ -257,13 +255,17 @@ class QuestionnaireController {
                 }
                 return "redirect:" + RESULTS;
             }
+            var templateIdsByPublicId = new HashMap<UUID, Long>();
+            for (var tour : shortlist.tours()) {
+                templateIdsByPublicId.put(tour.publicId(), tour.templateId());
+            }
+            Long templateId = form == null ? null : templateIdsByPublicId.get(form.tourPublicId());
             Integer partySize = form == null ? null : PartySize.parseNew(form.partySize());
-            if (form != null && (invalid || partySize == null || !itinerary.update(state, shortlist, form, partySize))) {
+            if (form != null && (invalid || partySize == null || templateId == null
+                    || !itinerary.update(state, shortlist, templateId, form, partySize))) {
                 model.addAttribute("selectionError", true);
-                boolean listed = shortlist.tours().stream().anyMatch(tour -> form.templateId() != null
-                        && tour.templateId() == form.templateId());
-                if (listed) {
-                    model.addAttribute("errorTemplate", form.templateId());
+                if (templateId != null) {
+                    model.addAttribute("errorTemplate", form.tourPublicId());
                     if (partySize == null) {
                         model.addAttribute("partySizeError", true);
                         model.addAttribute("rawPartySize", form.partySize());
@@ -278,7 +280,7 @@ class QuestionnaireController {
             var tours = shortlist.tours().stream().map(tour -> {
                 var preview = itinerary.preview(state, shortlist, tour);
                 var base = tour.indicativePrice().orElse(null);
-                return new TourCard(tour.templateId(), tour.title(),
+                return new TourCard(tour.publicId(), tour.title(),
                         tour.reasons().stream().map(reason -> reason.label()).toList(),
                         base instanceof CatalogPricing.Price price ? price.amd() : null, preview,
                         covers.get(tour.templateId()));
@@ -597,7 +599,7 @@ class QuestionnaireController {
         model.addAttribute("errors", errors);
     }
 
-    record TourCard(long id, String title, List<String> reasons, Long baseAmd,
+    record TourCard(UUID publicId, String title, List<String> reasons, Long baseAmd,
                     QuestionnaireItinerary.Preview preview, CoverResolver.ResolvedCover cover) {
     }
 }

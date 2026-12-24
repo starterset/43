@@ -10,6 +10,7 @@ import org.springframework.context.support.StaticMessageSource;
 import java.math.BigInteger;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -18,7 +19,7 @@ class QuestionnaireItineraryTests {
     void shouldKeepInlineImageMarkersOutOfCustomerItineraryCopy() {
         var messages = new StaticMessageSource();
         var itinerary = new QuestionnaireItinerary(new LevelBEstimateCalculator(), messages);
-        var recommendation = new Recommendation(1, TourLanguage.EN, "Forest tour",
+        var recommendation = new Recommendation(1, UUID.randomUUID(), TourLanguage.EN, "Forest tour",
                 "<p>Morning walk</p><p>[image:184]</p>",
                 new Score(BigInteger.ONE, BigInteger.ONE), List.of(), Optional.empty());
 

@@ -8,6 +8,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 record InquiryForm(
         @NotBlank(message = "{inquiry.error.refresh}") String submissionKey,
@@ -30,7 +31,8 @@ record InquiryForm(
         @Positive(message = "{inquiry.error.tour}") Long tourTemplateId,
         @Positive(message = "{inquiry.error.service}") Long serviceId,
         List<String> optionKeys,
-        String itineraryReview
+        String itineraryReview,
+        UUID tourPublicId
 ) {
     static final String TELEGRAM_USERNAME = "USERNAME";
     static final String TELEGRAM_PHONE = "PHONE";
@@ -45,7 +47,8 @@ record InquiryForm(
                 LocalDate startDate, LocalDate endDate, YearMonth preferredMonth, ContactMethod contactMethod,
                 String email, String telegram, String whatsapp, String phone, Boolean consent, Long tourTemplateId) {
         this(submissionKey, destination, travelerName, Integer.toString(partySize), startDate, endDate, preferredMonth,
-                contactMethod, null, email, telegram, null, whatsapp, phone, consent, tourTemplateId, null, List.of(), null);
+                contactMethod, null, email, telegram, null, whatsapp, phone, consent, tourTemplateId, null, List.of(),
+                null, null);
     }
 
     InquiryForm(String submissionKey, String destination, String travelerName, Integer partySize,
@@ -54,7 +57,7 @@ record InquiryForm(
                 String whatsapp, String phone, Boolean consent, Long tourTemplateId) {
         this(submissionKey, destination, travelerName, Integer.toString(partySize), startDate, endDate, preferredMonth,
                 contactMethod, telegramSubtype, email, telegram, telegramPhone, whatsapp, phone, consent,
-                tourTemplateId, null, List.of(), null);
+                tourTemplateId, null, List.of(), null, null);
     }
 
     static InquiryForm empty(String submissionKey, Long tourTemplateId, LocalDate startDate, LocalDate endDate,
@@ -64,13 +67,13 @@ record InquiryForm(
         }
         return new InquiryForm(submissionKey, null, null, Integer.toString(selection.partySize()), startDate, endDate,
                 preferredMonth, null, null, null, null, null, null, null, false, tourTemplateId, null,
-                selection.optionKeys(), null);
+                selection.optionKeys(), null, null);
     }
 
     static InquiryForm emptyDirect(String submissionKey, Long tourTemplateId, Long serviceId, LocalDate startDate,
                                    LocalDate endDate, YearMonth preferredMonth) {
         return new InquiryForm(submissionKey, null, null, null, startDate, endDate, preferredMonth,
-                null, null, null, null, null, null, null, false, tourTemplateId, serviceId, List.of(), null);
+                null, null, null, null, null, null, null, false, tourTemplateId, serviceId, List.of(), null, null);
     }
 
     static InquiryForm empty(String submissionKey, Long tourTemplateId, LocalDate startDate, LocalDate endDate, YearMonth preferredMonth) {
@@ -80,7 +83,13 @@ record InquiryForm(
     InquiryForm withDestination(String prefilledDestination) {
         return new InquiryForm(submissionKey, prefilledDestination, travelerName, partySize, startDate, endDate,
                 preferredMonth, contactMethod, telegramSubtype, email, telegram, telegramPhone, whatsapp, phone,
-                consent, tourTemplateId, serviceId, optionKeys, itineraryReview);
+                consent, tourTemplateId, serviceId, optionKeys, itineraryReview, tourPublicId);
+    }
+
+    InquiryForm withTour(Long templateId, UUID publicId) {
+        return new InquiryForm(submissionKey, destination, travelerName, partySize, startDate, endDate, preferredMonth,
+                contactMethod, telegramSubtype, email, telegram, telegramPhone, whatsapp, phone, consent, templateId,
+                serviceId, optionKeys, itineraryReview, publicId);
     }
 
     @AssertTrue(message = "{inquiry.error.serviceSelection}")

@@ -608,7 +608,7 @@ class InquiryIntegrationTests {
 
         String assistedRefreshPage = mvc.perform(post("/callback").with(csrf()).session(session).param("lang", "en")
                         .param("submissionKey", assistedExpiredKey).param("questionnaire", "true")
-                        .param("tourTemplateId", Long.toString(tour)).param("optionKeys", "lake")
+                        .param("tourPublicId", tourPublicId(tour)).param("optionKeys", "lake")
                         .param("destination", packageDestination()).param("travelerName", "Ani").param("partySize", "4")
                         .param("preferredMonth", "2027-05").param("contactMethod", "TELEGRAM")
                         .param("telegramSubtype", "USERNAME").param("telegram", "@Ani_Travel")
@@ -622,7 +622,7 @@ class InquiryIntegrationTests {
 
         String refreshedAssisted = mvc.perform(post("/callback").with(csrf()).session(session).param("lang", "en")
                         .param("refreshToken", "true").param("submissionKey", assistedExpiredKey)
-                        .param("questionnaire", "true").param("tourTemplateId", Long.toString(tour))
+                        .param("questionnaire", "true").param("tourPublicId", tourPublicId(tour))
                         .param("optionKeys", "lake").param("destination", packageDestination()).param("travelerName", "Ani")
                         .param("partySize", "4").param("preferredMonth", "2027-05")
                         .param("contactMethod", "TELEGRAM").param("telegramSubtype", "USERNAME")
@@ -663,7 +663,7 @@ class InquiryIntegrationTests {
         String html = mvc.perform(post("/callback").queryParam("lang", language).with(csrf()).session(session)
                         .cookie(new Cookie("language", "en")).param("switchLanguage", language).param("lang", "en")
                         .param("submissionKey", initial.submissionKey()).param("questionnaire", "true")
-                        .param("tourTemplateId", Long.toString(tour)).param("destination", initial.destination())
+                        .param("tourPublicId", tourPublicId(tour)).param("destination", initial.destination())
                         .param("travelerName", "Ani").param("partySize", "4").param("preferredMonth", "2027-05")
                         .param("contactMethod", "EMAIL").param("email", "ani@example.com").param("consent", "true")
                         .param("optionKeys", "lake"))
@@ -860,7 +860,7 @@ class InquiryIntegrationTests {
                 select tag.code from TourTemplate t join t.tags tag where t.id = :tourId
                 """, String.class).setParameter("tourId", tourId).getResultList())
                 .containsExactly("forest-walking");
-        String detail = "/tours/" + tourId;
+        String detail = "/tours/" + entityManager.find(TourTemplate.class, tourId).publicId();
         String translation = tour + "/translations/EN";
         saveEditorCopy(session, translation, "Lori forest walk");
         assertTourUnavailable(detail, "en");
@@ -980,11 +980,12 @@ class InquiryIntegrationTests {
                                                              String basis, String kind) throws Exception {
         var rate = publishedPackage(true);
         long tour = rate.template().id();
+        String publicId = rate.template().publicId().toString();
         String priceParameter = field.equals("startDate") ? "date" : "month";
         boolean priced = kind.equals("PRICE");
         var home = mvc.perform(get("/").param("lang", "en")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        var card = Jsoup.parse(home).selectFirst("#tours article a[href='/tours/" + tour + "']");
+        var card = Jsoup.parse(home).selectFirst("#tours article a[href='/tours/" + publicId + "']");
         assertThat(card).as("Homepage card for Spring hike").isNotNull();
         var detail = mvc.perform(get(card.attr("href")).param("lang", "en").param(priceParameter, value))
                 .andExpect(status().isOk())
@@ -992,10 +993,11 @@ class InquiryIntegrationTests {
                 .andReturn().getResponse().getContentAsString();
         var panel = Jsoup.parse(detail).selectFirst("#tour-price");
         assertThat(panel).isNotNull();
-        mvc.perform(get("/tours/{id}/price", tour).param("lang", "en").param(priceParameter, value))
+        mvc.perform(get("/tours/{publicId}/price", publicId).param("lang", "en").param(priceParameter, value))
                 .andExpect(content().string(containsString(priced ? "150,000 AMD" : "Request a quote")));
         var page = mvc.perform(get(renderedLink(panel.html(), "/callback")).param("lang", "en"))
-                .andExpect(content().string(containsString("name=\"tourTemplateId\" value=\"" + tour + "\"")))
+                .andExpect(content().string(containsString("name=\"tourPublicId\" value=\"" + publicId + "\"")))
+                .andExpect(content().string(not(containsString("name=\"tourTemplateId\""))))
                 .andExpect(content().string(containsString("name=\"" + field + "\" value=\"" + value + "\"")))
                 .andExpect(content().string(containsString("form=\"inquiry-form\"")))
                 .andExpect(content().string(containsString("formaction=\"/callback?lang=ru\"")))
@@ -1048,6 +1050,22 @@ class InquiryIntegrationTests {
                         .with(user(provision("agent-" + basis + kind, "agent"))).param("lang", "en"))
                 .andExpect(content().string(containsString("Spring hike")))
                 .andExpect(content().string(containsString(priced ? "180,000 AMD" : "Manual quote required")));
+    }
+
+    @Test
+    void shouldRejectNumericTourDatabaseReferencesOnNewDirectPackageSubmissions() throws Exception {
+        var rate = publishedPackage();
+        long tour = rate.template().id();
+
+        mvc.perform(packageRequest(keys.issue(), tour, "en").param("tourTemplateId", Long.toString(tour))
+                        .param("preferredMonth", "2027-05"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("name=\"tourPublicId\" value=\"" + tourPublicId(tour) + "\"")))
+                .andExpect(content().string(not(containsString("name=\"tourTemplateId\""))));
+
+        assertThat(count("inquiry")).isZero();
+        assertThat(count("lead_notification")).isZero();
+        verifyNoInteractions(turnstile);
     }
 
     @Test
@@ -1797,7 +1815,8 @@ class InquiryIntegrationTests {
         var session = displayResults("natural-landscapes", "2027-06");
         var page = mvc.perform(selectResultOptions(session, tour)).andExpect(status().isOk())
                 .andExpect(content().string(containsString("Request a quote"))).andReturn();
-        var link = Pattern.compile("href=\"(/callback\\?[^\"]*tourTemplateId=" + tour + "(?:&amp;[^\"]*)?)\"")
+        var link = Pattern.compile("href=\"(/callback\\?[^\"]*tourPublicId="
+                        + Pattern.quote(tourPublicId(tour)) + "(?:&amp;[^\"]*)?)\"")
                 .matcher(page.getResponse().getContentAsString());
         assertThat(link.find()).isTrue();
         var callback = mvc.perform(get(link.group(1).replace("&amp;", "&")).session(session)
@@ -1960,7 +1979,7 @@ class InquiryIntegrationTests {
 
             // Stale session is rejected on GET and uncommitted POST before Turnstile
             mvc.perform(get("/callback").param("questionnaire", "true")
-                            .param("tourTemplateId", Long.toString(tour))
+                            .param("tourPublicId", tourPublicId(tour))
                             .param("revision", staleShortlistRev.toString())
                             .param("selectionRevision", staleSelectionRev)
                             .session(staleSession).cookie(new Cookie("language", "en")))
@@ -1983,7 +2002,7 @@ class InquiryIntegrationTests {
 
             // Uncommitted assisted inquiry is rejected as unavailable (503) before Turnstile
             mvc.perform(get("/callback").param("questionnaire", "true")
-                            .param("tourTemplateId", Long.toString(tour))
+                            .param("tourPublicId", tourPublicId(tour))
                             .param("revision", staleShortlistRev.toString())
                             .param("selectionRevision", staleSelectionRev)
                             .session(staleSession).cookie(new Cookie("language", "en")))
@@ -2094,7 +2113,7 @@ class InquiryIntegrationTests {
     private MockHttpServletRequestBuilder selectResultOptions(MockHttpSession session, long tour, String... optionKeys) {
         return post("/questionnaire/results").session(session).cookie(new Cookie("language", "en")).with(csrf())
                 .param("revision", QuestionnaireSession.displayedResult(session).shortlist().revision().toString())
-                .param("templateId", Long.toString(tour)).param("partySize", "4").param("optionKeys", optionKeys);
+                .param("tourPublicId", tourPublicId(tour)).param("partySize", "4").param("optionKeys", optionKeys);
     }
 
     private String assistedKey(MockHttpSession session, Long tour) throws Exception {
@@ -2105,7 +2124,7 @@ class InquiryIntegrationTests {
         var request = get("/callback").session(session).cookie(new Cookie("language", "en")).param("questionnaire", "true");
         request.param("revision", QuestionnaireSession.displayedResult(session).shortlist().revision().toString());
         if (tour != null) {
-            request.param("tourTemplateId", tour.toString())
+            request.param("tourPublicId", tourPublicId(tour))
                     .param("selectionRevision", QuestionnaireSession.displayedResult(session).selection(tour).revision());
         }
         var page = mvc.perform(request).andExpect(status().isOk())
@@ -2122,7 +2141,7 @@ class InquiryIntegrationTests {
                 .param("submissionKey", key).param("destination", destination).param("travelerName", "Traveler")
                 .param("partySize", "4").param("preferredMonth", month).param("contactMethod", "EMAIL")
                 .param("email", "a@example.com").param("consent", "true").param("cf-turnstile-response", "challenge");
-        return tour == null ? request : request.param("tourTemplateId", tour.toString());
+        return tour == null ? request : request.param("tourPublicId", tourPublicId(tour));
     }
 
     private long replaceStoredSnapshot(int version, String payload) {
@@ -2192,7 +2211,8 @@ class InquiryIntegrationTests {
         clearInvocations(catalog, pricing);
         mvc.perform(packageRequest(key, tour, "ru").param("preferredMonth", "2027-05"))
                 .andExpect(status().isSeeOther()).andExpect(redirectedUrl(location));
-        verifyNoInteractions(catalog, pricing);
+        verify(catalog).tourId(rate.template().publicId());
+        verifyNoMoreInteractions(catalog, pricing);
         mvc.perform(packageRequest(key, publishedPackage().template().id(), "en").param("preferredMonth", "2027-05"))
                 .andExpect(status().isConflict());
         var currentDetail = mvc.perform(get(detail).with(user(agent)).param("lang", "en"))
@@ -2263,9 +2283,13 @@ class InquiryIntegrationTests {
     private MockHttpServletRequestBuilder packageRequest(
             String key, long tour, String lang, String destination) {
         return post("/callback").with(csrf()).param("submissionKey", key).cookie(new Cookie("language", lang))
-                .param("tourTemplateId", Long.toString(tour)).param("destination", destination)
+                .param("tourPublicId", tourPublicId(tour)).param("destination", destination)
                 .param("travelerName", "Traveler").param("partySize", "3").param("contactMethod", "EMAIL")
                 .param("email", "a@example.com").param("consent", "true").param("cf-turnstile-response", "challenge");
+    }
+
+    private String tourPublicId(long tour) {
+        return entityManager.find(TourTemplate.class, tour).publicId().toString();
     }
 
     private Country packageCountry() {
@@ -2300,8 +2324,8 @@ class InquiryIntegrationTests {
 
     private void updatePrice(long rate, long amount) {
         new TransactionTemplate(transactions).executeWithoutResult(tx -> entityManager.createQuery("""
-                        update SeasonalRate set amountAmd = :amount where id = :id
-                        """).setParameter("id", rate).setParameter("amount", amount).executeUpdate());
+                update SeasonalRate set amountAmd = :amount where id = :id
+                """).setParameter("id", rate).setParameter("amount", amount).executeUpdate());
     }
 
     @Test
@@ -2931,7 +2955,7 @@ class InquiryIntegrationTests {
 
         // Single-country direct package prefills and excludes placeholder, discuss, and other countries.
         String singleDirectHtml = mvc.perform(get("/callback").param("lang", "en")
-                        .param("tourTemplateId", Long.toString(singleTour)))
+                        .param("tourPublicId", tourPublicId(singleTour)))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(singleDirectHtml)
@@ -2942,7 +2966,7 @@ class InquiryIntegrationTests {
 
         // Multi-country direct package has no prefill, omits discuss and unassigned, requires choice among assigned countries.
         String multiDirectHtml = mvc.perform(get("/callback").param("lang", "en")
-                        .param("tourTemplateId", Long.toString(multiTour)))
+                        .param("tourPublicId", tourPublicId(multiTour)))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(multiDirectHtml)
@@ -2959,7 +2983,7 @@ class InquiryIntegrationTests {
         String singleAssistedHtml = mvc.perform(get("/callback").session(session).param("lang", "en")
                         .param("questionnaire", "true")
                         .param("revision", QuestionnaireSession.displayedResult(session).shortlist().revision().toString())
-                        .param("tourTemplateId", Long.toString(singleTour))
+                        .param("tourPublicId", tourPublicId(singleTour))
                         .param("selectionRevision", QuestionnaireSession.displayedResult(session).selection(singleTour).revision()))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
@@ -2980,7 +3004,7 @@ class InquiryIntegrationTests {
         String multiAssistedHtml = mvc.perform(get("/callback").session(session).param("lang", "en")
                         .param("questionnaire", "true")
                         .param("revision", QuestionnaireSession.displayedResult(session).shortlist().revision().toString())
-                        .param("tourTemplateId", Long.toString(multiTour))
+                        .param("tourPublicId", tourPublicId(multiTour))
                         .param("selectionRevision", QuestionnaireSession.displayedResult(session).selection(multiTour).revision()))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
@@ -3155,11 +3179,11 @@ class InquiryIntegrationTests {
                 .andReturn().getResponse().getContentAsString();
         assertThat(updatedService).doesNotContainPattern("(href|action)=\"[^\"]*(Anahit|telegram=|travelerName=)[^\"]*\"");
 
-        // 3. Direct multi-country package flow language switch keeps tourTemplateId and destination.
+        // 3. Direct multi-country package flow language switch keeps the public tour UUID and destination.
         mvc.perform(post("/callback").with(csrf()).param("lang", "ru").cookie(new Cookie("language", "en"))
                         .param("switchLanguage", "ru")
                         .param("submissionKey", keys.issue())
-                        .param("tourTemplateId", Long.toString(multiTour))
+                        .param("tourPublicId", tourPublicId(multiTour))
                         .param("destination", armeniaKey)
                         .param("travelerName", "Anahit").param("partySize", "2").param("preferredMonth", "2027-05")
                         .param("contactMethod", "EMAIL").param("email", "anahit@example.com"))
@@ -3176,7 +3200,7 @@ class InquiryIntegrationTests {
                         .param("switchLanguage", "ru")
                         .param("questionnaire", "true")
                         .param("submissionKey", assistedKey)
-                        .param("tourTemplateId", Long.toString(multiTour))
+                        .param("tourPublicId", tourPublicId(multiTour))
                         .param("destination", armeniaKey)
                         .param("travelerName", "Anahit").param("partySize", "4").param("preferredMonth", "2027-05")
                         .param("optionKeys", "lake").param("itineraryReview", "reviewed")

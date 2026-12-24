@@ -7,6 +7,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 public interface TourTranslationRepository extends JpaRepository<TourTranslation, Long> {
     @EntityGraph(attributePaths = {"template", "template.tags", "template.countries", "template.countries.region",
@@ -39,6 +40,11 @@ public interface TourTranslationRepository extends JpaRepository<TourTranslation
             "template.subregions"})
     Optional<TourTranslation> findByTemplateIdAndLanguageAndStatusAndTemplateCountriesIsNotEmpty(
             long templateId, TourLanguage language, TranslationStatus status);
+
+    @EntityGraph(attributePaths = {"template", "template.tags", "template.countries", "template.countries.region",
+            "template.subregions"})
+    Optional<TourTranslation> findByTemplatePublicIdAndLanguageAndStatusAndTemplateCountriesIsNotEmpty(
+            UUID publicId, TourLanguage language, TranslationStatus status);
 
     Optional<TourTranslation> findByTemplateIdAndLanguage(long templateId, TourLanguage language);
 

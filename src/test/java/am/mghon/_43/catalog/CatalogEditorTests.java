@@ -799,10 +799,11 @@ class CatalogEditorTests {
         editor.updateTemplate(templateId, initial, new TemplateValues(featuredDetails, initial.tagIds()));
         var reloaded = queries.template(templateId);
         assertThat(reloaded.details().featured()).isTrue();
-        assertThat(catalog.homeTours(Locale.ENGLISH, null).cards()).extracting(CatalogService.HomeTourCard::id)
-                .containsExactly(templateId);
+        var publicId = templates.findById(templateId).orElseThrow().publicId();
+        assertThat(catalog.homeTours(Locale.ENGLISH, null).cards()).extracting(CatalogService.HomeTourCard::publicId)
+                .containsExactly(publicId);
         assertThat(catalog.homeTours(Locale.forLanguageTag("hy"), null).cards())
-                .extracting(CatalogService.HomeTourCard::id).containsExactly(templateId);
+                .extracting(CatalogService.HomeTourCard::publicId).containsExactly(publicId);
 
         assertEditError(STALE_EDIT, () -> editor.updateTemplate(templateId, initial,
                 new TemplateValues(DETAILS, initial.tagIds())));
