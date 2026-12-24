@@ -4,6 +4,7 @@ import am.mghon._43.staff.StaffAccount;
 import jakarta.persistence.*;
 
 import java.time.LocalDate;
+import java.util.UUID;
 
 @Entity
 @Table(name = "blog_article")
@@ -11,6 +12,9 @@ class BlogArticle {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(name = "public_id", nullable = false, unique = true, updatable = false)
+    private UUID publicId;
 
     @Column(nullable = false)
     private LocalDate articleDate;
@@ -27,6 +31,7 @@ class BlogArticle {
     }
 
     BlogArticle(LocalDate articleDate, StaffAccount createdBy) {
+        this.publicId = UUID.randomUUID();
         this.articleDate = articleDate;
         this.createdBy = createdBy;
     }
@@ -41,6 +46,10 @@ class BlogArticle {
 
     public Long id() {
         return id;
+    }
+
+    public UUID publicId() {
+        return publicId;
     }
 
     public StaffAccount createdBy() {

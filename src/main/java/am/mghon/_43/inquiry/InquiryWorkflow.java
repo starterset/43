@@ -12,6 +12,9 @@ class InquiryWorkflow {
     @Id
     private long id;
 
+    @Column(name = "public_id", insertable = false, updatable = false)
+    private UUID publicId;
+
     @Column(name = "questionnaire_completion_id", insertable = false, updatable = false)
     private UUID questionnaireCompletionId;
 
@@ -30,6 +33,10 @@ class InquiryWorkflow {
 
     long id() {
         return id;
+    }
+
+    UUID publicId() {
+        return publicId;
     }
 
     InquiryStatus status() {

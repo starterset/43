@@ -10,6 +10,8 @@ import java.util.UUID;
 public interface InquiryDetailsRepository extends Repository<Inquiry, Long> {
     Optional<Inquiry> findById(long id);
 
+    Optional<Inquiry> findByPublicId(UUID publicId);
+
     List<Inquiry> findByIdIn(Collection<Long> ids);
 
     Optional<Inquiry> findBySubmissionUuid(UUID submissionUuid);

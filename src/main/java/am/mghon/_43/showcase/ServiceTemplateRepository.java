@@ -9,8 +9,11 @@ import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 interface ServiceTemplateRepository extends JpaRepository<ServiceTemplate, Long> {
+    Optional<ServiceTemplate> findByPublicId(UUID publicId);
+
     List<ServiceTemplate> findAllByOrderByDisplayOrderAscIdAsc();
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

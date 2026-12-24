@@ -566,8 +566,8 @@ class DestinationEditorTests {
         long countryId = id(country);
 
         long inquiryId = jdbc.sql("""
-                INSERT INTO inquiry (submission_uuid, traveler_name)
-                VALUES (:uuid, 'Historical Traveler') RETURNING id
+                INSERT INTO inquiry (public_id, submission_uuid, traveler_name)
+                VALUES (gen_random_uuid(), :uuid, 'Historical Traveler') RETURNING id
                 """).param("uuid", UUID.randomUUID()).query(Long.class).single();
         jdbc.sql("""
                         INSERT INTO inquiry_snapshot (inquiry_id, schema_version, payload)

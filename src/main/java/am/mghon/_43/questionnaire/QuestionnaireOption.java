@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 @Entity
 @Table(name = "questionnaire_option")
@@ -18,6 +19,9 @@ public class QuestionnaireOption {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(name = "public_id", nullable = false, unique = true, updatable = false)
+    private UUID publicId;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "question_id", nullable = false)
@@ -61,6 +65,7 @@ public class QuestionnaireOption {
 
     QuestionnaireOption(QuestionnaireQuestion question, String key, int displayOrder, boolean active,
                         String labelHy, String labelEn, String labelRu) {
+        this.publicId = UUID.randomUUID();
         this.question = question;
         this.key = key;
         update(displayOrder, active, labelHy, labelEn, labelRu);
@@ -76,6 +81,10 @@ public class QuestionnaireOption {
 
     public Long id() {
         return id;
+    }
+
+    public UUID publicId() {
+        return publicId;
     }
 
     void removeMapping(QuestionnaireProfileMapping mapping) {

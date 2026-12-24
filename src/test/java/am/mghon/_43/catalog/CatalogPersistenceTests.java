@@ -75,12 +75,12 @@ class CatalogPersistenceTests {
 
     @Test
     void shouldDefaultNewToursToUnfeaturedInBaseline(@Autowired JdbcClient jdbc) {
-        long templateId = jdbc.sql("INSERT INTO tour_template (pace) VALUES ('ACTIVE') RETURNING id")
+        long templateId = jdbc.sql("INSERT INTO tour_template (public_id, pace) VALUES (gen_random_uuid(), 'ACTIVE') RETURNING id")
                 .query(Long.class).single();
 
         assertThat(jdbc.sql("SELECT featured FROM tour_template WHERE id = :id")
                 .param("id", templateId).query(Boolean.class).single()).isFalse();
-        assertSqlState("23502", () -> jdbc.sql("INSERT INTO tour_template (featured) VALUES (NULL)").update());
+        assertSqlState("23502", () -> jdbc.sql("INSERT INTO tour_template (public_id, featured) VALUES (gen_random_uuid(), NULL)").update());
     }
 
     @Test

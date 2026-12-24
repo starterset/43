@@ -3,12 +3,17 @@ package am.mghon._43.showcase;
 import am.mghon._43.staff.StaffAccount;
 import jakarta.persistence.*;
 
+import java.util.UUID;
+
 @Entity
 @Table(name = "service_template")
 class ServiceTemplate {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(name = "public_id", nullable = false, unique = true, updatable = false)
+    private UUID publicId;
 
     @Column(nullable = false, unique = true, updatable = false)
     private String serviceKey;
@@ -28,6 +33,7 @@ class ServiceTemplate {
     }
 
     ServiceTemplate(String serviceKey, int displayOrder, StaffAccount createdBy) {
+        this.publicId = UUID.randomUUID();
         this.serviceKey = serviceKey;
         this.displayOrder = displayOrder;
         this.createdBy = createdBy;
@@ -47,6 +53,10 @@ class ServiceTemplate {
 
     public Long id() {
         return id;
+    }
+
+    public UUID publicId() {
+        return publicId;
     }
 
     public StaffAccount createdBy() {

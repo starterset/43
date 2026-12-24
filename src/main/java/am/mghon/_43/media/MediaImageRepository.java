@@ -6,8 +6,13 @@ import org.springframework.data.jpa.repository.Query;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 interface MediaImageRepository extends JpaRepository<MediaImage, Long> {
+    Optional<MediaImage> findByPublicId(UUID publicId);
+
+    Optional<MediaImage> findByPublicIdAndRole(UUID publicId, MediaImage.Role role);
+
     Optional<MediaImage> findByBlogArticleIdAndRole(long articleId, MediaImage.Role role);
 
     List<MediaImage> findByBlogArticleIdAndRoleOrderByDisplayOrder(long articleId, MediaImage.Role role);

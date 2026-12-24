@@ -1455,7 +1455,7 @@ class InquiryIntegrationTests {
     }
 
     private long publishService(String kind, TourLanguage language, String title) {
-        long id = jdbc.sql("INSERT INTO service_template (service_key, display_order) VALUES (:key, 0) RETURNING id")
+        long id = jdbc.sql("INSERT INTO service_template (public_id, service_key, display_order) VALUES (gen_random_uuid(), :key, 0) RETURNING id")
                 .param("key", kind + UUID.randomUUID()).query(Long.class).single();
         jdbc.sql("""
                 INSERT INTO service_translation

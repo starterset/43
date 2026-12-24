@@ -10,9 +10,12 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 public interface InquiryWorkflowRepository extends Repository<InquiryWorkflow, Long> {
     Optional<InquiryWorkflow> findById(long id);
+
+    Optional<InquiryWorkflow> findByPublicId(UUID publicId);
 
     @Query("""
             select i from InquiryWorkflow i left join fetch i.assignee

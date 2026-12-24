@@ -10,8 +10,11 @@ import org.springframework.data.repository.query.Param;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 public interface TagRepository extends JpaRepository<Tag, Long> {
+    Optional<Tag> findByPublicId(UUID publicId);
+
     List<Tag> findByCodeIn(Collection<String> codes);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

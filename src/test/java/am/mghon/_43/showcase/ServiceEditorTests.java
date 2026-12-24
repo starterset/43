@@ -467,8 +467,8 @@ class ServiceEditorTests {
         changeStatus(enPath, "publish", "editor");
 
         jdbc.sql("""
-                INSERT INTO inquiry (submission_uuid, traveler_name, service_id)
-                VALUES (:uuid, 'Service traveler', :serviceId)
+                INSERT INTO inquiry (public_id, submission_uuid, traveler_name, service_id)
+                VALUES (gen_random_uuid(), :uuid, 'Service traveler', :serviceId)
                 """).param("uuid", UUID.randomUUID()).param("serviceId", serviceId).update();
 
         String deletePath = shared + "/delete";
@@ -531,8 +531,8 @@ class ServiceEditorTests {
                 start2.await(5, TimeUnit.SECONDS);
                 try {
                     jdbc.sql("""
-                            INSERT INTO inquiry (submission_uuid, traveler_name, service_id)
-                            VALUES (:uuid, 'Racing Callback', :serviceId)
+                            INSERT INTO inquiry (public_id, submission_uuid, traveler_name, service_id)
+                            VALUES (gen_random_uuid(), :uuid, 'Racing Callback', :serviceId)
                             """).param("uuid", UUID.randomUUID()).param("serviceId", racingId).update();
                     return "CREATED";
                 } catch (org.springframework.dao.DataIntegrityViolationException error) {

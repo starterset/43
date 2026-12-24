@@ -7,6 +7,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 @Entity
 @Table(name = "questionnaire_question")
@@ -14,6 +15,8 @@ public class QuestionnaireQuestion {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+    @Column(name = "public_id", nullable = false, unique = true, updatable = false)
+    private UUID publicId;
     @Column(name = "question_key", nullable = false, unique = true, length = 100, updatable = false)
     private String key;
     @Enumerated(EnumType.STRING)
@@ -43,6 +46,7 @@ public class QuestionnaireQuestion {
     public QuestionnaireQuestion(String key, Category category, QuestionnaireAnswerType answerType,
                                  int displayOrder, boolean active, boolean required,
                                  String promptHy, String promptEn, String promptRu) {
+        this.publicId = UUID.randomUUID();
         this.key = key;
         update(category, answerType, displayOrder, active, required, promptHy, promptEn, promptRu);
     }
@@ -61,6 +65,10 @@ public class QuestionnaireQuestion {
 
     public Long id() {
         return id;
+    }
+
+    public UUID publicId() {
+        return publicId;
     }
 
     public String key() {

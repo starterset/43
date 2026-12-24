@@ -258,6 +258,7 @@ class CatalogCoverEditorTests {
             em.persist(new MediaTranslation(em.getReference(MediaImage.class, cover.imageId()),
                     TourLanguage.EN, "Cover", null));
             var linked = BeanUtils.instantiateClass(Inquiry.class);
+            ReflectionTestUtils.setField(linked, "publicId", UUID.randomUUID());
             ReflectionTestUtils.setField(linked, "submissionUuid", UUID.randomUUID());
             ReflectionTestUtils.setField(linked, "travelerName", "Traveler");
             ReflectionTestUtils.setField(linked, section.equals("services") ? "serviceId" : "tourTemplateId", id(shared));

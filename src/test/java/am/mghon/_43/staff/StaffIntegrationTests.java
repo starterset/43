@@ -371,18 +371,18 @@ class StaffIntegrationTests {
         MockHttpSession session = signedInSession("race-both");
 
         long tagId = jdbc.sql("""
-                INSERT INTO tag (code, category, label_hy, label_en, label_ru)
-                VALUES (:code, 'INTEREST', 'Հ', 'Race Interest', 'Интерес') RETURNING id
+                INSERT INTO tag (public_id, code, category, label_hy, label_en, label_ru)
+                VALUES (gen_random_uuid(), :code, 'INTEREST', 'Հ', 'Race Interest', 'Интерес') RETURNING id
                 """).param("code", "race-int-" + UUID.randomUUID()).query(Long.class).single();
         long regionId = jdbc.sql("""
-                INSERT INTO region (region_key, name_hy, name_en, name_ru, display_order)
-                VALUES (:key, 'Ռ', 'Race Region', 'Регион', 1) RETURNING id
+                INSERT INTO region (public_id, region_key, name_hy, name_en, name_ru, display_order)
+                VALUES (gen_random_uuid(), :key, 'Ռ', 'Race Region', 'Регион', 1) RETURNING id
                 """).param("key", "race-reg-" + UUID.randomUUID()).query(Long.class).single();
         long countryId = jdbc.sql("""
-                INSERT INTO country (region_id, country_key, name_hy, name_en, name_ru, display_order)
-                VALUES (:regionId, :key, 'Ե', 'Race Country', 'Страна', 1) RETURNING id
+                INSERT INTO country (public_id, region_id, country_key, name_hy, name_en, name_ru, display_order)
+                VALUES (gen_random_uuid(), :regionId, :key, 'Ե', 'Race Country', 'Страна', 1) RETURNING id
                 """).param("regionId", regionId).param("key", "race-cty-" + UUID.randomUUID()).query(Long.class).single();
-        long tourId = jdbc.sql("INSERT INTO tour_template (pace) VALUES ('MODERATE') RETURNING id")
+        long tourId = jdbc.sql("INSERT INTO tour_template (public_id, pace) VALUES (gen_random_uuid(), 'MODERATE') RETURNING id")
                 .query(Long.class).single();
         jdbc.sql("INSERT INTO tour_template_season (tour_template_id, month_number) VALUES (:id, 6)")
                 .param("id", tourId).update();
@@ -415,8 +415,8 @@ class StaffIntegrationTests {
                 start.await(5, TimeUnit.SECONDS);
                 try {
                     jdbc.sql("""
-                            INSERT INTO inquiry (submission_uuid, traveler_name, tour_template_id)
-                            VALUES (:uuid, 'Tour Race Traveler', :tourId)
+                            INSERT INTO inquiry (public_id, submission_uuid, traveler_name, tour_template_id)
+                            VALUES (gen_random_uuid(), :uuid, 'Tour Race Traveler', :tourId)
                             """).param("uuid", UUID.randomUUID()).param("tourId", tourId).update();
                     return "CREATED";
                 } catch (org.springframework.dao.DataIntegrityViolationException error) {
@@ -438,16 +438,16 @@ class StaffIntegrationTests {
 
         // Historical agent detail must still render cleanly after related unreferenced content (destination) is deleted.
         long goneRegionId = jdbc.sql("""
-                INSERT INTO region (region_key, name_hy, name_en, name_ru, display_order)
-                VALUES (:key, 'Հ', 'Vanished Region', 'Регион', 9) RETURNING id
+                INSERT INTO region (public_id, region_key, name_hy, name_en, name_ru, display_order)
+                VALUES (gen_random_uuid(), :key, 'Հ', 'Vanished Region', 'Регион', 9) RETURNING id
                 """).param("key", "gone-reg-" + UUID.randomUUID()).query(Long.class).single();
         long goneCountryId = jdbc.sql("""
-                INSERT INTO country (region_id, country_key, name_hy, name_en, name_ru, display_order)
-                VALUES (:regionId, :key, 'Ե', 'Vanished Country', 'Страна', 9) RETURNING id
+                INSERT INTO country (public_id, region_id, country_key, name_hy, name_en, name_ru, display_order)
+                VALUES (gen_random_uuid(), :regionId, :key, 'Ե', 'Vanished Country', 'Страна', 9) RETURNING id
                 """).param("regionId", goneRegionId).param("key", "gone-cty-" + UUID.randomUUID()).query(Long.class).single();
         long historicalInquiryId = jdbc.sql("""
-                INSERT INTO inquiry (submission_uuid, traveler_name)
-                VALUES (:uuid, 'Historical Traveler') RETURNING id
+                INSERT INTO inquiry (public_id, submission_uuid, traveler_name)
+                VALUES (gen_random_uuid(), :uuid, 'Historical Traveler') RETURNING id
                 """).param("uuid", UUID.randomUUID()).query(Long.class).single();
         jdbc.sql("INSERT INTO inquiry_contact (inquiry_id, method, contact_value) VALUES (:id, 'EMAIL', 'hist@example.com')")
                 .param("id", historicalInquiryId).update();

@@ -9,8 +9,11 @@ import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 public interface SubregionRepository extends JpaRepository<Subregion, Long> {
+    Optional<Subregion> findByPublicId(UUID publicId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Subregion> findForUpdateById(long id);
 

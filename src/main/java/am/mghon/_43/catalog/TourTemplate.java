@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 
 import java.util.HashSet;
 import java.util.Set;
+import java.util.UUID;
 
 @Entity
 @Table(name = "tour_template")
@@ -12,6 +13,9 @@ public class TourTemplate {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(name = "public_id", nullable = false, unique = true, updatable = false)
+    private UUID publicId;
 
     @Enumerated(EnumType.STRING)
     private TourPace pace;
@@ -59,6 +63,7 @@ public class TourTemplate {
 
     TourTemplate(TourPace pace, Set<Tag> tags, Set<Integer> suitableMonths, StaffAccount createdBy,
                  boolean featured) {
+        this.publicId = UUID.randomUUID();
         this.createdBy = createdBy;
         this.tags.addAll(tags);
         changeDetails(pace, suitableMonths, featured);
@@ -96,6 +101,10 @@ public class TourTemplate {
 
     public Long id() {
         return id;
+    }
+
+    public UUID publicId() {
+        return publicId;
     }
 
     public TourPace pace() {

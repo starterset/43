@@ -2,12 +2,17 @@ package am.mghon._43.catalog;
 
 import jakarta.persistence.*;
 
+import java.util.UUID;
+
 @Entity
 @Table(name = "tag")
 public class Tag {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(name = "public_id", nullable = false, unique = true, updatable = false)
+    private UUID publicId;
 
     @Column(nullable = false, unique = true, length = 100, updatable = false)
     private String code;
@@ -36,6 +41,7 @@ public class Tag {
     }
 
     Tag(String code, String categoryCode, String labelHy, String labelEn, String labelRu) {
+        this.publicId = UUID.randomUUID();
         this.code = code;
         this.categoryCode = categoryCode;
         changeLabels(labelHy, labelEn, labelRu);
@@ -49,6 +55,10 @@ public class Tag {
 
     public Long id() {
         return id;
+    }
+
+    public UUID publicId() {
+        return publicId;
     }
 
     public String code() {

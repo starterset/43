@@ -3,6 +3,7 @@ package am.mghon._43.media;
 import jakarta.persistence.*;
 
 import java.time.Instant;
+import java.util.UUID;
 
 @Entity
 @Table(name = "media_image")
@@ -10,6 +11,8 @@ class MediaImage {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     Long id;
+    @Column(name = "public_id", nullable = false, unique = true, updatable = false)
+    UUID publicId;
     Long blogArticleId;
     Long serviceTemplateId;
     Long tourTemplateId;
@@ -30,6 +33,7 @@ class MediaImage {
     }
 
     MediaImage(MediaService.CoverOwner owner, long ownerId, int order, MediaUpload.PreparedImage body, Instant now) {
+        this.publicId = UUID.randomUUID();
         switch (owner) {
             case ARTICLE -> blogArticleId = ownerId;
             case SERVICE -> serviceTemplateId = ownerId;
@@ -43,6 +47,7 @@ class MediaImage {
     }
 
     MediaImage(MediaService.CoverOwner owner, long ownerId, MediaUpload.PreparedImage cover, Instant now) {
+        this.publicId = UUID.randomUUID();
         switch (owner) {
             case ARTICLE -> blogArticleId = ownerId;
             case SERVICE -> serviceTemplateId = ownerId;
@@ -58,6 +63,10 @@ class MediaImage {
         uploadByteCount = cover.uploadBytes();
         sourceSha256 = cover.sourceDigest();
         modifiedAt = now;
+    }
+
+    UUID publicId() {
+        return publicId;
     }
 
     enum Role {

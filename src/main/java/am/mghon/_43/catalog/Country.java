@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 
 import java.util.HashSet;
 import java.util.Set;
+import java.util.UUID;
 
 @Entity
 @Table(name = "country", uniqueConstraints = @UniqueConstraint(columnNames = {"region_id", "country_key"}))
@@ -12,6 +13,9 @@ public class Country {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(name = "public_id", nullable = false, unique = true, updatable = false)
+    private UUID publicId;
 
     @Column(nullable = false, length = 100, updatable = false)
     private String countryKey;
@@ -48,6 +52,7 @@ public class Country {
 
     public Country(Region region, String countryKey, DestinationNames names, int displayOrder, DestinationCover cover,
                    StaffAccount createdBy) {
+        this.publicId = UUID.randomUUID();
         this.region = region;
         this.countryKey = countryKey;
         this.names = names;
@@ -64,6 +69,10 @@ public class Country {
 
     public Long id() {
         return id;
+    }
+
+    public UUID publicId() {
+        return publicId;
     }
 
     public String countryKey() {

@@ -560,8 +560,8 @@ class CatalogEditorTests {
         long templateId = readyTemplate();
         publish(templateId, EN);
         jdbc.sql("""
-                INSERT INTO inquiry (submission_uuid, traveler_name, tour_template_id)
-                VALUES (:uuid, 'Referenced traveler', :tourId)
+                INSERT INTO inquiry (public_id, submission_uuid, traveler_name, tour_template_id)
+                VALUES (gen_random_uuid(), :uuid, 'Referenced traveler', :tourId)
                 """).param("uuid", UUID.randomUUID()).param("tourId", templateId).update();
 
         var preview = editor.deletePreview(templateId, EN);
@@ -660,8 +660,8 @@ class CatalogEditorTests {
                 start.await(5, TimeUnit.SECONDS);
                 try {
                     jdbc.sql("""
-                            INSERT INTO inquiry (submission_uuid, traveler_name, tour_template_id)
-                            VALUES (:uuid, 'Racing traveler', :tourId)
+                            INSERT INTO inquiry (public_id, submission_uuid, traveler_name, tour_template_id)
+                            VALUES (gen_random_uuid(), :uuid, 'Racing traveler', :tourId)
                             """).param("uuid", UUID.randomUUID()).param("tourId", templateId).update();
                     return "CREATED";
                 } catch (DataIntegrityViolationException error) {

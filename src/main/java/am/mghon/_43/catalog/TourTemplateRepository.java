@@ -8,8 +8,11 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.Optional;
+import java.util.UUID;
 
 public interface TourTemplateRepository extends JpaRepository<TourTemplate, Long> {
+    Optional<TourTemplate> findByPublicId(UUID publicId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<TourTemplate> findForUpdateById(long id);
 

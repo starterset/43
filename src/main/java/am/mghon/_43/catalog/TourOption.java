@@ -2,12 +2,17 @@ package am.mghon._43.catalog;
 
 import jakarta.persistence.*;
 
+import java.util.UUID;
+
 @Entity
 @Table(name = "tour_option")
 public class TourOption {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(name = "public_id", nullable = false, unique = true, updatable = false)
+    private UUID publicId;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "tour_template_id", nullable = false, updatable = false)
@@ -39,6 +44,7 @@ public class TourOption {
     }
 
     TourOption(TourTemplate template, String optionKey, Values values) {
+        this.publicId = UUID.randomUUID();
         this.template = template;
         this.optionKey = optionKey;
         update(values);
@@ -55,6 +61,10 @@ public class TourOption {
 
     public Long id() {
         return id;
+    }
+
+    public UUID publicId() {
+        return publicId;
     }
 
     public String optionKey() {

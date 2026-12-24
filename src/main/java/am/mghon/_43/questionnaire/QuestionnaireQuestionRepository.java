@@ -9,8 +9,19 @@ import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 public interface QuestionnaireQuestionRepository extends JpaRepository<QuestionnaireQuestion, Long> {
+    @EntityGraph(attributePaths = {"options.mappings", "options.targetRegion",
+            "options.targetCountry.region", "options.targetSubregion.country.region"})
+    Optional<QuestionnaireQuestion> findByPublicId(UUID publicId);
+
+    @Query("select o from QuestionnaireOption o where o.publicId = :publicId")
+    Optional<QuestionnaireOption> findOptionByPublicId(@Param("publicId") UUID publicId);
+
+    @Query("select m from QuestionnaireProfileMapping m where m.publicId = :publicId")
+    Optional<QuestionnaireProfileMapping> findMappingByPublicId(@Param("publicId") UUID publicId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<QuestionnaireQuestion> findForUpdateById(long id);
 

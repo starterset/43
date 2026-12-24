@@ -38,8 +38,8 @@ class InquiryCatalogMigrationTests {
     @ValueSource(ints = {1, 2, 3, 4})
     void shouldRejectSnapshotVersionsBelowFive(int version, @Autowired JdbcClient jdbc) {
         long inquiryId = jdbc.sql("""
-                INSERT INTO inquiry (submission_uuid, traveler_name)
-                VALUES (:uuid, 'Snapshot traveler') RETURNING id
+                INSERT INTO inquiry (public_id, submission_uuid, traveler_name)
+                VALUES (gen_random_uuid(), :uuid, 'Snapshot traveler') RETURNING id
                 """).param("uuid", UUID.randomUUID()).query(Long.class).single();
 
         assertThatThrownBy(() -> jdbc.sql("""
@@ -53,13 +53,13 @@ class InquiryCatalogMigrationTests {
     @Test
     void shouldEnforceServiceForeignKeyAndExcludeAnExistingTourLink(@Autowired JdbcClient jdbc) {
         long serviceId = jdbc.sql("""
-                INSERT INTO service_template (service_key, display_order) VALUES ('migration-test', 1) RETURNING id
+                INSERT INTO service_template (public_id, service_key, display_order) VALUES (gen_random_uuid(), 'migration-test', 1) RETURNING id
                 """).query(Long.class).single();
-        long tourId = jdbc.sql("INSERT INTO tour_template (pace) VALUES ('RELAXED') RETURNING id")
+        long tourId = jdbc.sql("INSERT INTO tour_template (public_id, pace) VALUES (gen_random_uuid(), 'RELAXED') RETURNING id")
                 .query(Long.class).single();
         long inquiryId = jdbc.sql("""
-                INSERT INTO inquiry (submission_uuid, traveler_name, tour_template_id)
-                VALUES (:uuid, 'Tour traveler', :tourId) RETURNING id
+                INSERT INTO inquiry (public_id, submission_uuid, traveler_name, tour_template_id)
+                VALUES (gen_random_uuid(), :uuid, 'Tour traveler', :tourId) RETURNING id
                 """).param("uuid", UUID.randomUUID()).param("tourId", tourId).query(Long.class).single();
 
         assertThatThrownBy(() -> jdbc.sql("UPDATE inquiry SET service_id = :serviceId WHERE id = :id")
@@ -78,8 +78,8 @@ class InquiryCatalogMigrationTests {
     @Test
     void shouldAcceptBothTelegramContactMethodsAndRejectUnknownOnes(@Autowired JdbcClient jdbc) {
         long telegramUsernameId = jdbc.sql("""
-                INSERT INTO inquiry (submission_uuid, traveler_name)
-                VALUES (:uuid, 'Telegram username traveler') RETURNING id
+                INSERT INTO inquiry (public_id, submission_uuid, traveler_name)
+                VALUES (gen_random_uuid(), :uuid, 'Telegram username traveler') RETURNING id
                 """).param("uuid", UUID.randomUUID()).query(Long.class).single();
         jdbc.sql("""
                 INSERT INTO inquiry_contact (inquiry_id, method, contact_value)
@@ -90,8 +90,8 @@ class InquiryCatalogMigrationTests {
                 .param("id", telegramUsernameId).query(String.class).single()).isEqualTo("TELEGRAM");
 
         long telegramPhoneId = jdbc.sql("""
-                INSERT INTO inquiry (submission_uuid, traveler_name)
-                VALUES (:uuid, 'Telegram phone traveler') RETURNING id
+                INSERT INTO inquiry (public_id, submission_uuid, traveler_name)
+                VALUES (gen_random_uuid(), :uuid, 'Telegram phone traveler') RETURNING id
                 """).param("uuid", UUID.randomUUID()).query(Long.class).single();
         jdbc.sql("""
                 INSERT INTO inquiry_contact (inquiry_id, method, contact_value)
@@ -102,8 +102,8 @@ class InquiryCatalogMigrationTests {
                 .param("id", telegramPhoneId).query(String.class).single()).isEqualTo("TELEGRAM_PHONE");
 
         long invalidMethodId = jdbc.sql("""
-                INSERT INTO inquiry (submission_uuid, traveler_name)
-                VALUES (:uuid, 'Invalid method traveler') RETURNING id
+                INSERT INTO inquiry (public_id, submission_uuid, traveler_name)
+                VALUES (gen_random_uuid(), :uuid, 'Invalid method traveler') RETURNING id
                 """).param("uuid", UUID.randomUUID()).query(Long.class).single();
         assertThatThrownBy(() -> jdbc.sql("""
                 INSERT INTO inquiry_contact (inquiry_id, method, contact_value)
@@ -118,8 +118,8 @@ class InquiryCatalogMigrationTests {
             @Autowired InquiryDetailsRepository inquiries, @Autowired JsonMapper json, @Autowired JdbcClient jdbc) {
         UUID v5Uuid = UUID.randomUUID();
         long v5Id = jdbc.sql("""
-                INSERT INTO inquiry (submission_uuid, traveler_name)
-                VALUES (:uuid, 'V5 Traveler') RETURNING id
+                INSERT INTO inquiry (public_id, submission_uuid, traveler_name)
+                VALUES (gen_random_uuid(), :uuid, 'V5 Traveler') RETURNING id
                 """).param("uuid", v5Uuid).query(Long.class).single();
         jdbc.sql("""
                 INSERT INTO inquiry_snapshot (inquiry_id, schema_version, payload)
@@ -188,7 +188,7 @@ class InquiryCatalogMigrationTests {
                 """).query(Long.class).single();
 
         // A creator is optional. A staff account used as a creator cannot be deleted.
-        long tourId = jdbc.sql("INSERT INTO tour_template (pace) VALUES ('RELAXED') RETURNING id")
+        long tourId = jdbc.sql("INSERT INTO tour_template (public_id, pace) VALUES (gen_random_uuid(), 'RELAXED') RETURNING id")
                 .query(Long.class).single();
         assertThat(jdbc.sql("SELECT created_by FROM tour_template WHERE id = :id").param("id", tourId)
                 .query(Long.class).optional()).isEmpty();
@@ -201,24 +201,24 @@ class InquiryCatalogMigrationTests {
                 .hasMessageContaining("tour_template_created_by_fkey");
 
         long regionId = jdbc.sql("""
-                INSERT INTO region (region_key, name_hy, name_en, name_ru, display_order, created_by)
-                VALUES ('creator-region', 'Ռ', 'Region', 'Регион', 1, :staffId) RETURNING id
+                INSERT INTO region (public_id, region_key, name_hy, name_en, name_ru, display_order, created_by)
+                VALUES (gen_random_uuid(), 'creator-region', 'Ռ', 'Region', 'Регион', 1, :staffId) RETURNING id
                 """).param("staffId", staffId).query(Long.class).single();
         long countryId = jdbc.sql("""
-                INSERT INTO country (region_id, country_key, name_hy, name_en, name_ru, display_order, created_by)
-                VALUES (:regionId, 'creator-country', 'Ե', 'Country', 'Страна', 1, :staffId) RETURNING id
+                INSERT INTO country (public_id, region_id, country_key, name_hy, name_en, name_ru, display_order, created_by)
+                VALUES (gen_random_uuid(), :regionId, 'creator-country', 'Ե', 'Country', 'Страна', 1, :staffId) RETURNING id
                 """).param("regionId", regionId).param("staffId", staffId).query(Long.class).single();
         jdbc.sql("""
-                INSERT INTO subregion (country_id, subregion_key, name_hy, name_en, name_ru, display_order, created_by)
-                VALUES (:countryId, 'creator-subregion', 'Ե', 'Subregion', 'Субрегион', 1, :staffId)
+                INSERT INTO subregion (public_id, country_id, subregion_key, name_hy, name_en, name_ru, display_order, created_by)
+                VALUES (gen_random_uuid(), :countryId, 'creator-subregion', 'Ե', 'Subregion', 'Субрегион', 1, :staffId)
                 """).param("countryId", countryId).param("staffId", staffId).update();
         jdbc.sql("""
-                INSERT INTO service_template (service_key, display_order, created_by)
-                VALUES ('creator-service', 1, :staffId)
+                INSERT INTO service_template (public_id, service_key, display_order, created_by)
+                VALUES (gen_random_uuid(), 'creator-service', 1, :staffId)
                 """).param("staffId", staffId).update();
         jdbc.sql("""
-                INSERT INTO blog_article (article_date, created_by)
-                VALUES (DATE '2030-01-01', :staffId)
+                INSERT INTO blog_article (public_id, article_date, created_by)
+                VALUES (gen_random_uuid(), DATE '2030-01-01', :staffId)
                 """).param("staffId", staffId).update();
 
         assertThatThrownBy(() -> jdbc.sql("DELETE FROM staff_account WHERE id = :id").param("id", staffId).update())
@@ -228,23 +228,23 @@ class InquiryCatalogMigrationTests {
     @Test
     void shouldCascadeOwnedEditorialChildrenAndRestrictDependenciesOnDelete(@Autowired JdbcClient jdbc) {
         long regionId = jdbc.sql("""
-                INSERT INTO region (region_key, name_hy, name_en, name_ru, display_order)
-                VALUES ('delete-region', 'Ռ', 'Region', 'Регион', 1) RETURNING id
+                INSERT INTO region (public_id, region_key, name_hy, name_en, name_ru, display_order)
+                VALUES (gen_random_uuid(), 'delete-region', 'Ռ', 'Region', 'Регион', 1) RETURNING id
                 """).query(Long.class).single();
         long countryId = jdbc.sql("""
-                INSERT INTO country (region_id, country_key, name_hy, name_en, name_ru, display_order)
-                VALUES (:regionId, 'delete-country', 'Ե', 'Country', 'Страна', 1) RETURNING id
+                INSERT INTO country (public_id, region_id, country_key, name_hy, name_en, name_ru, display_order)
+                VALUES (gen_random_uuid(), :regionId, 'delete-country', 'Ե', 'Country', 'Страна', 1) RETURNING id
                 """).param("regionId", regionId).query(Long.class).single();
         long subregionId = jdbc.sql("""
-                INSERT INTO subregion (country_id, subregion_key, name_hy, name_en, name_ru, display_order)
-                VALUES (:countryId, 'delete-subregion', 'Ե', 'Subregion', 'Субрегион', 1) RETURNING id
+                INSERT INTO subregion (public_id, country_id, subregion_key, name_hy, name_en, name_ru, display_order)
+                VALUES (gen_random_uuid(), :countryId, 'delete-subregion', 'Ե', 'Subregion', 'Субрегион', 1) RETURNING id
                 """).param("countryId", countryId).query(Long.class).single();
         long tagId = jdbc.sql("""
-                INSERT INTO tag (code, category, label_hy, label_en, label_ru)
-                VALUES ('delete-tag', 'INTEREST', 'Հ', 'Tag', 'Тег') RETURNING id
+                INSERT INTO tag (public_id, code, category, label_hy, label_en, label_ru)
+                VALUES (gen_random_uuid(), 'delete-tag', 'INTEREST', 'Հ', 'Tag', 'Тег') RETURNING id
                 """).query(Long.class).single();
 
-        long tourId = jdbc.sql("INSERT INTO tour_template (pace) VALUES ('MODERATE') RETURNING id")
+        long tourId = jdbc.sql("INSERT INTO tour_template (public_id, pace) VALUES (gen_random_uuid(), 'MODERATE') RETURNING id")
                 .query(Long.class).single();
         jdbc.sql("""
                 INSERT INTO tour_translation
@@ -252,12 +252,12 @@ class InquiryCatalogMigrationTests {
                 VALUES (:tourId, 'EN', 'DRAFT', 'T', 'S', 'W', 'E', 'I')
                 """).param("tourId", tourId).update();
         jdbc.sql("""
-                INSERT INTO tour_option (tour_template_id, option_key, kind, label_hy, label_en, label_ru, delta_amd)
-                VALUES (:tourId, 'opt-1', 'EXTRA', 'Հ', 'Option', 'Опция', 1000)
+                INSERT INTO tour_option (public_id, tour_template_id, option_key, kind, label_hy, label_en, label_ru, delta_amd)
+                VALUES (gen_random_uuid(), :tourId, 'opt-1', 'EXTRA', 'Հ', 'Option', 'Опция', 1000)
                 """).param("tourId", tourId).update();
         jdbc.sql("""
-                INSERT INTO seasonal_rate (tour_template_id, start_date, end_date, amount_amd)
-                VALUES (:tourId, DATE '2027-05-01', DATE '2027-05-10', 100000)
+                INSERT INTO seasonal_rate (public_id, tour_template_id, start_date, end_date, amount_amd)
+                VALUES (gen_random_uuid(), :tourId, DATE '2027-05-01', DATE '2027-05-10', 100000)
                 """).param("tourId", tourId).update();
         jdbc.sql("INSERT INTO tour_template_season (tour_template_id, month_number) VALUES (:tourId, 5)")
                 .param("tourId", tourId).update();
@@ -279,8 +279,8 @@ class InquiryCatalogMigrationTests {
 
         // Assigned tours block country deletion.
         long assignedOnlyCountryId = jdbc.sql("""
-                INSERT INTO country (region_id, country_key, name_hy, name_en, name_ru, display_order)
-                VALUES (:regionId, 'delete-country-assigned', 'Ե', 'Assigned Country', 'Страна 2', 2) RETURNING id
+                INSERT INTO country (public_id, region_id, country_key, name_hy, name_en, name_ru, display_order)
+                VALUES (gen_random_uuid(), :regionId, 'delete-country-assigned', 'Ե', 'Assigned Country', 'Страна 2', 2) RETURNING id
                 """).param("regionId", regionId).query(Long.class).single();
         jdbc.sql("INSERT INTO tour_template_country (tour_template_id, country_id) VALUES (:tourId, :countryId)")
                 .param("tourId", tourId).param("countryId", assignedOnlyCountryId).update();
@@ -291,8 +291,8 @@ class InquiryCatalogMigrationTests {
 
         // Inquiry FK still blocks tour deletion.
         long inquiryId = jdbc.sql("""
-                INSERT INTO inquiry (submission_uuid, traveler_name, tour_template_id)
-                VALUES (:uuid, 'Blocked tour', :tourId) RETURNING id
+                INSERT INTO inquiry (public_id, submission_uuid, traveler_name, tour_template_id)
+                VALUES (gen_random_uuid(), :uuid, 'Blocked tour', :tourId) RETURNING id
                 """).param("uuid", UUID.randomUUID()).param("tourId", tourId).query(Long.class).single();
         assertThatThrownBy(() -> jdbc.sql("DELETE FROM tour_template WHERE id = :tourId")
                 .param("tourId", tourId).update())
@@ -316,7 +316,7 @@ class InquiryCatalogMigrationTests {
 
         // Service and blog translations cascade on parent delete.
         long serviceId = jdbc.sql("""
-                INSERT INTO service_template (service_key, display_order) VALUES ('delete-service', 1) RETURNING id
+                INSERT INTO service_template (public_id, service_key, display_order) VALUES (gen_random_uuid(), 'delete-service', 1) RETURNING id
                 """).query(Long.class).single();
         jdbc.sql("""
                 INSERT INTO service_translation (service_template_id, language, status, title)
@@ -326,7 +326,7 @@ class InquiryCatalogMigrationTests {
         assertThat(jdbc.sql("SELECT count(*) FROM service_translation WHERE service_template_id = :id")
                 .param("id", serviceId).query(Long.class).single()).isZero();
 
-        long articleId = jdbc.sql("INSERT INTO blog_article (article_date) VALUES (DATE '2030-01-01') RETURNING id")
+        long articleId = jdbc.sql("INSERT INTO blog_article (public_id, article_date) VALUES (gen_random_uuid(), DATE '2030-01-01') RETURNING id")
                 .query(Long.class).single();
         jdbc.sql("""
                 INSERT INTO blog_translation (blog_article_id, language, status, title, summary, body)

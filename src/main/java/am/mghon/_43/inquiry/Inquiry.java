@@ -17,6 +17,8 @@ public class Inquiry {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+    @Column(name = "public_id", nullable = false, unique = true, updatable = false)
+    private UUID publicId;
     @Column(name = "submission_uuid")
     private UUID submissionUuid;
     @Column(name = "traveler_name")
@@ -46,12 +48,17 @@ public class Inquiry {
     }
 
     Inquiry(UUID submissionUuid, String travelerName) {
+        this.publicId = UUID.randomUUID();
         this.submissionUuid = submissionUuid;
         this.travelerName = travelerName;
     }
 
     long id() {
         return id;
+    }
+
+    public UUID publicId() {
+        return publicId;
     }
 
     void completeSubmission(ContactMethod method, String contact, Instant recordedAt, int noticeVersion,

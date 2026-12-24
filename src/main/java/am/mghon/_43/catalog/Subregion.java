@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 
 import java.util.HashSet;
 import java.util.Set;
+import java.util.UUID;
 
 @Entity
 @Table(name = "subregion", uniqueConstraints = @UniqueConstraint(columnNames = {"country_id", "subregion_key"}))
@@ -12,6 +13,9 @@ public class Subregion {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(name = "public_id", nullable = false, unique = true, updatable = false)
+    private UUID publicId;
 
     @Column(name = "subregion_key", nullable = false, length = 100, updatable = false)
     private String subregionKey;
@@ -42,6 +46,7 @@ public class Subregion {
 
     public Subregion(Country country, String subregionKey, DestinationNames names, int displayOrder,
                      StaffAccount createdBy) {
+        this.publicId = UUID.randomUUID();
         this.country = country;
         this.subregionKey = subregionKey;
         this.names = names;
@@ -56,6 +61,10 @@ public class Subregion {
 
     public Long id() {
         return id;
+    }
+
+    public UUID publicId() {
+        return publicId;
     }
 
     public String subregionKey() {
