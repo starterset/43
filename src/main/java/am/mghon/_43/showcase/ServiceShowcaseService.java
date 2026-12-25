@@ -55,10 +55,6 @@ public class ServiceShowcaseService {
                         RichText.sanitizeForRender(translation.callToAction())));
     }
 
-    public Optional<UUID> publicId(long id) {
-        return templates.findById(id).map(ServiceTemplate::publicId);
-    }
-
     public List<String> publishedDescriptions(long serviceId) {
         return translations.findByTemplateIdAndStatus(serviceId, TranslationStatus.PUBLISHED).stream()
                 .map(ServiceTranslation::description).toList();

@@ -172,6 +172,18 @@ class InquiryCatalogMigrationTests {
     }
 
     @Test
+    void shouldRejectServiceSnapshotWithoutPublicId(@Autowired JsonMapper json) {
+        String payload = """
+                {"destination":"Armenia","destinationKey":"discuss","partySize":2,"preferredMonth":"2027-05",
+                 "service":{"serviceId":1,"language":"EN","title":"Service"}}
+                """;
+
+        assertThatThrownBy(() -> InquirySnapshot.decode(5, payload, json))
+                .hasRootCauseExactlyInstanceOf(IllegalArgumentException.class)
+                .hasRootCauseMessage("A service snapshot requires an ID, public ID, language and title");
+    }
+
+    @Test
     void shouldRecordNullableIndexedCreatorsWithStaffAccountForeignKeysOnAllEditorialTables(@Autowired JdbcClient jdbc) {
         for (String table : java.util.List.of("tour_template", "region", "country", "subregion",
                 "service_template", "blog_article")) {

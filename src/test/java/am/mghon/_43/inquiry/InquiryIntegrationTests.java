@@ -1276,7 +1276,7 @@ class InquiryIntegrationTests {
         mvc.perform(serviceRequestByPublicId(freshKey, UUID.fromString(formValue(refreshed, "serviceId")),
                 formValue(refreshed, "lang"))).andExpect(status().isSeeOther());
         assertThat(service.detail(storedSnapshots().getFirst().inquiryId()).orElseThrow().snapshot().service())
-                .isEqualTo(new ServiceSelection(selected, TourLanguage.EN, "Service to refresh"));
+                .isEqualTo(new ServiceSelection(selected, publicId, TourLanguage.EN, "Service to refresh"));
 
         withdrawService(selected);
         mvc.perform(refreshPost).andExpect(status().isNotFound());
@@ -1305,6 +1305,7 @@ class InquiryIntegrationTests {
     void shouldFreezeServiceAndReplayAfterRenameAndWithdrawal(String kind, TourLanguage language, String title,
                                                               String discussLabel) throws Exception {
         long selected = publishService(kind, language, title);
+        UUID publicId = servicePublicId(selected);
         long other = publishService("other", language, "Other service");
         String key = keys.issue();
         String lang = language == TourLanguage.HY ? null : language.name().toLowerCase(Locale.ROOT);
@@ -1314,8 +1315,8 @@ class InquiryIntegrationTests {
         assertThat(stored.version).isEqualTo(5);
         assertThat(json.readTree(stored.payload)).isEqualTo(json.readTree("""
                 {"destination":"%s","destinationKey":"discuss","partySize":4,"preferredMonth":"2027-05",
-                 "service":{"serviceId":%d,"language":"%s","title":"%s"}}
-                """.formatted(discussLabel, selected, language, title)));
+                 "service":{"serviceId":%d,"publicId":"%s","language":"%s","title":"%s"}}
+                """.formatted(discussLabel, selected, publicId, language, title)));
         assertThat(service.detail(stored.inquiryId).orElseThrow().serviceId()).isEqualTo(selected);
         assertThat(jdbc.sql("SELECT questionnaire_completion_id IS NULL FROM inquiry").query(Boolean.class).single())
                 .isTrue();
@@ -1340,9 +1341,7 @@ class InquiryIntegrationTests {
         assertThat(entityManager.find(SnapshotRow.class, stored.inquiryId).payload).isEqualTo(stored.payload);
         assertThat(count("inquiry")).isOne();
         assertThat(count("lead_notification")).isOne();
-        verify(showcase, times(5)).publicId(selected);
-        verify(showcase, never()).detail(any(UUID.class), any(Locale.class));
-        verifyNoInteractions(catalog, pricing, turnstile);
+        verifyNoInteractions(showcase, catalog, pricing, turnstile);
     }
 
     @Test
@@ -1415,8 +1414,7 @@ class InquiryIntegrationTests {
         })).andExpect(status().isConflict());
         assertThat(count("inquiry")).isOne();
         assertThat(count("lead_notification")).isOne();
-        verify(showcase, times(7)).publicId(selected);
-        verifyNoInteractions(turnstile);
+        verifyNoInteractions(showcase, turnstile);
     }
 
     @Test

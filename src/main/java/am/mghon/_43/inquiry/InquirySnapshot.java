@@ -9,6 +9,7 @@ import java.math.BigInteger;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -81,10 +82,10 @@ record InquirySnapshot(String destination, String destinationKey, int partySize,
         return choices == null ? Set.of() : choices.stream().map(Choice::key).collect(Collectors.toUnmodifiableSet());
     }
 
-    record ServiceSelection(long serviceId, TourLanguage language, String title) {
+    record ServiceSelection(long serviceId, UUID publicId, TourLanguage language, String title) {
         ServiceSelection {
-            if (serviceId <= 0 || language == null || title == null || title.isBlank()) {
-                throw new IllegalArgumentException("A service snapshot requires an ID, language and title");
+            if (serviceId <= 0 || publicId == null || language == null || title == null || title.isBlank()) {
+                throw new IllegalArgumentException("A service snapshot requires an ID, public ID, language and title");
             }
         }
     }

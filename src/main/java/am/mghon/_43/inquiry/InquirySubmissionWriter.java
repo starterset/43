@@ -67,7 +67,7 @@ class InquirySubmissionWriter {
                     .orElseThrow(() -> new InquiryService.Rejected("inquiry.error.service"));
             snapshot = resolveDestination(fields, null, locale);
             snapshot = snapshot.withService(new InquirySnapshot.ServiceSelection(
-                    service.templateId(), service.language(), service.title()));
+                    service.templateId(), service.publicId(), service.language(), service.title()));
         } else if (form.tourTemplateId() != null) {
             long templateId = form.tourTemplateId();
             var tour = catalog.publishedTour(templateId, locale)
