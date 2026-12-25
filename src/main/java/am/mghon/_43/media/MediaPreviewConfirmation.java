@@ -42,7 +42,7 @@ public class MediaPreviewConfirmation {
 
         String payload = EditorRevision.revision(editor, owner, revision, formValues, cover.sourceDigest(),
                 cover.crop(), cover.variants().stream().map(MediaUpload.Variant::digest).toList());
-        return resolve(submitted, editor, previewRequested, cover, cover.detail(), payload, cover.sourceDigest());
+        return resolve(submitted, editor, owner, previewRequested, cover, cover.detail(), payload, cover.sourceDigest());
     }
 
     public Review reviewInline(MultipartFile file, String submitted, String editor, Long owner,
@@ -61,10 +61,10 @@ public class MediaPreviewConfirmation {
         String payload = EditorRevision.revision(editor, owner, revision, formValues, image.sourceDigest(), variants);
         var preview = image.variants().stream()
                 .filter(variant -> variant.kind() == MediaVariantKind.INLINE_SMALL).findFirst().orElseThrow();
-        return resolve(submitted, editor, previewRequested, image, preview, payload, image.sourceDigest());
+        return resolve(submitted, editor, owner, previewRequested, image, preview, payload, image.sourceDigest());
     }
 
-    private synchronized Review resolve(String submitted, String editor, boolean previewRequested,
+    private synchronized Review resolve(String submitted, String editor, Long owner, boolean previewRequested,
                                         MediaUpload.PreparedImage image, MediaUpload.Variant preview, String payload,
                                         String sourceDigest) {
         expirePreviews();
@@ -80,7 +80,7 @@ public class MediaPreviewConfirmation {
         if (previews.size() == CAPACITY) {
             previews.remove(previews.keySet().iterator().next());
         }
-        previews.put(token, new Preview(editor, preview.bytes(), Instant.now().plus(LIFETIME), nonce));
+        previews.put(token, new Preview(editor, owner, preview.bytes(), Instant.now().plus(LIFETIME), nonce));
         return new Review(null, token, MediaUrls.pendingPreview(token), sourceDigest);
     }
 
@@ -119,11 +119,17 @@ public class MediaPreviewConfirmation {
         }
     }
 
+    public synchronized void discardOwner(String editor, long owner) {
+        expirePreviews();
+        previews.entrySet().removeIf(entry -> entry.getValue().editor().equals(editor)
+                && Objects.equals(entry.getValue().owner(), owner));
+    }
+
     private void expirePreviews() {
         Instant now = Instant.now();
         previews.values().removeIf(preview -> !preview.expiresAt().isAfter(now));
     }
 
-    private record Preview(String editor, byte[] bytes, Instant expiresAt, UUID nonce) {
+    private record Preview(String editor, Long owner, byte[] bytes, Instant expiresAt, UUID nonce) {
     }
 }

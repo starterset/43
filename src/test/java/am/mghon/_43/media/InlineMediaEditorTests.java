@@ -4,6 +4,7 @@ import am.mghon._43.PostgresIntegrationTest;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
+import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
 import org.jsoup.Jsoup;
 import org.junit.jupiter.api.BeforeEach;
@@ -52,6 +53,8 @@ class InlineMediaEditorTests {
     @Autowired
     MockMvc mvc;
     @Autowired
+    EntityManager entityManager;
+    @Autowired
     StaffAccountRepository staffAccounts;
     @Autowired
     MediaService media;
@@ -92,8 +95,14 @@ class InlineMediaEditorTests {
         return new MockMultipartFile(field, filename, "image/png", bytes.toByteArray());
     }
 
-    private static String translationPath(long articleId, TourLanguage language) {
-        return BLOG + "/" + articleId + "/translations/" + language.name();
+    private String translationPath(long articleId, TourLanguage language) {
+        return BLOG + "/" + publicId(articleId) + "/translations/" + language.name();
+    }
+
+    private UUID publicId(long articleId) {
+        return entityManager.createQuery("select article.publicId from BlogArticle article where article.id = :id",
+                        UUID.class)
+                .setParameter("id", articleId).getSingleResult();
     }
 
     @BeforeEach
@@ -177,7 +186,7 @@ class InlineMediaEditorTests {
                 fixture.articleId()));
         mvc.perform(translationSave(fixture, revision, "Must not persist", pendingCaptions, Map.of(), session))
                 .andExpect(status().isOk());
-        assertThat(Jsoup.parse(mvc.perform(get("/blog/" + fixture.articleId()).locale(Locale.ENGLISH)
+        assertThat(Jsoup.parse(mvc.perform(get("/blog/" + publicId(fixture.articleId())).locale(Locale.ENGLISH)
                         .cookie(new Cookie("language", "en")))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).text())
                 .contains("English story").doesNotContain("Must not persist");
@@ -249,7 +258,10 @@ class InlineMediaEditorTests {
         String target = mvc.perform(post(BLOG).param("articleDate", DATE.toString()).with(user(EDITOR)).with(csrf())
                         .locale(Locale.ENGLISH).cookie(new Cookie("language", "en")).session(session))
                 .andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl();
-        return Long.parseLong(Objects.requireNonNull(target).substring(target.lastIndexOf('/') + 1));
+        UUID publicId = UUID.fromString(Objects.requireNonNull(target).substring(target.lastIndexOf('/') + 1));
+        return entityManager.createQuery("select article.id from BlogArticle article where article.publicId = :publicId",
+                        Long.class)
+                .setParameter("publicId", publicId).getSingleResult();
     }
 
     private Fixture createPublishedFixture() throws Exception {

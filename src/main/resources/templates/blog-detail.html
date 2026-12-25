@@ -2,7 +2,7 @@
 <html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(${article.title})}"></head>
 <body th:with="publishedPageKeys=${@sitePageService.publishedKeys(#locale)}">
-<th:block th:replace="~{layout :: header(${'/blog/' + article.id}, 'main-content')}"></th:block>
+<th:block th:replace="~{layout :: header(${'/blog/' + article.publicId}, 'main-content')}"></th:block>
 <main class="design-container design-body py-12 wrap-anywhere" data-image-gallery id="main-content" tabindex="-1">
     <div class="mx-auto max-w-reading space-y-8">
         <a class="design-focus underline" th:href="@{/blog(lang=${#locale.language})}" th:text="#{blog.back}"></a>

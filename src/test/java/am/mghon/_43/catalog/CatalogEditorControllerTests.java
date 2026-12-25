@@ -218,13 +218,13 @@ class CatalogEditorControllerTests {
     @ValueSource(strings = {"hy", "en", "ru"})
     void shouldRenderEditorScreensWithoutMissingMessages(String language) throws Exception {
         String root = "/staff/editor";
-        BlogEditorFixtures.stubMissingTranslation(blogEditor, 3L, TourLanguage.EN);
+        UUID blogPublicId = BlogEditorFixtures.stubMissingTranslation(blogEditor, 3L, TourLanguage.EN);
         when(templateRepository.findById(3L)).thenReturn(Optional.of(
                 new TourTemplate(TourPace.RELAXED, Set.of(), Set.of(5))));
         for (String path : List.of(TAGS, TAGS + "/new", TAG_PATH, TOURS, TOURS + "/new", TOUR_PATH,
                 TRANSLATION, RATES, RATE_PATH, OPTIONS, OPTION_PATH, TOUR_PATH + "/countries",
                 root + "/services", root + "/services/new", root + "/services/3/translations/EN",
-                root + "/blog", root + "/blog/new", root + "/blog/3/translations/EN",
+                root + "/blog", root + "/blog/new", root + "/blog/" + blogPublicId + "/translations/EN",
                 root + "/pages", root + "/pages/about/translations/EN", root + "/pages/contacts/translations/RU",
                 root + "/destinations", root + "/destinations/new",
                 root + "/questionnaire", root + "/questionnaire/questions/0")) {

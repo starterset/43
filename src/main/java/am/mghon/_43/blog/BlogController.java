@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Locale;
+import java.util.UUID;
 
 @Controller
 @RequestMapping("/blog")
@@ -31,17 +32,31 @@ class BlogController {
         return "blog";
     }
 
-    @GetMapping("/{id}")
-    String detail(@PathVariable long id, Locale locale, Model model) {
-        var article = blog.detail(id, locale)
+    private static UUID articleReference(String reference) {
+        try {
+            UUID publicId = UUID.fromString(reference);
+            if (!publicId.toString().equalsIgnoreCase(reference)) {
+                throw new IllegalArgumentException("Non-canonical UUID");
+            }
+            return publicId;
+        } catch (IllegalArgumentException invalidReference) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+    }
+
+    @GetMapping("/{reference}")
+    String detail(@PathVariable String reference, Locale locale, Model model) {
+        UUID publicId = articleReference(reference);
+        var article = blog.detail(publicId, locale)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         model.addAttribute("article", article);
-        media.articleCover(id).ifPresent(cover -> {
+        media.articleCover(article.internalId()).ifPresent(cover -> {
             model.addAttribute("cover", cover);
             model.addAttribute("coverAlt", media.altText(cover.imageId(), article.language()));
             model.addAttribute("coverCaption", media.coverCaption(cover.imageId(), article.language()));
         });
-        model.addAttribute("bodyHtml", inlineImages.renderArticleBody(id, article.language(), article.body()));
+        model.addAttribute("bodyHtml",
+                inlineImages.renderArticleBody(article.internalId(), article.language(), article.body()));
         return "blog-detail";
     }
 }

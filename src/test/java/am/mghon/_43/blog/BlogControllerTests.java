@@ -37,10 +37,8 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
-import java.util.ArrayList;
+import java.util.*;
 import java.util.List;
-import java.util.Locale;
-import java.util.ResourceBundle;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 
@@ -209,7 +207,7 @@ class BlogControllerTests {
     @Test
     void shouldRejectOversizedMultipartRequestsBeforeProcessingTheFile() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = EDITOR + "/" + id + "/translations/EN";
+        String path = translationPath(id, "EN");
         String original = revision(path);
         mvc.perform(post(path + "/inline-image").contentType("multipart/form-data;boundary=cover")
                         .content(new byte[30 * 1024 * 1024 + 1])
@@ -228,7 +226,7 @@ class BlogControllerTests {
     @Test
     void shouldKeepTheSubmittedDraftWhenRetryingEarlyWithoutJavaScript() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = EDITOR + "/" + id + "/translations/EN";
+        String path = translationPath(id, "EN");
         var session = new MockHttpSession();
         var pending = retryLists.recordFailure(session, "editor", MediaService.CoverOwner.ARTICLE, id,
                 List.of("remaining.png"), 60, java.time.Instant.now()).pending();
@@ -250,7 +248,7 @@ class BlogControllerTests {
     @Test
     void shouldFinishRetryWhenOneOfTheRemainingFilesIsEmpty() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = EDITOR + "/" + id + "/translations/EN";
+        String path = translationPath(id, "EN");
         var session = new MockHttpSession();
         var pending = retryLists.recordFailure(session, "editor", MediaService.CoverOwner.ARTICLE, id,
                 List.of("empty.png", "remaining.png"), 0, java.time.Instant.now()).pending();
@@ -270,7 +268,7 @@ class BlogControllerTests {
     @Test
     void shouldShowOrderedFilenamesAfterReloadAndCancelOnlyTheCurrentRetry() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = EDITOR + "/" + id + "/translations/EN";
+        String path = translationPath(id, "EN");
         var session = new MockHttpSession();
         var startedAt = java.time.Instant.now();
         var older = retryLists.recordFailure(session, "editor", MediaService.CoverOwner.ARTICLE, id,
@@ -304,7 +302,7 @@ class BlogControllerTests {
     @Test
     void shouldSaveCompletedImagesAndRetryOnlyInterruptedFiles() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = EDITOR + "/" + id + "/translations/EN";
+        String path = translationPath(id, "EN");
         String originalRevision = revision(path);
         var transparentFile = inlineImageFile();
         var files = List.of(inlineImageFile("one.png", Color.RED), inlineImageFile("two.png", Color.GREEN),
@@ -382,7 +380,7 @@ class BlogControllerTests {
     @Test
     void shouldPreservePreviewedFilesWhenRetryingAnInterruptedPreview() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = EDITOR + "/" + id + "/translations/EN";
+        String path = translationPath(id, "EN");
         String revision = revision(path);
         var files = List.of(inlineImageFile("one.png", Color.RED), inlineImageFile("two.png", Color.GREEN),
                 inlineImageFile("three.png", Color.BLUE), inlineImageFile("four.png", Color.ORANGE),
@@ -449,7 +447,7 @@ class BlogControllerTests {
     @Test
     void shouldSaveAnExistingArticlesDateAndCoverTogether() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String shared = EDITOR + "/" + id;
+        String shared = editorPath(id);
         String original = revision(shared);
         var invalid = new MockMultipartFile("cover", "bad.png", "image/png", new byte[]{1});
         mvc.perform(multipart(shared).file(invalid).param("articleDate", DATE.plusDays(1).toString())
@@ -461,10 +459,11 @@ class BlogControllerTests {
         var file = coverFile(false);
         var preview = coverPreview(shared, file, DATE.plusDays(1), original);
         assertThat(articles.findById(id).orElseThrow().articleDate()).isEqualTo(DATE);
-        mvc.perform(multipart(shared).file(file).param("articleDate", DATE.plusDays(1).toString())
+        var saved = mvc.perform(multipart(shared).file(file).param("articleDate", DATE.plusDays(1).toString())
                         .param("revision", original).param("coverConfirmation", field(preview, "coverConfirmation"))
                         .with(user("editor")).with(csrf()))
-                .andExpect(status().is3xxRedirection());
+                .andExpect(status().is3xxRedirection()).andReturn().getResponse();
+        assertThat(saved.getRedirectedUrl()).isEqualTo(shared);
         assertThat(articles.findById(id).orElseThrow().articleDate()).isEqualTo(DATE.plusDays(1));
         assertThat(sharedDocument(shared).select("img[src^=/staff/editor/media/]")).hasSize(1);
 
@@ -951,11 +950,24 @@ class BlogControllerTests {
         mvc.perform(get("/blog").param("lang", "en")).andExpect(status().isOk())
                 .andExpect(model().attribute("articles", List.of(card(newest, "Newest"),
                         card(laterId, "Later ID"), card(earlier, "Earlier ID"))))
-                .andExpect(content().string(containsString("href=\"/blog/" + newest.id() + "?lang=en\"")))
+                .andExpect(content().string(containsString("href=\"/blog/" + newest.publicId() + "?lang=en\"")))
                 .andExpect(content().string(containsString("Newest summary")))
                 .andExpect(content().string(containsString("<time class=\"text-small\" datetime=\"2030-01-02\">2030-01-02</time>")));
         mvc.perform(get("/blog").param("lang", "ru")).andExpect(status().isOk())
                 .andExpect(model().attribute("articles", List.of(card(laterId, "Статья"))));
+    }
+
+    @Test
+    void shouldUsePublicUuidForPublishedArticleLinksAndDetails() throws Exception {
+        var article = articles.save(new BlogArticle(DATE));
+        publish(article, EN, "Published article");
+
+        mvc.perform(get("/blog").param("lang", "en")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("href=\"/blog/" + article.publicId() + "?lang=en\"")));
+        mvc.perform(get("/blog/{reference}", article.publicId()).param("lang", "en"))
+                .andExpect(status().isOk()).andExpect(content().string(containsString("Published article body")));
+        mvc.perform(get("/blog/{reference}", article.id()).param("lang", "en"))
+                .andExpect(status().isNotFound());
     }
 
     @Test
@@ -977,8 +989,8 @@ class BlogControllerTests {
         assertThat(preview.select("article h3").eachText())
                 .containsExactly("Newest article", "Later ID", "Earlier ID");
         assertThat(preview.select("article a").eachAttr("href")).containsExactly(
-                "/blog/" + newest.id() + "?lang=en", "/blog/" + laterId.id() + "?lang=en",
-                "/blog/" + earlierId.id() + "?lang=en");
+                "/blog/" + newest.publicId() + "?lang=en", "/blog/" + laterId.publicId() + "?lang=en",
+                "/blog/" + earlierId.publicId() + "?lang=en");
         assertThat(preview.select("article time").eachAttr("datetime"))
                 .containsExactly(DATE.plusDays(1).toString(), DATE.toString(), DATE.toString());
         assertThat(preview.select("article p").eachText())
@@ -1012,7 +1024,7 @@ class BlogControllerTests {
         assertUnavailable(article.id(), "ru");
         assertEmptyIndex("hy");
         assertEmptyIndex("ru");
-        mvc.perform(get("/blog/{id}", article.id()).param("lang", "en")).andExpect(status().isOk())
+        mvc.perform(get(publicPath(article.id())).param("lang", "en")).andExpect(status().isOk())
                 .andExpect(content().string(containsString("Published body")));
     }
 
@@ -1024,14 +1036,14 @@ class BlogControllerTests {
         var ru = publish(article, RU, "Русский");
         long id = article.id();
 
-        mvc.perform(get("/blog/{id}", id)).andExpect(status().isOk())
+        mvc.perform(get(publicPath(id))).andExpect(status().isOk())
                 .andExpect(content().string(containsString("<title>Հայերեն</title>")));
         hy.changeStatus(WITHDRAWN);
         assertUnavailable(id, "hy");
         assertEmptyIndex("hy");
-        mvc.perform(get("/blog/{id}", id).param("lang", "en")).andExpect(status().isOk())
+        mvc.perform(get(publicPath(id)).param("lang", "en")).andExpect(status().isOk())
                 .andExpect(content().string(containsString("<title>English</title>")));
-        mvc.perform(get("/blog/{id}", id).param("lang", "ru")).andExpect(status().isOk())
+        mvc.perform(get(publicPath(id)).param("lang", "ru")).andExpect(status().isOk())
                 .andExpect(content().string(containsString("<title>Русский</title>")));
 
         en.changeStatus(WITHDRAWN);
@@ -1041,14 +1053,14 @@ class BlogControllerTests {
             assertEmptyIndex(lang);
         }
         en.changeStatus(PUBLISHED);
-        mvc.perform(get("/blog/{id}", id).param("lang", "en")).andExpect(status().isOk())
+        mvc.perform(get(publicPath(id)).param("lang", "en")).andExpect(status().isOk())
                 .andExpect(content().string(containsString("<time datetime=\"2030-01-01\">2030-01-01</time>")));
     }
 
     @Test
     void shouldEscapeTitleAndSummarySanitizeBodyAndKeepTheArticleIdInLanguageLinks() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = EDITOR + "/" + id + "/translations/EN";
+        String path = translationPath(id, "EN");
         String submittedBody = """
                 <h2>Heading</h2><h3>Subheading</h3>\
                 <p><b>First</b> <i>Italic</i> <u>Under</u><br>Line 2</p>\
@@ -1066,11 +1078,11 @@ class BlogControllerTests {
         mvc.perform(get("/blog").param("lang", "en")).andExpect(status().isOk())
                 .andExpect(content().string(containsString("&lt;b&gt;Title&lt;/b&gt;</a>")))
                 .andExpect(content().string(containsString("<p>&lt;i&gt;Summary&lt;/i&gt;</p>")));
-        mvc.perform(get("/blog/{id}", id).param("lang", "en")).andExpect(status().isOk())
+        mvc.perform(get(publicPath(id)).param("lang", "en")).andExpect(status().isOk())
                 .andExpect(content().string(containsString("<title>&lt;b&gt;Title&lt;/b&gt;</title>")))
-                .andExpect(content().string(containsString("href=\"/blog/" + id + "?lang=hy\"")))
-                .andExpect(content().string(containsString("href=\"/blog/" + id + "?lang=en\"")))
-                .andExpect(content().string(containsString("href=\"/blog/" + id + "?lang=ru\"")))
+                .andExpect(content().string(containsString("href=\"/blog/" + publicId(id) + "?lang=hy\"")))
+                .andExpect(content().string(containsString("href=\"/blog/" + publicId(id) + "?lang=en\"")))
+                .andExpect(content().string(containsString("href=\"/blog/" + publicId(id) + "?lang=ru\"")))
                 .andExpect(content().string(containsString("<h2>Heading</h2><h3>Subheading</h3>")))
                 .andExpect(content().string(containsString("<p><strong>First</strong> <em>Italic</em> <u>Under</u><br>Line 2</p>")))
                 .andExpect(content().string(containsString("<ul><li>Bullet</li></ul><ol><li>Number</li></ol>")))
@@ -1096,7 +1108,7 @@ class BlogControllerTests {
 
     @Test
     void shouldRequireEditorRoleForEveryReadAndWriteAndCsrfForWrites() throws Exception {
-        String shared = EDITOR + "/" + articles.save(new BlogArticle(DATE)).id();
+        String shared = editorPath(articles.save(new BlogArticle(DATE)).id());
         String copy = shared + "/translations/EN";
         for (String path : List.of(EDITOR, EDITOR + "/new", shared, copy)) {
             assertEditorAccess(get(path), get(path), get(path), get(path));
@@ -1108,6 +1120,41 @@ class BlogControllerTests {
                 mvc.perform(post(path).with(user(login))).andExpect(status().isForbidden());
             }
         }
+    }
+
+    @Test
+    void shouldUsePublicUuidForEditorLinksAndRejectNumericArticleUrls() throws Exception {
+        var article = articles.save(new BlogArticle(DATE));
+        String shared = editorPath(article.id());
+        var listing = Jsoup.parse(mvc.perform(get(EDITOR).with(user("editor")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(listing.select("a[href^=/staff/editor/blog/]").eachAttr("href"))
+                .containsExactly(EDITOR + "/new", shared);
+
+        var editPage = Jsoup.parse(mvc.perform(get(shared).with(user("editor")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(requireNonNull(editPage.selectFirst("form[data-cover-form]")).attr("action")).isEqualTo(shared);
+        assertThat(editPage.select("input[type=hidden]").eachAttr("value"))
+                .doesNotContain(Long.toString(article.id()));
+        assertThat(editPage.select("nav.editor-actions a").eachAttr("href"))
+                .containsExactly(shared + "/translations/HY", shared + "/translations/EN",
+                        shared + "/translations/RU", shared + "/delete");
+        var translationPage = Jsoup.parse(mvc.perform(get(shared + "/translations/EN").with(user("editor"))
+                        .param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(requireNonNull(translationPage.selectFirst("form[method=post]")).attr("action"))
+                .isEqualTo(shared + "/translations/EN");
+        assertThat(translationPage.select("input[type=hidden]").eachAttr("value"))
+                .doesNotContain(Long.toString(article.id()));
+        assertThat(translationPage.select("a[href]").eachAttr("href")).contains(shared);
+        var deletePreview = Jsoup.parse(mvc.perform(get(shared + "/delete").with(user("editor")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(requireNonNull(deletePreview.selectFirst("form[method=post]")).attr("action"))
+                .isEqualTo(shared + "/delete");
+        assertThat(deletePreview.select("a[href]").eachAttr("href")).contains(shared);
+
+        mvc.perform(get(EDITOR + "/" + article.id()).with(user("editor"))).andExpect(status().isNotFound());
+        mvc.perform(get("/blog/" + article.id())).andExpect(status().isNotFound());
     }
 
     private void assertEditorAccess(MockHttpServletRequestBuilder guest, MockHttpServletRequestBuilder agent,
@@ -1122,14 +1169,17 @@ class BlogControllerTests {
     }
 
     @Test
-    void shouldCreatePublishWithdrawAndRepublishAtTheSameArticleId() throws Exception {
+    void shouldCreatePublishWithdrawAndRepublishAtTheSamePublicUuid() throws Exception {
         mvc.perform(submit(EDITOR)).andExpect(status().isOk())
                 .andExpect(content().string(containsString("This field is required.")));
         mvc.perform(submit(EDITOR).param("articleDate", "invalid")).andExpect(status().isOk())
                 .andExpect(content().string(containsString("Enter a valid article date.")));
         String shared = mvc.perform(submit(EDITOR).param("articleDate", DATE.toString()))
                 .andExpect(status().isFound()).andReturn().getResponse().getRedirectedUrl();
-        long id = Long.parseLong(shared.substring(EDITOR.length() + 1));
+        UUID publicId = UUID.fromString(shared.substring(EDITOR.length() + 1));
+        assertThat(publicId.version()).isEqualTo(4);
+        long id = articles.findByPublicId(publicId).orElseThrow().id();
+        assertThat(shared).isEqualTo(editorPath(id));
         mvc.perform(get(EDITOR).with(user("editor"))).andExpect(status().isOk())
                 .andExpect(content().string(containsString("href=\"" + shared + "\"")));
         assertVisibility(id);
@@ -1156,13 +1206,21 @@ class BlogControllerTests {
         assertVisibility(id);
         transition(en, "publish");
         assertVisibility(id, "en");
+
+        saveCompleteCopy(en, revision(en), "Revised English article");
+        String updatedDate = DATE.plusDays(2).toString();
+        mvc.perform(submit(shared).param("revision", revision(shared)).param("articleDate", updatedDate))
+                .andExpect(redirectedUrl(shared));
+        var updatedArticle = articles.findByPublicId(publicId).orElseThrow();
+        assertThat(updatedArticle.publicId()).isEqualTo(publicId);
+        assertThat(updatedArticle.articleDate()).isEqualTo(LocalDate.parse(updatedDate));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"title", "summary", "body"})
     void shouldRejectMissingAndWhitespaceOnlyPublicationFields(String missing) throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = EDITOR + "/" + id + "/translations/EN";
+        String path = translationPath(id, "EN");
         for (String blank : List.of("", " \t\r\n")) {
             var save = submit(path).param("revision", revision(path));
             for (String field : List.of("title", "summary", "body")) {
@@ -1184,7 +1242,7 @@ class BlogControllerTests {
     @Test
     void shouldKeepFirstSaveAndRedisplayTheStaleFormWithItsOriginalRevision() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = EDITOR + "/" + id + "/translations/EN";
+        String path = translationPath(id, "EN");
         String original = revision(path);
         saveCompleteCopy(path, original, "Winning title");
         mvc.perform(submit(path).param("revision", original).param("title", "Losing title")
@@ -1203,7 +1261,7 @@ class BlogControllerTests {
     @Test
     void shouldRejectPublishFromBeforeACopyEditAndKeepTheWinningDraft() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = EDITOR + "/" + id + "/translations/EN";
+        String path = translationPath(id, "EN");
         saveCompleteCopy(path, revision(path), "Initial draft");
         String original = revision(path);
         saveCompleteCopy(path, original, "Edited draft");
@@ -1219,7 +1277,7 @@ class BlogControllerTests {
     @ValueSource(strings = {"2030-01-03", "", "invalid"})
     void shouldPreserveTheSubmittedDateWhenASharedEditIsStale(String losingDate) throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = EDITOR + "/" + id;
+        String path = editorPath(id);
         String original = revision(path);
         String winningDate = DATE.plusDays(1).toString();
         mvc.perform(submit(path).param("revision", original).param("articleDate", winningDate))
@@ -1241,7 +1299,9 @@ class BlogControllerTests {
         String createdPath = mvc.perform(post(EDITOR).with(user(creatorLogin)).with(csrf())
                         .cookie(new Cookie("language", "en")).param("articleDate", DATE.toString()))
                 .andExpect(status().isFound()).andReturn().getResponse().getRedirectedUrl();
-        long createdId = Long.parseLong(createdPath.substring(EDITOR.length() + 1));
+        UUID publicId = UUID.fromString(createdPath.substring(EDITOR.length() + 1));
+        assertThat(publicId.version()).isEqualTo(4);
+        long createdId = articles.findByPublicId(publicId).orElseThrow().id();
         saveCompleteCopy(createdPath + "/translations/EN", revision(createdPath + "/translations/EN"), "Authored post");
 
         staffService.disable(creatorLogin);
@@ -1254,7 +1314,7 @@ class BlogControllerTests {
 
         // Historical unknown creator fallback.
         long historicalId = articles.save(new BlogArticle(DATE)).id();
-        for (String path : List.of(EDITOR + "/" + historicalId, EDITOR + "/" + historicalId + "/delete")) {
+        for (String path : List.of(editorPath(historicalId), editorPath(historicalId) + "/delete")) {
             mvc.perform(get(path).param("lang", "en").with(user("editor")))
                     .andExpect(status().isOk())
                     .andExpect(content().string(containsString("Unknown creator (historical record)")));
@@ -1298,13 +1358,13 @@ class BlogControllerTests {
         legacy.changeStatus(PUBLISHED);
         translations.save(legacy);
 
-        mvc.perform(get("/blog/{id}", article.id()).param("lang", "en"))
+        mvc.perform(get(publicPath(article.id())).param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(
                         "<p>&lt;b&gt;Literal&lt;/b&gt; &amp; &lt;script&gt;x&lt;/script&gt;<br>Line 2</p>")))
                 .andExpect(content().string(not(containsString("injected()"))));
 
-        mvc.perform(get(EDITOR + "/" + article.id() + "/translations/EN").with(user("editor")).param("lang", "en"))
+        mvc.perform(get(translationPath(article.id(), "EN")).with(user("editor")).param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(
                         "&lt;p&gt;&amp;lt;b&amp;gt;Literal&amp;lt;/b&amp;gt; &amp;amp; &amp;lt;script&amp;gt;x&amp;lt;/script&amp;gt;&lt;br&gt;Line 2&lt;/p&gt;</textarea>")))
@@ -1314,7 +1374,7 @@ class BlogControllerTests {
     @Test
     void shouldRejectBlankHtmlPublicationAndUseSanitizedBodyOnStaleAndHtmxRedisplay() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = EDITOR + "/" + id + "/translations/EN";
+        String path = translationPath(id, "EN");
 
         // Blank HTML cannot publish.
         mvc.perform(submit(path).param("revision", revision(path))
@@ -1345,7 +1405,7 @@ class BlogControllerTests {
                 .andExpect(status().isOk())
                 .andExpect(model().attribute("errorFields", List.of("body")))
                 .andExpect(content().string(not(containsString("bad()"))));
-        mvc.perform(get("/blog/{id}", id).param("lang", "en"))
+        mvc.perform(get(publicPath(id)).param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("<p>Visible copy</p>")));
 
@@ -1371,7 +1431,7 @@ class BlogControllerTests {
     @Test
     void shouldPreviewAndSaveMixedInlineBatchInSelectionOrder() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = EDITOR + "/" + id + "/translations/EN";
+        String path = translationPath(id, "EN");
         String original = revision(path);
         var first = inlineImageFile("first.png", Color.RED);
         var duplicate = new MockMultipartFile("inlineImage", "duplicate.png", "image/png", first.getBytes());
@@ -1408,7 +1468,7 @@ class BlogControllerTests {
     @Test
     void shouldSaveValidFileBesideAnOversizedFileWithinTheRequestLimit() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = EDITOR + "/" + id + "/translations/EN";
+        String path = translationPath(id, "EN");
         String original = revision(path);
         var oversized = new MockMultipartFile("inlineImage", "large.png", "image/png",
                 new byte[5 * 1024 * 1024 + 1]);
@@ -1433,7 +1493,7 @@ class BlogControllerTests {
     @Test
     void shouldRejectBatchesLargerThanFiveWithoutProcessingOrSavingFiles() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = EDITOR + "/" + id + "/translations/EN";
+        String path = translationPath(id, "EN");
         String original = revision(path);
         List<MockMultipartFile> files = List.of(
                 inlineImageFile("one.png", Color.RED),
@@ -1453,7 +1513,7 @@ class BlogControllerTests {
     @Test
     void shouldKeepInvalidFilesFromConsumingTheRemainingBatchCapacity() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = EDITOR + "/" + id + "/translations/EN";
+        String path = translationPath(id, "EN");
         var validFiles = new ArrayList<MockMultipartFile>();
         for (int index = 0; index < 11; index++) {
             validFiles.add(inlineImageFile("image-" + index + ".png",
@@ -1508,7 +1568,7 @@ class BlogControllerTests {
     @Test
     void shouldRejectTheWholeBatchWhenItsRevisionChangesAfterPreview() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = EDITOR + "/" + id + "/translations/EN";
+        String path = translationPath(id, "EN");
         String original = revision(path);
         List<MockMultipartFile> files = List.of(inlineImageFile("first.png", Color.RED),
                 inlineImageFile("second.png", Color.BLUE));
@@ -1527,7 +1587,7 @@ class BlogControllerTests {
     @Test
     void shouldPreviewInlineUploadAndPublishOnlyTheReferencedImageWithLocalizedText() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = EDITOR + "/" + id + "/translations/EN";
+        String path = translationPath(id, "EN");
         String original = revision(path);
         var previewResponse = mvc.perform(multipart(path + "/inline-image").file(inlineImageFile())
                         .param("revision", original).param("title", "Article title")
@@ -1584,7 +1644,7 @@ class BlogControllerTests {
                 .andExpect(status().isConflict()).andExpect(content().string(containsString("Stale title")));
 
         long otherId = articles.save(new BlogArticle(DATE)).id();
-        String otherPath = EDITOR + "/" + otherId + "/translations/EN";
+        String otherPath = translationPath(otherId, "EN");
         String foreignBody = "<p>Other article text.</p><p>" + marker + "</p>";
         var foreignResponse = mvc.perform(submit(otherPath).param("revision", revision(otherPath))
                         .param("title", "Other title").param("summary", "Other summary").param("body", foreignBody))
@@ -1608,7 +1668,7 @@ class BlogControllerTests {
         mvc.perform(submit(path + "/publish").param("revision", revision(path)))
                 .andExpect(redirectedUrl(path));
 
-        var articlePage = Jsoup.parse(mvc.perform(get("/blog/{id}", id).param("lang", "en"))
+        var articlePage = Jsoup.parse(mvc.perform(get(publicPath(id)).param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
         Element renderedImage = requireNonNull(articlePage.selectFirst(".rich-text-figure img"));
         assertThat(renderedImage.attr("alt")).isEqualTo("A mountain at sunrise");
@@ -1630,7 +1690,7 @@ class BlogControllerTests {
     @Test
     void shouldRenderLocalizedSourceEditorWithBootstrapOutsideSwapTarget() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = EDITOR + "/" + id + "/translations/EN";
+        String path = translationPath(id, "EN");
         long imageId = addGalleryImage(id, 1);
 
         for (String lang : List.of("hy", "en", "ru")) {
@@ -1691,7 +1751,7 @@ class BlogControllerTests {
     @Test
     void shouldReorderAFullGalleryWithoutSavingDraftCopyAndKeepTheNewRevisionUsable() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = EDITOR + "/" + id + "/translations/EN";
+        String path = translationPath(id, "EN");
         saveCompleteCopy(path, revision(path), "Saved title");
         var gallery = new java.util.ArrayList<Long>();
         for (int index = 1; index <= 12; index++) {
@@ -1722,8 +1782,8 @@ class BlogControllerTests {
     @Test
     void shouldRecheckReferencesOnDeleteAndKeepPendingCaptionsThroughCancellation() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = EDITOR + "/" + id + "/translations/EN";
-        String sibling = EDITOR + "/" + id + "/translations/RU";
+        String path = translationPath(id, "EN");
+        String sibling = translationPath(id, "RU");
         long target = addGalleryImage(id, 1);
         long other = addGalleryImage(id, 2);
         String marker = "<p>[image:" + target + "]</p>";
@@ -1809,14 +1869,32 @@ class BlogControllerTests {
                 .andExpect(redirectedUrl(path));
     }
 
+    private UUID publicId(long id) {
+        return articles.findById(id).orElseThrow().publicId();
+    }
+
+    private String editorPath(long id) {
+        return EDITOR + "/" + publicId(id);
+    }
+
+    private String translationPath(long id, String language) {
+        return editorPath(id) + "/translations/" + language;
+    }
+
+    private String publicPath(long id) {
+        return "/blog/" + publicId(id);
+    }
+
     private void assertVisibility(long id, String... visible) throws Exception {
+        BlogArticle article = articles.findById(id).orElseThrow();
         for (String lang : List.of("hy", "en", "ru")) {
             if (List.of(visible).contains(lang)) {
                 String title = lang.equals("en") ? "English article" : "Russian article";
                 mvc.perform(get("/blog").param("lang", lang)).andExpect(status().isOk())
                         .andExpect(model().attribute("articles",
-                                List.of(new BlogService.ArticleCard(id, title, title + " summary", DATE))));
-                mvc.perform(get("/blog/{id}", id).param("lang", lang)).andExpect(status().isOk())
+                                List.of(new BlogService.ArticleCard(article.publicId(), article.id(), title,
+                                        title + " summary", article.articleDate(), null))));
+                mvc.perform(get(publicPath(id)).param("lang", lang)).andExpect(status().isOk())
                         .andExpect(content().string(containsString(title + " body")))
                         .andExpect(content().string(containsString("datetime=\"" + DATE + "\"")));
             } else {
@@ -1833,11 +1911,17 @@ class BlogControllerTests {
     }
 
     private BlogService.ArticleCard card(BlogArticle article, String title) {
-        return new BlogService.ArticleCard(article.id(), title, title + " summary", article.articleDate());
+        return new BlogService.ArticleCard(article.publicId(), article.id(), title, title + " summary",
+                article.articleDate(), null);
     }
 
     private void assertUnavailable(long id, String lang) throws Exception {
-        var response = mvc.perform(get("/blog/{id}", id).param("lang", lang))
+        UUID publicId = articles.findById(id).map(BlogArticle::publicId).orElse(new UUID(0, 0));
+        assertUnavailable(publicId, lang);
+    }
+
+    private void assertUnavailable(UUID publicId, String lang) throws Exception {
+        var response = mvc.perform(get("/blog/{publicId}", publicId).param("lang", lang))
                 .andExpect(status().isNotFound())
                 .andExpect(cookie().value("language", lang))
                 .andReturn().getResponse();

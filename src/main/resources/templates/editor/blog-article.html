@@ -1,5 +1,5 @@
 <!doctype html>
-<html th:replace="~{editor/layout :: page(${article == null} ? #{editor.blog.new} : #{editor.blog.identifier(${article.id()})}, ~{::section})}"
+<html th:replace="~{editor/layout :: page(${article == null} ? #{editor.blog.new} : #{editor.blog.identifier(${article.publicId()})}, ~{::section})}"
       xmlns:th="http://www.thymeleaf.org">
 <section class="space-y-4">
     <a class="underline" th:href="@{/staff/editor/blog}" th:text="#{editor.blog}"></a>
@@ -26,7 +26,7 @@
     </p>
     <nav class="editor-actions" th:aria-label="#{editor.blog.translations}" th:if="${article != null}">
         <a class="underline" th:each="language : ${languages}"
-           th:href="@{/staff/editor/blog/{id}/translations/{language}(id=${article.id()},language=${language.name()})}"
+           th:href="@{/staff/editor/blog/{id}/translations/{language}(id=${article.publicId()},language=${language.name()})}"
            th:text="#{editor.translation.language(#{${'language.' + #strings.toLowerCase(language.name())}})}"></a>
         <a class="underline" th:href="@{${deletePath}}" th:text="#{editor.delete.action}"></a>
     </nav>

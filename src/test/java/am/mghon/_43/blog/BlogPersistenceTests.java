@@ -20,6 +20,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -116,6 +117,10 @@ class BlogPersistenceTests {
         return editor.translationPreview(id, language).revision();
     }
 
+    private UUID publicId(long id) {
+        return articles.findById(id).orElseThrow().publicId();
+    }
+
     private long publish(LocalDate date) {
         long id = editor.create(date);
         editor.saveTranslation(id, EN, MISSING, COPY);
@@ -129,24 +134,24 @@ class BlogPersistenceTests {
         long first = publish(DATE);
         long id = publish(DATE);
         editor.saveTranslation(id, HY, MISSING, new Copy(null, null, null));
-        assertThat(blog.list(Locale.ENGLISH)).extracting(BlogService.ArticleCard::id)
-                .containsSubsequence(id, first, older);
+        assertThat(blog.list(Locale.ENGLISH)).extracting(BlogService.ArticleCard::publicId)
+                .containsSubsequence(publicId(id), publicId(first), publicId(older));
         for (String lang : List.of("hy", "ru")) {
             var locale = Locale.forLanguageTag(lang);
-            assertThat(blog.detail(id, locale)).isEmpty();
-            assertThat(blog.list(locale)).extracting(BlogService.ArticleCard::id).doesNotContain(id);
+            assertThat(blog.detail(publicId(id), locale)).isEmpty();
+            assertThat(blog.list(locale)).extracting(BlogService.ArticleCard::publicId).doesNotContain(publicId(id));
         }
-        assertThat(blog.detail(-1, Locale.ENGLISH)).isEmpty();
+        assertThat(blog.detail(new UUID(0, 0), Locale.ENGLISH)).isEmpty();
         String original = editor.sharedPreview(id).revision();
         assertThatThrownBy(() -> editor.updateShared(id, original, null)).hasMessage("INVALID_VALUE");
         editor.updateShared(id, original, DATE.plusDays(1));
         assertThatThrownBy(() -> editor.updateShared(id, original, DATE)).hasMessage("STALE_EDIT");
         editor.transition(id, EN, revision(id, EN), WITHDRAWN);
-        assertThat(blog.detail(id, Locale.ENGLISH)).isEmpty();
-        assertThat(blog.list(Locale.ENGLISH)).extracting(BlogService.ArticleCard::id).doesNotContain(id);
+        assertThat(blog.detail(publicId(id), Locale.ENGLISH)).isEmpty();
+        assertThat(blog.list(Locale.ENGLISH)).extracting(BlogService.ArticleCard::publicId).doesNotContain(publicId(id));
         editor.transition(id, EN, revision(id, EN), PUBLISHED);
-        assertThat(blog.detail(id, Locale.ENGLISH)).contains(
-                new BlogService.ArticleDetail(id, EN, COPY.title(), DATE.plusDays(1), COPY.body()));
+        assertThat(blog.detail(publicId(id), Locale.ENGLISH)).contains(
+                new BlogService.ArticleDetail(publicId(id), id, EN, COPY.title(), DATE.plusDays(1), COPY.body()));
     }
 
     @ParameterizedTest
@@ -197,7 +202,7 @@ class BlogPersistenceTests {
         assertThat(editor.translationPreview(id, EN).values().orElseThrow().copy().body()).isEqualTo(expected);
 
         editor.transition(id, EN, revision(id, EN), PUBLISHED);
-        assertThat(blog.detail(id, Locale.ENGLISH).orElseThrow().body()).isEqualTo(expected);
+        assertThat(blog.detail(publicId(id), Locale.ENGLISH).orElseThrow().body()).isEqualTo(expected);
 
         assertThatThrownBy(() -> editor.saveTranslation(id, EN, revision(id, EN),
                 new Copy("Rich", "Summary", "<p>&nbsp;</p><p><br></p>")))
@@ -205,7 +210,7 @@ class BlogPersistenceTests {
                     assertThat(error.code()).isEqualTo(REQUIRED_FOR_PUBLICATION);
                     assertThat(error.fields()).containsExactly("body");
                 });
-        assertThat(blog.detail(id, Locale.ENGLISH).orElseThrow().body()).isEqualTo(expected);
+        assertThat(blog.detail(publicId(id), Locale.ENGLISH).orElseThrow().body()).isEqualTo(expected);
 
         long blankDraftId = editor.create(DATE);
         editor.saveTranslation(blankDraftId, HY, MISSING, new Copy("Draft", "Summary", "<p><br></p>"));
@@ -229,7 +234,7 @@ class BlogPersistenceTests {
         editor.saveTranslation(id, RU, MISSING, russian);
         editor.transition(id, EN, revision(id, EN), PUBLISHED);
 
-        assertThat(blog.detail(id, Locale.ENGLISH).orElseThrow().body()).isEqualTo(body);
+        assertThat(blog.detail(publicId(id), Locale.ENGLISH).orElseThrow().body()).isEqualTo(body);
         assertThat(editor.translationPreview(id, EN).values()).contains(new TranslationValues(PUBLISHED, english));
         assertThat(editor.translationPreview(id, HY).values()).contains(new TranslationValues(DRAFT, armenian));
         assertThat(editor.translationPreview(id, RU).values()).contains(new TranslationValues(DRAFT, russian));

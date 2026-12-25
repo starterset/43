@@ -192,6 +192,12 @@ public class BlogEditorService {
     }
 
     @Transactional(readOnly = true)
+    long internalId(UUID publicId) {
+        return articles.findByPublicId(publicId).map(BlogArticle::id)
+                .orElseThrow(() -> new CatalogEditException(NOT_FOUND));
+    }
+
+    @Transactional(readOnly = true)
     String creatorLogin(long id) {
         BlogArticle article = articles.findById(id).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
         return article.createdBy() == null ? null : article.createdBy().login();

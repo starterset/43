@@ -36,6 +36,10 @@ public class CoverEditor {
                 || published.stream().anyMatch(text -> text.altText().isBlank()));
     }
 
+    public void discardOwnerPreviews(String editor, long owner) {
+        confirmation.discardOwner(editor, owner);
+    }
+
     public Optional<Review> reviewCreation(String scope, Form form, BindingResult binding, Object values,
                                            String action, String principal, Model model, HttpServletResponse response) {
         UUID formId = form.coverFormId() == null ? UUID.randomUUID() : form.coverFormId();

@@ -17,6 +17,7 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.security.Principal;
@@ -33,7 +34,7 @@ import static am.mghon._43.catalog.TranslationStatus.WITHDRAWN;
 @RequestMapping(BlogEditorController.ROOT)
 class BlogEditorController {
     static final String ROOT = "/staff/editor/blog";
-    private static final String TRANSLATION_PATH = "/{id}/translations/{language}";
+    private static final String TRANSLATION_PATH = "/{publicId}/translations/{language}";
 
     private final BlogEditorService editor;
     private final CoverEditor covers;
@@ -65,11 +66,11 @@ class BlogEditorController {
         model.addAttribute("errorFields", error.fields());
     }
 
-    private static String sharedPath(long id) {
-        return ROOT + "/" + id;
+    private String sharedPath(long id) {
+        return ROOT + "/" + editor.article(id).publicId();
     }
 
-    private static String translationPath(long id, TourLanguage language) {
+    private String translationPath(long id, TourLanguage language) {
         return sharedPath(id) + "/translations/" + language.name();
     }
 
@@ -112,19 +113,21 @@ class BlogEditorController {
         return sharedPage(null, model);
     }
 
-    @GetMapping("/{id}")
-    String editShared(@PathVariable long id, Model model) {
+    @GetMapping("/{publicId}")
+    String editShared(@PathVariable UUID publicId, Model model) {
+        long id = editor.internalId(publicId);
         var preview = editor.sharedPreview(id);
         model.addAttribute("form", new Shared(preview.article().articleDate(), preview.revision(), null, null, null, null));
         covers.showCurrent(preview.cover(), model);
         return sharedPage(preview.article(), model);
     }
 
-    @PostMapping({"/{id}", "/{id}/media/cover", "/{id}/media/cover/{operation:remove}"})
-    String updateShared(@PathVariable long id, @PathVariable(required = false) String operation,
+    @PostMapping({"/{publicId}", "/{publicId}/media/cover", "/{publicId}/media/cover/{operation:remove}"})
+    String updateShared(@PathVariable UUID publicId, @PathVariable(required = false) String operation,
                         @Valid @ModelAttribute("form") Shared form, BindingResult binding,
                         @RequestParam(required = false) String coverAction,
                         Principal principal, Model model, HttpServletResponse response) {
+        long id = editor.internalId(publicId);
         String creator = principal.getName();
         SharedPreview current;
         try {
@@ -145,16 +148,19 @@ class BlogEditorController {
         return sharedPage(current.article(), model);
     }
 
-    @GetMapping("/{id}/delete")
-    String confirmDelete(@PathVariable long id, Locale locale, Model model) {
+    @GetMapping("/{publicId}/delete")
+    String confirmDelete(@PathVariable UUID publicId, Locale locale, Model model) {
+        long id = editor.internalId(publicId);
         DeletePreview preview = editor.deletePreview(id, TourLanguage.fromLocale(locale));
         return deletePage(id, preview, model);
     }
 
-    @PostMapping("/{id}/delete")
-    String delete(@PathVariable long id,
+    @PostMapping("/{publicId}/delete")
+    String delete(@PathVariable UUID publicId,
                   @Valid @ModelAttribute("form") DeleteConfirmationForm form,
-                  BindingResult binding, Locale locale, Model model, HttpServletResponse response) {
+                  BindingResult binding, Locale locale, Principal principal, Model model,
+                  HttpServletResponse response) {
+        long id = editor.internalId(publicId);
         if (binding.hasErrors()) {
             response.setStatus(HttpStatus.CONFLICT.value());
             model.addAttribute("domainError", "editor.delete.stale");
@@ -162,6 +168,7 @@ class BlogEditorController {
         } else {
             try {
                 editor.delete(id, form.revision());
+                covers.discardOwnerPreviews(principal.getName(), id);
                 return "redirect:" + ROOT;
             } catch (CatalogEditException error) {
                 if (error.code() == NOT_FOUND) {
@@ -200,15 +207,17 @@ class BlogEditorController {
     }
 
     @GetMapping(TRANSLATION_PATH)
-    String editTranslation(@PathVariable long id, @PathVariable TourLanguage language, Principal principal,
+    String editTranslation(@PathVariable UUID publicId, @PathVariable TourLanguage language, Principal principal,
                            HttpSession session, Model model) {
+        long id = editor.internalId(publicId);
         return translationPage(id, language, principal, session, model);
     }
 
     @PostMapping(TRANSLATION_PATH)
-    String saveTranslation(@PathVariable long id, @PathVariable TourLanguage language,
+    String saveTranslation(@PathVariable UUID publicId, @PathVariable TourLanguage language,
                            @Valid @ModelAttribute("form") Translation form, BindingResult binding,
                            Principal principal, HttpSession session, Model model, HttpServletResponse response) {
+        long id = editor.internalId(publicId);
         if (!binding.hasErrors()) {
             try {
                 var conflicts = captionConflicts.updateInput(session, principal.getName(), MediaService.CoverOwner.ARTICLE,
@@ -236,11 +245,12 @@ class BlogEditorController {
     }
 
     @PostMapping(TRANSLATION_PATH + "/media/{imageId}/replace")
-    String replaceBodyImage(@PathVariable long id, @PathVariable TourLanguage language, @PathVariable long imageId,
+    String replaceBodyImage(@PathVariable UUID publicId, @PathVariable TourLanguage language, @PathVariable long imageId,
                             @Valid @ModelAttribute("form") Translation form, BindingResult binding,
                             @Valid @ModelAttribute("bodyReplacement") BodyReplacementForm replacement,
                             BindingResult replacementBinding, Principal principal, HttpSession session,
                             Model model, HttpServletResponse response) {
+        long id = editor.internalId(publicId);
         response.setHeader("Cache-Control", "private, no-store");
         model.addAttribute("bodyReplacementImageId", imageId);
         if (binding.hasErrors() || replacementBinding.hasErrors()) {
@@ -318,7 +328,7 @@ class BlogEditorController {
     }
 
     @PostMapping(TRANSLATION_PATH + "/inline-image")
-    String uploadBodyImage(@PathVariable long id, @PathVariable TourLanguage language,
+    String uploadBodyImage(@PathVariable UUID publicId, @PathVariable TourLanguage language,
                            @Valid @ModelAttribute("form") Translation form, BindingResult binding,
                            @RequestParam(name = "inlineImage", required = false) List<MultipartFile> inlineImageFiles,
                            @RequestParam(required = false) String inlineImageAlt,
@@ -327,6 +337,7 @@ class BlogEditorController {
                            @RequestParam(required = false) String inlineImageAction,
                            @RequestHeader(name = "HX-Request", defaultValue = "false") boolean htmx,
                            Principal principal, HttpSession session, Model model, HttpServletResponse response) {
+        long id = editor.internalId(publicId);
         response.setHeader("Cache-Control", "private, no-store");
         model.addAttribute("inlineImageAlt", inlineImageAlt == null ? "" : inlineImageAlt);
         model.addAttribute("inlineImageCaption", inlineImageCaption == null ? "" : inlineImageCaption);
@@ -373,7 +384,7 @@ class BlogEditorController {
     }
 
     @PostMapping(TRANSLATION_PATH + "/gallery/{imageId}/{action}")
-    String manageGallery(@PathVariable long id, @PathVariable TourLanguage language, @PathVariable long imageId,
+    String manageGallery(@PathVariable UUID publicId, @PathVariable TourLanguage language, @PathVariable long imageId,
                          @PathVariable GalleryAction action, @ModelAttribute("form") Translation form,
                          BindingResult binding, @RequestParam(required = false) String galleryConfirmation,
                          @RequestParam(required = false) String inlineImageAlt,
@@ -382,6 +393,7 @@ class BlogEditorController {
                          HttpSession session,
                          @RequestHeader(name = "HX-Request", defaultValue = "false") boolean htmx,
                          Model model, HttpServletResponse response) {
+        long id = editor.internalId(publicId);
         response.setHeader("Cache-Control", "private, no-store");
         if (!binding.hasErrors()) {
             try {
@@ -429,9 +441,10 @@ class BlogEditorController {
     }
 
     @PostMapping(TRANSLATION_PATH + "/{action:publish|withdraw}")
-    String transition(@PathVariable long id, @PathVariable TourLanguage language, @PathVariable String action,
+    String transition(@PathVariable UUID publicId, @PathVariable TourLanguage language, @PathVariable String action,
                       @Valid @ModelAttribute("transition") Transition form, BindingResult binding,
                       Principal principal, HttpSession session, Model model, HttpServletResponse response) {
+        long id = editor.internalId(publicId);
         if (!binding.hasErrors()) {
             try {
                 editor.transition(id, language, form.revision(), "publish".equals(action) ? PUBLISHED : WITHDRAWN);
@@ -489,7 +502,7 @@ class BlogEditorController {
                     RichText.sanitize(submitted.body()), submitted.revision(), submitted.inlineAltTexts(),
                     submitted.inlineCaptions(), submitted.captionConflictChoices()));
         }
-        model.addAttribute("templateId", id);
+        model.addAttribute("templateId", editor.article(id).publicId());
         model.addAttribute("templatePath", sharedPath(id));
         model.addAttribute("templateLabel", "editor.blog.identifier");
         model.addAttribute("copyFields", List.of("summary", "body"));
@@ -526,6 +539,14 @@ class BlogEditorController {
         if (error.code() != NOT_FOUND) {
             throw error;
         }
+        response.setStatus(HttpStatus.NOT_FOUND.value());
+        model.addAttribute("path", ROOT);
+        model.addAttribute("domainError", "editor.error.NOT_FOUND");
+        return "editor/blog";
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    String missingReference(Model model, HttpServletResponse response) {
         response.setStatus(HttpStatus.NOT_FOUND.value());
         model.addAttribute("path", ROOT);
         model.addAttribute("domainError", "editor.error.NOT_FOUND");

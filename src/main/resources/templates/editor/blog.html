@@ -6,8 +6,8 @@
     <p th:if="${articles != null and #lists.isEmpty(articles)}" th:text="#{editor.blog.empty}"></p>
     <ul class="space-y-2">
         <li class="editor-row" th:each="article : ${articles}">
-            <a class="underline" th:href="@{/staff/editor/blog/{id}(id=${article.id()})}"
-               th:text="#{editor.blog.row(${article.id()},${article.articleDate()})}"></a>
+            <a class="underline" th:href="@{/staff/editor/blog/{id}(id=${article.publicId()})}"
+               th:text="#{editor.blog.row(${article.publicId()},${article.articleDate()})}"></a>
         </li>
     </ul>
 </section>

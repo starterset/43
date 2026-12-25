@@ -13,8 +13,8 @@ import java.util.Optional;
 
 interface BlogTranslationRepository extends JpaRepository<BlogTranslation, Long> {
     @Query("""
-            select new am.mghon._43.blog.BlogService$ArticleCard(article.id, translation.title,
-                    translation.summary, article.articleDate)
+            select new am.mghon._43.blog.BlogService$ArticleCard(article.publicId, article.id, translation.title,
+                    translation.summary, article.articleDate, null)
             from BlogTranslation translation join translation.article article
             where translation.language = :language and translation.status = :status
             order by article.articleDate desc, article.id desc

@@ -24,6 +24,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import java.awt.image.BufferedImage;
 import java.time.Instant;
 import java.util.Set;
+import java.util.UUID;
 
 import static am.mghon._43.catalog.TourLanguage.EN;
 import static am.mghon._43.catalog.TourLanguage.RU;
@@ -72,8 +73,10 @@ class MediaMigrationTests {
         properties.add("spring.datasource.password", postgres::getPassword);
     }
 
-    private static long articleId(String path) {
-        return Long.parseLong(path.substring(path.lastIndexOf('/') + 1));
+    private long articleId(String path) {
+        UUID publicId = UUID.fromString(path.substring(path.lastIndexOf('/') + 1));
+        return em.createQuery("select article.id from BlogArticle article where article.publicId = :publicId", Long.class)
+                .setParameter("publicId", publicId).getSingleResult();
     }
 
     @BeforeEach
