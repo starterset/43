@@ -18,13 +18,10 @@ import java.util.UUID;
 @Transactional(readOnly = true)
 public class ServiceShowcaseService {
     private final ServiceTranslationRepository translations;
-    private final ServiceTemplateRepository templates;
     private final MediaService media;
 
-    ServiceShowcaseService(ServiceTranslationRepository translations, ServiceTemplateRepository templates,
-                           MediaService media) {
+    ServiceShowcaseService(ServiceTranslationRepository translations, MediaService media) {
         this.translations = translations;
-        this.templates = templates;
         this.media = media;
     }
 
@@ -47,11 +44,11 @@ public class ServiceShowcaseService {
                 .toList();
     }
 
-    public Optional<ServiceDetail> detail(UUID id, Locale locale) {
-        return translations.findByTemplate_PublicIdAndLanguageAndStatus(id, TourLanguage.fromLocale(locale),
+    public Optional<ServiceDetail> detail(UUID publicId, Locale locale) {
+        return translations.findByTemplate_PublicIdAndLanguageAndStatus(publicId, TourLanguage.fromLocale(locale),
                         TranslationStatus.PUBLISHED)
-                .map(translation -> new ServiceDetail(id, translation.templateId(), translation.language(), translation.title(),
-                        RichText.sanitizeForRender(translation.description()),
+                .map(translation -> new ServiceDetail(publicId, translation.templateId(), translation.language(),
+                        translation.title(), RichText.sanitizeForRender(translation.description()),
                         RichText.sanitizeForRender(translation.callToAction())));
     }
 
