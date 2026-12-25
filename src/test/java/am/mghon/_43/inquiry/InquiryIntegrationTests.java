@@ -1189,7 +1189,9 @@ class InquiryIntegrationTests {
         String shared = mvc.perform(post(root).with(user(editor)).with(csrf())
                         .param("serviceKey", "published-journey").param("order", "0"))
                 .andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl();
-        String id = shared.substring(root.length() + 1);
+        String publicId = shared.substring(root.length() + 1);
+        long internalId = jdbc.sql("SELECT id FROM service_template WHERE public_id = :publicId")
+                .param("publicId", UUID.fromString(publicId)).query(Long.class).single();
         String translation = shared + "/translations/EN";
         String title = "Travel document assistance";
         saveServiceCopy(translation, editor, title);
@@ -1197,7 +1199,7 @@ class InquiryIntegrationTests {
                         .param("revision", serviceCopyRevision(translation, editor)))
                 .andExpect(redirectedUrl(translation));
 
-        String publicPath = "/services/" + id;
+        String publicPath = "/services/" + publicId;
         for (String language : List.of("hy", "ru")) {
             mvc.perform(get("/services").param("lang", language)).andExpect(status().isOk())
                     .andExpect(content().string(not(containsString("href=\"" + publicPath + "\""))))
@@ -1218,8 +1220,9 @@ class InquiryIntegrationTests {
         String form = mvc.perform(get(callbackLink).cookie(new Cookie("language", "ru")))
                 .andExpect(status().isOk()).andExpect(content().string(containsString(title)))
                 .andReturn().getResponse().getContentAsString();
-        String confirmation = mvc.perform(serviceRequest(formValue(form, "submissionKey"),
-                        Long.valueOf(formValue(form, "serviceId")), formValue(form, "lang")))
+        assertThat(formValue(form, "serviceId")).isEqualTo(publicId);
+        String confirmation = mvc.perform(serviceRequestByPublicId(formValue(form, "submissionKey"),
+                        UUID.fromString(formValue(form, "serviceId")), formValue(form, "lang")))
                 .andExpect(status().isSeeOther()).andReturn().getResponse().getRedirectedUrl();
         mvc.perform(get(confirmation).param("lang", "en")).andExpect(status().isOk())
                 .andExpect(content().string(containsString("An agent will follow up by email.")))
@@ -1230,14 +1233,16 @@ class InquiryIntegrationTests {
         var stored = storedSnapshots().getFirst();
         assertThat(stored.version()).isEqualTo(5);
         assertThat(renderSnapshot(stored.inquiryId(), provision("published-service-agent", "agent")))
-                .contains(title + " (#" + id + ", EN)")
+                .contains(title + " (EN)")
+                .doesNotContain(title + " (#")
                 .doesNotContain("Renamed document assistance");
     }
 
     @Test
     void shouldRefreshAnExpiredKeyInTheSelectedServiceAndFormLanguage() throws Exception {
         long selected = publishService("expired-key", TourLanguage.EN, "Service to refresh");
-        String form = mvc.perform(get("/callback").param("serviceId", Long.toString(selected)).param("lang", "en"))
+        UUID publicId = servicePublicId(selected);
+        String form = mvc.perform(get("/callback").param("serviceId", publicId.toString()).param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         String expiredKey = formValue(form, "submissionKey");
         fixClockAt(NOW.plus(Duration.ofHours(24)));
@@ -1267,7 +1272,8 @@ class InquiryIntegrationTests {
         String freshKey = formValue(refreshed, "submissionKey");
         assertThat(freshKey).isNotEqualTo(expiredKey);
         assertThat(count("inquiry")).isZero();
-        mvc.perform(serviceRequest(freshKey, Long.valueOf(formValue(refreshed, "serviceId")),
+        assertThat(formValue(refreshed, "serviceId")).isEqualTo(publicId.toString());
+        mvc.perform(serviceRequestByPublicId(freshKey, UUID.fromString(formValue(refreshed, "serviceId")),
                 formValue(refreshed, "lang"))).andExpect(status().isSeeOther());
         assertThat(service.detail(storedSnapshots().getFirst().inquiryId()).orElseThrow().snapshot().service())
                 .isEqualTo(new ServiceSelection(selected, TourLanguage.EN, "Service to refresh"));
@@ -1328,18 +1334,22 @@ class InquiryIntegrationTests {
                 .andExpect(status().isConflict());
 
         assertThat(renderSnapshot(stored.inquiryId, provision("service-agent-" + kind, "agent")))
-                .contains(title + " (#" + selected + ", " + language + ")")
+                .contains(title + " (" + language + ")")
+                .doesNotContain(title + " (#")
                 .doesNotContain("Renamed service", "Estimated package price", "Questionnaire profile");
         assertThat(entityManager.find(SnapshotRow.class, stored.inquiryId).payload).isEqualTo(stored.payload);
         assertThat(count("inquiry")).isOne();
         assertThat(count("lead_notification")).isOne();
-        verifyNoInteractions(showcase, catalog, pricing, turnstile);
+        verify(showcase, times(5)).publicId(selected);
+        verify(showcase, never()).detail(any(UUID.class), any(Locale.class));
+        verifyNoInteractions(catalog, pricing, turnstile);
     }
 
     @Test
     void shouldRejectUnavailableServiceBeforeTurnstileAndPreserveTheReservationKey() throws Exception {
         long selected = publishService("withdrawal", TourLanguage.EN, "Service to withdraw");
-        String page = mvc.perform(get("/callback").param("serviceId", Long.toString(selected)).param("lang", "en"))
+        String page = mvc.perform(get("/callback").param("serviceId", servicePublicId(selected).toString())
+                        .param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         var keyField = Pattern.compile("name=\"submissionKey\" value=\"([^\"]+)\"").matcher(page);
         assertThat(keyField.find()).isTrue();
@@ -1354,6 +1364,17 @@ class InquiryIntegrationTests {
         assertThat(count("inquiry")).isZero();
         assertThat(count("lead_notification")).isZero();
         verifyNoInteractions(turnstile);
+    }
+
+    @Test
+    void shouldRejectNumericServiceFormReferencesWithoutCreatingAnInquiry() throws Exception {
+        long selected = publishService("numeric-service-reference", TourLanguage.EN, "Service");
+        var request = serviceRequest(keys.issue(), null, "en").param("serviceId", Long.toString(selected));
+
+        mvc.perform(request).andExpect(status().isBadRequest());
+
+        assertThat(count("inquiry")).isZero();
+        verifyNoInteractions(turnstile, showcase);
     }
 
     @Test
@@ -1394,7 +1415,8 @@ class InquiryIntegrationTests {
         })).andExpect(status().isConflict());
         assertThat(count("inquiry")).isOne();
         assertThat(count("lead_notification")).isOne();
-        verifyNoInteractions(turnstile, showcase);
+        verify(showcase, times(7)).publicId(selected);
+        verifyNoInteractions(turnstile);
     }
 
     @Test
@@ -1439,7 +1461,7 @@ class InquiryIntegrationTests {
         }
         assertThat(count("inquiry")).isOne();
         assertThat(count("lead_notification")).isOne();
-        verify(showcase).detail(anyLong(), eq(Locale.ENGLISH));
+        verify(showcase).detail(any(UUID.class), eq(Locale.ENGLISH));
         verify(turnstile).verify("challenge");
     }
 
@@ -1492,17 +1514,32 @@ class InquiryIntegrationTests {
                 .param("id", id).update();
     }
 
+    private UUID servicePublicId(long id) {
+        return jdbc.sql("SELECT public_id FROM service_template WHERE id = :id")
+                .param("id", id).query(UUID.class).single();
+    }
+
     private MockHttpServletRequestBuilder serviceRequest(String key, Long selected, String language) {
         return serviceRequest(key, selected, language, "discuss");
     }
 
     private MockHttpServletRequestBuilder serviceRequest(String key, Long selected, String language, String destination) {
+        UUID publicId = selected == null ? null : servicePublicId(selected);
+        return serviceRequestByPublicId(key, publicId, language, destination);
+    }
+
+    private MockHttpServletRequestBuilder serviceRequestByPublicId(String key, UUID publicId, String language) {
+        return serviceRequestByPublicId(key, publicId, language, "discuss");
+    }
+
+    private MockHttpServletRequestBuilder serviceRequestByPublicId(String key, UUID publicId, String language,
+                                                                   String destination) {
         var request = post("/callback").with(csrf()).param("submissionKey", key)
                 .param("destination", destination).param("travelerName", "Traveler").param("partySize", "4")
                 .param("preferredMonth", "2027-05").param("contactMethod", "EMAIL")
                 .param("email", "a@example.com").param("consent", "true").param("cf-turnstile-response", "challenge");
-        if (selected != null) {
-            request.param("serviceId", selected.toString());
+        if (publicId != null) {
+            request.param("serviceId", publicId.toString());
         }
         if (language != null) {
             request.cookie(new Cookie("language", "hy")).param("lang", language);
@@ -2908,7 +2945,7 @@ class InquiryIntegrationTests {
 
         for (MockHttpServletRequestBuilder request : List.of(
                 get("/callback").param("lang", "en"),
-                get("/callback").param("lang", "en").param("serviceId", Long.toString(serviceId)),
+                get("/callback").param("lang", "en").param("serviceId", servicePublicId(serviceId).toString()),
                 get("/callback").param("lang", "en").param("questionnaire", "true")
                         .session(zeroMatchSession)
                         .param("revision", QuestionnaireSession.displayedResult(zeroMatchSession).shortlist().revision().toString()))) {
@@ -3152,7 +3189,7 @@ class InquiryIntegrationTests {
         var switchedService = mvc.perform(post("/callback").with(csrf())
                         .param("lang", "ru").cookie(new Cookie("language", "en"))
                         .param("switchLanguage", "ru").param("submissionKey", serviceKey)
-                        .param("serviceId", Long.toString(serviceId)).param("destination", armeniaKey)
+                        .param("serviceId", servicePublicId(serviceId).toString()).param("destination", armeniaKey)
                         .param("travelerName", "Anahit").param("partySize", "2").param("preferredMonth", "2027-05")
                         .param("contactMethod", "TELEGRAM").param("telegramSubtype", "USERNAME")
                         .param("telegram", "@Anahit_Tour"))
@@ -3175,7 +3212,7 @@ class InquiryIntegrationTests {
                         .param("telegram", formValue(switchedService, "telegram")))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Личный гид")))
-                .andExpect(hasElement("input[name=serviceId][value='" + serviceId + "']"))
+                .andExpect(hasElement("input[name=serviceId][value='" + servicePublicId(serviceId) + "']"))
                 .andExpect(hasElement("input[name=submissionKey][value='" + serviceKey + "']"))
                 .andExpect(hasElement("input[name=lang][value=ru]"))
                 .andExpect(hasElement("input#travelerName[value=Anahit]"))

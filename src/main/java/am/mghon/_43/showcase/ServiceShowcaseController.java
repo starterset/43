@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Locale;
+import java.util.UUID;
 
 @Controller
 @RequestMapping("/services")
@@ -33,16 +34,26 @@ class ServiceShowcaseController {
     }
 
     @GetMapping("/{id}")
-    String detail(@PathVariable long id, Locale locale, Model model) {
-        var service = showcase.detail(id, locale)
+    String detail(@PathVariable String id, Locale locale, Model model) {
+        UUID publicId;
+        try {
+            publicId = UUID.fromString(id);
+        } catch (IllegalArgumentException invalid) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        if (!publicId.toString().equalsIgnoreCase(id)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        var service = showcase.detail(publicId, locale)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        media.serviceCover(id).ifPresent(cover -> {
+        media.serviceCover(service.templateId()).ifPresent(cover -> {
             model.addAttribute("cover", cover);
             model.addAttribute("coverAlt", media.altText(cover.imageId(), service.language()));
             model.addAttribute("coverCaption", media.coverCaption(cover.imageId(), service.language()));
         });
-        model.addAttribute("service", new ServiceShowcaseService.ServiceDetail(service.id(), service.language(),
-                service.title(), inlineImages.renderServiceDescription(service.id(), service.language(), service.description()),
+        model.addAttribute("service", new ServiceShowcaseService.ServiceDetail(service.publicId(), service.templateId(),
+                service.language(), service.title(),
+                inlineImages.renderServiceDescription(service.templateId(), service.language(), service.description()),
                 service.callToAction()));
         return "service-detail";
     }

@@ -11,7 +11,7 @@
         th:unless="${services.isEmpty()}">
         <li class="design-card surface-alabaster space-y-2" th:each="service : ${services}">
             <h2 class="display-heading text-section-title">
-                <a class="design-focus underline" th:href="@{/services/{id}(id=${service.id},lang=${#locale.language})}"
+                <a class="design-focus underline" th:href="@{/services/{id}(id=${service.publicId},lang=${#locale.language})}"
                    th:text="${service.title}"></a>
             </h2>
             <div class="rich-text" th:utext="${service.summary}"></div>

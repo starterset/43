@@ -118,7 +118,7 @@
              th:if="${(inquiry.schemaVersion == 4 or inquiry.schemaVersion == 5) and snapshot.service != null}"
              th:with="service=${snapshot.service}">
         <h2 class="display-heading text-subheading" th:text="#{inquiry.service}"></h2>
-        <p class="font-semibold" th:text="|${service.title} (#${service.serviceId}, ${service.language})|"></p>
+        <p class="font-semibold" th:text="|${service.title} (${service.language})|"></p>
     </section>
     <th:block th:if="${(inquiry.schemaVersion == 3 or inquiry.schemaVersion == 5) and snapshot.profile != null}"
               th:with="profile=${snapshot.profile}">

@@ -29,7 +29,7 @@ record InquiryForm(
         String phone,
         @NotNull(message = "{inquiry.error.consent}") @AssertTrue(message = "{inquiry.error.consent}") Boolean consent,
         @Positive(message = "{inquiry.error.tour}") Long tourTemplateId,
-        @Positive(message = "{inquiry.error.service}") Long serviceId,
+        UUID serviceId,
         List<String> optionKeys,
         String itineraryReview,
         UUID tourPublicId
@@ -70,7 +70,7 @@ record InquiryForm(
                 selection.optionKeys(), null, null);
     }
 
-    static InquiryForm emptyDirect(String submissionKey, Long tourTemplateId, Long serviceId, LocalDate startDate,
+    static InquiryForm emptyDirect(String submissionKey, Long tourTemplateId, UUID serviceId, LocalDate startDate,
                                    LocalDate endDate, YearMonth preferredMonth) {
         return new InquiryForm(submissionKey, null, null, null, startDate, endDate, preferredMonth,
                 null, null, null, null, null, null, null, false, tourTemplateId, serviceId, List.of(), null, null);

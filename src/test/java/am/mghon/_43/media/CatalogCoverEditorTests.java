@@ -95,6 +95,12 @@ class CatalogCoverEditorTests {
             return em.createQuery("select tour.id from TourTemplate tour where tour.publicId = :publicId", Long.class)
                     .setParameter("publicId", publicId).getSingleResult();
         }
+        if (shared.startsWith("/staff/editor/services/")) {
+            UUID publicId = UUID.fromString(identifier);
+            return em.createQuery("select service.id from ServiceTemplate service where service.publicId = :publicId",
+                            Long.class)
+                    .setParameter("publicId", publicId).getSingleResult();
+        }
         return Long.parseLong(identifier);
     }
 

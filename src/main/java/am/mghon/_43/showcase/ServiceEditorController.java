@@ -57,12 +57,28 @@ class ServiceEditorController {
         model.addAttribute("errorFields", error.fields());
     }
 
-    private static String sharedPath(long id) {
-        return ROOT + "/" + id;
+    private static String sharedPath(UUID publicId) {
+        return ROOT + "/" + publicId;
     }
 
-    private static String translationPath(long id, TourLanguage language) {
-        return sharedPath(id) + "/translations/" + language.name();
+    private static String translationPath(UUID publicId, TourLanguage language) {
+        return sharedPath(publicId) + "/translations/" + language.name();
+    }
+
+    private static UUID parsePublicId(String reference) {
+        try {
+            UUID publicId = UUID.fromString(reference);
+            if (publicId.toString().equalsIgnoreCase(reference)) {
+                return publicId;
+            }
+        } catch (IllegalArgumentException invalid) {
+            throw new CatalogEditException(NOT_FOUND);
+        }
+        throw new CatalogEditException(NOT_FOUND);
+    }
+
+    private long internalId(String reference) {
+        return editor.template(parsePublicId(reference)).id();
     }
 
     @InitBinder
@@ -97,8 +113,9 @@ class ServiceEditorController {
                     List.of(Optional.ofNullable(form.serviceKey()), Optional.ofNullable(form.order())),
                     coverAction, creator, model, response);
             if (review.isPresent()) {
-                return "redirect:" + sharedPath(editor.create(form.serviceKey(), Objects.requireNonNull(form.order()), creator,
-                        review.orElseThrow().approved()));
+                long id = editor.create(form.serviceKey(), Objects.requireNonNull(form.order()), creator,
+                        review.orElseThrow().approved());
+                return "redirect:" + sharedPath(editor.template(id).publicId());
             }
         } catch (CatalogEditException error) {
             showError(error, model, response);
@@ -107,7 +124,8 @@ class ServiceEditorController {
     }
 
     @GetMapping("/{id}")
-    String editShared(@PathVariable long id, Model model) {
+    String editShared(@PathVariable("id") String reference, Model model) {
+        long id = internalId(reference);
         var current = editor.sharedPreview(id);
         model.addAttribute("form", new Shared(current.template().displayOrder(), current.revision(),
                 null, null, null, null));
@@ -116,10 +134,12 @@ class ServiceEditorController {
     }
 
     @PostMapping({"/{id}", "/{id}/media/cover", "/{id}/media/cover/{operation:remove}"})
-    String updateShared(@PathVariable long id, @PathVariable(required = false) String operation,
+    String updateShared(@PathVariable("id") String reference, @PathVariable(required = false) String operation,
                         @Valid @ModelAttribute("form") Shared form, BindingResult binding,
                         @RequestParam(required = false) String coverAction,
                         Principal principal, Model model, HttpServletResponse response) {
+        UUID publicId = parsePublicId(reference);
+        long id = editor.template(publicId).id();
         String creator = principal.getName();
         SharedPreview current;
         try {
@@ -129,7 +149,7 @@ class ServiceEditorController {
                     model, response);
             if (change.isPresent()) {
                 editor.updateShared(id, form.revision(), Objects.requireNonNull(form.order()), change.orElseThrow());
-                return "redirect:" + sharedPath(id);
+                return "redirect:" + sharedPath(publicId);
             }
         } catch (CatalogEditException error) {
             covers.failed(form, creator, error, model);
@@ -141,15 +161,19 @@ class ServiceEditorController {
     }
 
     @GetMapping("/{id}/delete")
-    String confirmDelete(@PathVariable long id, Locale locale, Model model) {
+    String confirmDelete(@PathVariable("id") String reference, Locale locale, Model model) {
+        UUID publicId = parsePublicId(reference);
+        long id = editor.template(publicId).id();
         DeletePreview preview = editor.deletePreview(id, TourLanguage.fromLocale(locale));
-        return deletePage(id, preview, preview.dependencies(), model);
+        return deletePage(publicId, preview, preview.dependencies(), model);
     }
 
     @PostMapping("/{id}/delete")
-    String delete(@PathVariable long id,
+    String delete(@PathVariable("id") String reference,
                   @Valid @ModelAttribute("form") DeleteConfirmationForm form,
                   BindingResult binding, Locale locale, Model model, HttpServletResponse response) {
+        UUID publicId = parsePublicId(reference);
+        long id = editor.template(publicId).id();
         List<String> extraDependencies = List.of();
         if (binding.hasErrors()) {
             response.setStatus(HttpStatus.CONFLICT.value());
@@ -177,19 +201,23 @@ class ServiceEditorController {
         }
         DeletePreview preview = editor.deletePreview(id, TourLanguage.fromLocale(locale));
         List<String> dependencies = preview.dependencies().isEmpty() ? extraDependencies : preview.dependencies();
-        return deletePage(id, preview, dependencies, model);
+        return deletePage(publicId, preview, dependencies, model);
     }
 
     @GetMapping(TRANSLATION_PATH)
-    String editTranslation(@PathVariable long id, @PathVariable TourLanguage language, Principal principal,
+    String editTranslation(@PathVariable("id") String reference, @PathVariable TourLanguage language, Principal principal,
                            HttpSession session, Model model) {
-        return translationPage(id, language, principal, session, model);
+        UUID publicId = parsePublicId(reference);
+        return translationPage(editor.template(publicId), language, principal, session, model);
     }
 
     @PostMapping(TRANSLATION_PATH)
-    String saveTranslation(@PathVariable long id, @PathVariable TourLanguage language,
+    String saveTranslation(@PathVariable("id") String reference, @PathVariable TourLanguage language,
                            @Valid @ModelAttribute("form") Translation form, BindingResult binding,
                            Principal principal, HttpSession session, Model model, HttpServletResponse response) {
+        UUID publicId = parsePublicId(reference);
+        var template = editor.template(publicId);
+        long id = template.id();
         if (!binding.hasErrors()) {
             try {
                 var conflicts = captionConflicts.updateInput(session, principal.getName(), MediaService.CoverOwner.SERVICE,
@@ -197,7 +225,7 @@ class ServiceEditorController {
                 editor.saveTranslation(id, language, form.revision(), form.copy(),
                         form.inlineAltTexts(), form.inlineCaptions(), conflicts, form.captionConflictChoices());
                 captionConflicts.clear(session, principal.getName(), MediaService.CoverOwner.SERVICE, id, language);
-                return "redirect:" + translationPath(id, language);
+                return "redirect:" + translationPath(publicId, language);
             } catch (InlineImageService.StaleCaptionConflictsException error) {
                 response.setStatus(HttpStatus.CONFLICT.value());
                 var current = editor.translation(id, language);
@@ -214,20 +242,24 @@ class ServiceEditorController {
                 showError(error, model, response);
             }
         }
-        return translationPage(id, language, principal, session, model);
+        return translationPage(template, language, principal, session, model);
     }
 
     @PostMapping(TRANSLATION_PATH + "/media/{imageId}/replace")
-    String replaceBodyImage(@PathVariable long id, @PathVariable TourLanguage language, @PathVariable long imageId,
+    String replaceBodyImage(@PathVariable("id") String reference, @PathVariable TourLanguage language,
+                            @PathVariable long imageId,
                             @Valid @ModelAttribute("form") Translation form, BindingResult binding,
                             @Valid @ModelAttribute("bodyReplacement") BodyReplacementForm replacement,
                             BindingResult replacementBinding, Principal principal, HttpSession session,
                             Model model, HttpServletResponse response) {
+        UUID publicId = parsePublicId(reference);
+        var template = editor.template(publicId);
+        long id = template.id();
         response.setHeader("Cache-Control", "private, no-store");
         model.addAttribute("bodyReplacementImageId", imageId);
         if (binding.hasErrors() || replacementBinding.hasErrors()) {
             model.addAttribute("bodyReplacementError", "editor.mediaReplacement.invalid");
-            return translationPage(id, language, principal, session, model);
+            return translationPage(template, language, principal, session, model);
         }
         try {
             var preview = inlineImages.reviewBodyReplacement(MediaService.CoverOwner.SERVICE, id, imageId,
@@ -294,15 +326,19 @@ class ServiceEditorController {
                 model.addAttribute("bodyReplacementError", "editor.mediaReplacement.acknowledgmentRequired");
             }
         }
-        return translationPage(id, language, principal, session, model);
+        return translationPage(template, language, principal, session, model);
     }
 
     @PostMapping(TRANSLATION_PATH + "/gallery/{imageId}/{action}")
-    String manageGallery(@PathVariable long id, @PathVariable TourLanguage language, @PathVariable long imageId,
+    String manageGallery(@PathVariable("id") String reference, @PathVariable TourLanguage language,
+                         @PathVariable long imageId,
                          @PathVariable GalleryAction action, @ModelAttribute("form") Translation form,
                          BindingResult binding, @RequestParam(required = false) String galleryConfirmation,
                          @RequestHeader(name = "HX-Request", defaultValue = "false") boolean htmx,
                          Principal principal, HttpSession session, Model model, HttpServletResponse response) {
+        UUID publicId = parsePublicId(reference);
+        var template = editor.template(publicId);
+        long id = template.id();
         response.setHeader("Cache-Control", "private, no-store");
         if (!binding.hasErrors()) {
             try {
@@ -339,57 +375,63 @@ class ServiceEditorController {
             model.addAttribute("galleryInvalid", true);
         }
         model.addAttribute("galleryRequest", true);
-        String page = translationPage(id, language, principal, session, model);
+        String page = translationPage(template, language, principal, session, model);
         return htmx ? page + " :: gallery" : page;
     }
 
     @PostMapping(TRANSLATION_PATH + "/{action:publish|withdraw}")
-    String transition(@PathVariable long id, @PathVariable TourLanguage language, @PathVariable String action,
+    String transition(@PathVariable("id") String reference, @PathVariable TourLanguage language,
+                      @PathVariable String action,
                       @Valid @ModelAttribute("transition") Transition form, BindingResult binding,
                       Principal principal, HttpSession session, Model model, HttpServletResponse response) {
+        UUID publicId = parsePublicId(reference);
+        var template = editor.template(publicId);
+        long id = template.id();
         if (!binding.hasErrors()) {
             try {
                 editor.transition(id, language, form.revision(), "publish".equals(action) ? PUBLISHED : WITHDRAWN);
-                return "redirect:" + translationPath(id, language);
+                return "redirect:" + translationPath(publicId, language);
             } catch (CatalogEditException error) {
                 showError(error, model, response);
             }
         }
-        return translationPage(id, language, principal, session, model);
+        return translationPage(template, language, principal, session, model);
     }
 
     private String sharedPage(ServiceTemplate template, Model model) {
         model.addAttribute("template", template);
-        model.addAttribute("path", template == null ? ROOT + "/new" : sharedPath(template.id()));
-        model.addAttribute("action", template == null ? ROOT : sharedPath(template.id()));
+        model.addAttribute("path", template == null ? ROOT + "/new" : sharedPath(template.publicId()));
+        model.addAttribute("action", template == null ? ROOT : sharedPath(template.publicId()));
         model.addAttribute("coverActionPath", model.getAttribute("action"));
         model.addAttribute("coverSourcePath", ROOT + "/cover-source");
         if (template != null) {
             model.addAttribute("creatorLogin", editor.creatorLogin(template.id()));
-            model.addAttribute("deletePath", sharedPath(template.id()) + "/delete");
+            model.addAttribute("deletePath", sharedPath(template.publicId()) + "/delete");
         }
         model.addAttribute("languages", TourLanguage.values());
         return "editor/service";
     }
 
-    private String deletePage(long id, DeletePreview preview, List<String> dependencies, Model model) {
-        model.addAttribute("path", sharedPath(id) + "/delete");
+    private String deletePage(UUID publicId, DeletePreview preview, List<String> dependencies, Model model) {
+        model.addAttribute("path", sharedPath(publicId) + "/delete");
         model.addAttribute("itemTypeKey", "editor.delete.item.service");
         model.addAttribute("itemTitle", preview.title());
         model.addAttribute("creatorLogin", preview.creatorLogin());
-        model.addAttribute("cancelPath", sharedPath(id));
+        model.addAttribute("cancelPath", sharedPath(publicId));
         model.addAttribute("dependencies", dependencies);
         model.addAttribute("canDelete", dependencies.isEmpty());
         model.addAttribute("offerWithdrawal", dependencies.contains("inquiries"));
         model.addAttribute("withdrawalLinks", preview.publishedLanguages().stream()
-                .map(lang -> new WithdrawalLink(lang, translationPath(id, lang)))
+                .map(lang -> new WithdrawalLink(lang, translationPath(publicId, lang)))
                 .toList());
         model.addAttribute("form", new DeleteConfirmationForm(preview.revision()));
         return "editor/delete-confirmation";
     }
 
-    private String translationPage(long id, TourLanguage language, Principal principal, HttpSession session,
-                                   Model model) {
+    private String translationPage(ServiceTemplate template, TourLanguage language, Principal principal,
+                                   HttpSession session, Model model) {
+        UUID publicId = template.publicId();
+        long id = template.id();
         var current = editor.translation(id, language);
         String revision = editor.translationRevision(id, current);
         Translation form;
@@ -400,8 +442,9 @@ class ServiceEditorController {
             form = new Translation(copy.title(), copy.summary(), copy.description(), copy.callToAction(), revision);
             model.addAttribute("form", form);
         }
-        model.addAttribute("templateId", id);
-        model.addAttribute("templatePath", sharedPath(id));
+        model.addAttribute("templatePublicId", publicId);
+        model.addAttribute("templatePath", sharedPath(publicId));
+        model.addAttribute("templateTitle", template.serviceKey());
         model.addAttribute("templateLabel", "editor.service.identifier");
         model.addAttribute("copyFields", List.of("summary", "description", "callToAction"));
         var copy = form.copy();
@@ -409,8 +452,8 @@ class ServiceEditorController {
                 "description", RichText.sanitizeForRender(copy.description()),
                 "callToAction", RichText.sanitizeForRender(copy.callToAction()));
         model.addAttribute("language", language);
-        model.addAttribute("path", translationPath(id, language));
-        model.addAttribute("bodyReplacementPath", translationPath(id, language) + "/media");
+        model.addAttribute("path", translationPath(publicId, language));
+        model.addAttribute("bodyReplacementPath", translationPath(publicId, language) + "/media");
         if (!model.containsAttribute("bodyReplacement")) {
             model.addAttribute("bodyReplacement", new BodyReplacementForm(null, null, "preview", Map.of()));
         }

@@ -61,16 +61,27 @@ class InquiryController {
         }
     }
 
-    private static Long submittedServiceId(BindingResult binding) {
+    private static UUID submittedServiceId(BindingResult binding) {
         // Binding can reject another field before it constructs the record.
         Object value = binding.getFieldValue("serviceId");
-        if (value == null) {
+        return value == null ? null : parseServiceId(value.toString());
+    }
+
+    private static UUID parseServiceId(String raw) {
+        if (raw == null || raw.isBlank()) {
             return null;
         }
         try {
-            return Long.valueOf(value.toString());
-        } catch (NumberFormatException invalid) {
+            UUID serviceId = UUID.fromString(raw.strip());
+            return serviceId.toString().equalsIgnoreCase(raw.strip()) ? serviceId : null;
+        } catch (IllegalArgumentException invalid) {
             return null;
+        }
+    }
+
+    private static void requireValidServiceId(String raw, UUID serviceId) {
+        if (raw != null && !raw.isBlank() && serviceId == null) {
+            throw new InquiryService.Rejected("inquiry.error.service");
         }
     }
 
@@ -82,7 +93,7 @@ class InquiryController {
     }
 
     private static InquiryForm formFromRequest(String submissionKey, Long tourTemplateId, UUID tourPublicId,
-                                               Long serviceId, HttpServletRequest request, boolean consent,
+                                               UUID serviceId, HttpServletRequest request, boolean consent,
                                                boolean keepAllContacts) {
         ContactMethod method = parseSelectableContactMethod(request.getParameter("contactMethod"));
         String subtype = method == ContactMethod.TELEGRAM
@@ -262,9 +273,9 @@ class InquiryController {
         }
     }
 
-    private String callbackPath(Long serviceId, InquiryForm form) {
+    private String callbackPath(UUID serviceId, InquiryForm form) {
         var path = UriComponentsBuilder.fromPath("/callback")
-                .queryParamIfPresent("serviceId", Optional.ofNullable(serviceId).filter(id -> id > 0));
+                .queryParamIfPresent("serviceId", Optional.ofNullable(serviceId));
         if (form != null && serviceId == null) {
             path.queryParamIfPresent("tourPublicId", Optional.ofNullable(form.tourPublicId()))
                     .queryParamIfPresent("startDate", Optional.ofNullable(form.startDate()))
@@ -328,7 +339,7 @@ class InquiryController {
     @GetMapping("/callback")
     String form(@RequestParam(required = false) Long tourTemplateId,
                 @RequestParam(required = false) String tourPublicId,
-                @RequestParam(required = false) Long serviceId,
+                @RequestParam(required = false) UUID serviceId,
                 @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
                 @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
                 @RequestParam(required = false) @DateTimeFormat(pattern = "uuuu-MM") YearMonth preferredMonth,
@@ -425,11 +436,12 @@ class InquiryController {
     String updateContact(Locale locale, Model model, HttpServletRequest request, HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
         String rawKey = request.getParameter("submissionKey");
-        Long serviceId = parsePositiveLong(request.getParameter("serviceId"));
+        UUID serviceId = parseServiceId(request.getParameter("serviceId"));
         Long tourTemplateId = parsePositiveLong(request.getParameter("tourTemplateId"));
         model.addAttribute("serviceId", serviceId);
         model.addAttribute("questionnaireRefresh", "true".equals(request.getParameter("questionnaire")));
         try {
+            requireValidServiceId(request.getParameter("serviceId"), serviceId);
             var key = keys.read(rawKey);
             if (key.assisted() && request.getParameter("serviceId") != null) {
                 throw new InquiryService.Rejected("inquiry.error.serviceSelection");
@@ -463,11 +475,12 @@ class InquiryController {
             LocaleContextHolder.setLocale(targetLocale);
         }
         String rawKey = request.getParameter("submissionKey");
-        Long serviceId = parsePositiveLong(request.getParameter("serviceId"));
+        UUID serviceId = parseServiceId(request.getParameter("serviceId"));
         Long tourTemplateId = parsePositiveLong(request.getParameter("tourTemplateId"));
         model.addAttribute("serviceId", serviceId);
         model.addAttribute("questionnaireRefresh", "true".equals(request.getParameter("questionnaire")));
         try {
+            requireValidServiceId(request.getParameter("serviceId"), serviceId);
             var key = keys.read(rawKey);
             if (key.assisted() && request.getParameter("serviceId") != null) {
                 throw new InquiryService.Rejected("inquiry.error.serviceSelection");
@@ -494,12 +507,13 @@ class InquiryController {
     String refreshToken(Locale locale, Model model, HttpServletRequest request, HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
         String rawKey = request.getParameter("submissionKey");
-        Long serviceId = parsePositiveLong(request.getParameter("serviceId"));
+        UUID serviceId = parseServiceId(request.getParameter("serviceId"));
         Long tourTemplateId = parsePositiveLong(request.getParameter("tourTemplateId"));
         boolean questionnaireFlag = "true".equals(request.getParameter("questionnaire"));
         model.addAttribute("serviceId", serviceId);
         model.addAttribute("questionnaireRefresh", questionnaireFlag);
         try {
+            requireValidServiceId(request.getParameter("serviceId"), serviceId);
             var previous = keys.readSigned(rawKey);
             boolean keepConsent = previous.isPresent()
                     && previous.get().noticeVersion() == SubmissionKeys.CURRENT_NOTICE_VERSION
@@ -574,7 +588,7 @@ class InquiryController {
                   @RequestParam(name = "cf-turnstile-response", required = false) String turnstileResponse,
                   Locale locale, Model model, HttpServletRequest request, HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
-        Long serviceId = inquiryForm == null ? submittedServiceId(binding) : inquiryForm.serviceId();
+        UUID serviceId = inquiryForm == null ? submittedServiceId(binding) : inquiryForm.serviceId();
         Long tourTemplateId = inquiryForm == null ? parsePositiveLong(request.getParameter("tourTemplateId"))
                 : inquiryForm.tourTemplateId();
         String rawKey = (String) binding.getFieldValue("submissionKey");
@@ -680,7 +694,7 @@ class InquiryController {
                 });
             }
         }
-        if (model.getAttribute("serviceId") instanceof Long id && id > 0
+        if (model.getAttribute("serviceId") instanceof UUID id
                 && (form == null || (form.tourTemplateId() == null && form.tourPublicId() == null))) {
             showcase.detail(id, locale).ifPresent(detail -> model.addAttribute("selectedService", detail));
         }
@@ -712,7 +726,7 @@ class InquiryController {
                 : catalog.destinationOptions(destinationTourId, locale);
         model.addAttribute("destinationOptions", destinationOptions);
         model.addAttribute("languagePath", model.containsAttribute("questionnaireInquiry")
-                ? "/questionnaire/results" : callbackPath((Long) model.getAttribute("serviceId"), form));
+                ? "/questionnaire/results" : callbackPath((UUID) model.getAttribute("serviceId"), form));
         model.addAttribute("languagePostForm", "inquiry-form");
         model.addAttribute("languagePostPath", "/callback");
         model.addAttribute("siteKey", siteKey);
@@ -724,7 +738,7 @@ class InquiryController {
         return "inquiry-form";
     }
 
-    private String renderRejectionWithRefresh(InquiryService.Rejected rejection, String rawKey, Long serviceId,
+    private String renderRejectionWithRefresh(InquiryService.Rejected rejection, String rawKey, UUID serviceId,
                                               Long tourTemplateId, HttpServletRequest request,
                                               Model model, HttpServletResponse response) {
         if ("inquiry.error.refresh".equals(rejection.getMessage())) {
@@ -777,7 +791,8 @@ class InquiryController {
         }
     }
 
-    private RefreshState buildRefreshState(String rawKey, Long serviceId, Long tourTemplateId, HttpServletRequest request) {
+    private RefreshState buildRefreshState(String rawKey, UUID serviceId, Long tourTemplateId,
+                                           HttpServletRequest request) {
         var previous = keys.readSigned(rawKey);
         boolean assistedFlow = previous.isPresent() && previous.get().assisted();
         UUID tourPublicId;
@@ -844,7 +859,7 @@ class InquiryController {
             String phone,
             boolean consent,
             UUID tourPublicId,
-            Long serviceId,
+            UUID serviceId,
             List<String> optionKeys,
             boolean assisted
     ) {

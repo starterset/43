@@ -1,6 +1,7 @@
 package am.mghon._43.inquiry;
 
 import am.mghon._43.foundation.PartySize;
+import am.mghon._43.showcase.ServiceShowcaseService;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Validator;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -18,14 +19,16 @@ class InquiryService {
     private final InquiryDetailsRepository details;
     private final InquirySubmissionWriter writer;
     private final JsonMapper json;
+    private final ServiceShowcaseService showcase;
 
     InquiryService(SubmissionKeys keys, Validator validator, InquiryDetailsRepository details,
-                   InquirySubmissionWriter writer, JsonMapper json) {
+                   InquirySubmissionWriter writer, JsonMapper json, ServiceShowcaseService showcase) {
         this.keys = keys;
         this.validator = validator;
         this.details = details;
         this.writer = writer;
         this.json = json;
+        this.showcase = showcase;
     }
 
     Confirmation submit(InquiryForm form, String challenge, Locale locale) {
@@ -87,10 +90,12 @@ class InquiryService {
             }
         }
         Detail stored = committed.detail(json);
+        UUID storedServicePublicId = stored.serviceId() == null ? null
+                : showcase.publicId(stored.serviceId()).orElse(null);
         if (!stored.travelerName().equals(name) || stored.contactMethod() != method
                 || !stored.contactValue().equals(contact) || stored.noticeVersion() != key.noticeVersion()
                 || !Objects.equals(stored.tourTemplateId(), form.tourTemplateId())
-                || !Objects.equals(stored.serviceId(), form.serviceId())
+                || !Objects.equals(storedServicePublicId, form.serviceId())
                 || !stored.snapshot().submittedFields().equals(submittedFields)
                 || !stored.snapshot().selectedOptionKeys().equals(form.selectedOptionKeys())) {
             throw new Rejected("inquiry.error.conflict");

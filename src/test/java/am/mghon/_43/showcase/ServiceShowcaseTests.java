@@ -28,6 +28,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
 import java.util.ResourceBundle;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 import static am.mghon._43.catalog.TourLanguage.*;
@@ -91,6 +92,22 @@ class ServiceShowcaseTests {
         var edited = templates.findByPublicId(publicId).orElseThrow();
         assertThat(edited.publicId()).isEqualTo(publicId);
         assertThat(edited.displayOrder()).isEqualTo(2);
+    }
+
+    @Test
+    void shouldBrowsePublishedServicesByPublicUuidAndRetireNumericDetailUrls() throws Exception {
+        var visa = templates.save(new ServiceTemplate("visa", 0));
+        publish(visa, EN, "Visa assistance");
+        entityManager.flush();
+
+        var listing = Jsoup.parse(mvc.perform(get("/services").param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(listing.select("a[href^=/services/]").eachAttr("href"))
+                .containsExactly("/services/" + visa.publicId() + "?lang=en");
+        mvc.perform(get("/services/{publicId}", visa.publicId()).param("lang", "en"))
+                .andExpect(status().isOk());
+        mvc.perform(get("/services/{id}", visa.id()).param("lang", "en"))
+                .andExpect(status().isNotFound());
     }
 
     @Test
@@ -164,8 +181,8 @@ class ServiceShowcaseTests {
         assertThat(preview.select("article h3").eachText())
                 .containsExactly("First service", "Second service", "Third service");
         assertThat(preview.select("article a").eachAttr("href")).containsExactly(
-                "/services/" + first.id() + "?lang=en", "/services/" + second.id() + "?lang=en",
-                "/services/" + third.id() + "?lang=en");
+                "/services/" + first.publicId() + "?lang=en", "/services/" + second.publicId() + "?lang=en",
+                "/services/" + third.publicId() + "?lang=en");
         assertThat(preview.select("article .rich-text strong").eachText()).containsExactly("Formatted summary");
         assertThat(preview.select("a[href='/services?lang=en']")).hasSize(1);
 
@@ -197,8 +214,10 @@ class ServiceShowcaseTests {
         long before = statistics.getPrepareStatementCount();
         mvc.perform(get("/services").param("lang", "en")).andExpect(status().isOk())
                 .andExpect(model().attribute("services", List.of(
-                        new ServiceShowcaseService.ServiceCard(guided.id(), "Guided tours", "Guided tours summary"),
-                        new ServiceShowcaseService.ServiceCard(visa.id(), "Visa assistance", "Visa assistance summary"))));
+                        new ServiceShowcaseService.ServiceCard(guided.publicId(), guided.id(),
+                                "Guided tours", "Guided tours summary"),
+                        new ServiceShowcaseService.ServiceCard(visa.publicId(), visa.id(),
+                                "Visa assistance", "Visa assistance summary"))));
         assertThat(statistics.getPrepareStatementCount() - before).isEqualTo(2);
     }
 
@@ -207,13 +226,13 @@ class ServiceShowcaseTests {
         var visa = templates.save(new ServiceTemplate("visa", 0));
         publish(visa, HY, "Visa");
         translations.save(new ServiceTranslation(visa, EN, null, null, null, null));
-        assertUnavailable(Long.MAX_VALUE, "hy");
-        assertUnavailable(visa.id(), "en");
-        assertUnavailable(visa.id(), "ru");
+        assertUnavailable(UUID.randomUUID(), "hy");
+        assertUnavailable(visa.publicId(), "en");
+        assertUnavailable(visa.publicId(), "ru");
 
         publish(visa, RU, "Виза").changeStatus(WITHDRAWN);
-        assertUnavailable(visa.id(), "ru");
-        mvc.perform(get("/services/{id}", visa.id())).andExpect(status().isOk());
+        assertUnavailable(visa.publicId(), "ru");
+        mvc.perform(get("/services/{id}", visa.publicId())).andExpect(status().isOk());
     }
 
     @Test
@@ -224,22 +243,22 @@ class ServiceShowcaseTests {
         var ru = publish(visa, RU, "Виза");
 
         hy.changeStatus(WITHDRAWN);
-        assertUnavailable(visa.id(), "hy");
+        assertUnavailable(visa.publicId(), "hy");
         mvc.perform(get("/services")).andExpect(status().isOk())
                 .andExpect(model().attribute("services", List.of()));
-        mvc.perform(get("/services/{id}", visa.id()).param("lang", "en")).andExpect(status().isOk());
+        mvc.perform(get("/services/{id}", visa.publicId()).param("lang", "en")).andExpect(status().isOk());
 
-        mvc.perform(get("/services/{id}", visa.id()).param("lang", "ru")).andExpect(status().isOk());
+        mvc.perform(get("/services/{id}", visa.publicId()).param("lang", "ru")).andExpect(status().isOk());
 
         en.changeStatus(WITHDRAWN);
         ru.changeStatus(WITHDRAWN);
         for (String lang : new String[]{"hy", "en", "ru"}) {
-            assertUnavailable(visa.id(), lang);
+            assertUnavailable(visa.publicId(), lang);
             mvc.perform(get("/services").param("lang", lang)).andExpect(status().isOk())
                     .andExpect(model().attribute("services", List.of()));
         }
         en.changeStatus(PUBLISHED);
-        mvc.perform(get("/services/{id}", visa.id()).param("lang", "en")).andExpect(status().isOk());
+        mvc.perform(get("/services/{id}", visa.publicId()).param("lang", "en")).andExpect(status().isOk());
     }
 
     @Test
@@ -251,7 +270,7 @@ class ServiceShowcaseTests {
         mvc.perform(get("/services").param("lang", "en"))
                 .andExpect(content().string(containsString("<em>Visa summary</em>")));
 
-        mvc.perform(get("/services/{id}", visa.id()).param("lang", "en"))
+        mvc.perform(get("/services/{id}", visa.publicId()).param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(">&lt;b&gt;First&lt;/b&gt;</p>")))
                 .andExpect(content().string(containsString(">Second paragraph</p>")))
@@ -259,7 +278,7 @@ class ServiceShowcaseTests {
                 .andExpect(content().string(not(containsString("hidden()"))))
                 .andExpect(content().string(containsString("<blockquote>Prepare for your visit</blockquote>")))
                 .andExpect(content().string(containsString(
-                        "/callback?serviceId=" + visa.id() + "&amp;lang=en\">Request a callback</a>")));
+                        "/callback?serviceId=" + visa.publicId() + "&amp;lang=en\">Request a callback</a>")));
     }
 
     private static MediaUpload.PreparedImage coverImage(String sourceDigest) {
@@ -293,7 +312,7 @@ class ServiceShowcaseTests {
                 "<p>Подготовьте документы.</p><p>[image:" + russianImageId + "]</p>", russian.callToAction());
         media.addCover(MediaService.CoverOwner.SERVICE, visa.id(), coverImage("d".repeat(64)));
 
-        var page = Jsoup.parse(mvc.perform(get("/services/{id}", visa.id()).param("lang", "en"))
+        var page = Jsoup.parse(mvc.perform(get("/services/{id}", visa.publicId()).param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         var links = page.select("main article a[data-gallery-image]");
 
@@ -323,7 +342,7 @@ class ServiceShowcaseTests {
         assertThat(page.select("dialog [data-gallery-share-fallback][hidden] input[readonly]")).hasSize(1);
         assertThat(page.select("script[src=/assets/inline-lightbox.js]")).hasSize(1);
 
-        var russianPage = Jsoup.parse(mvc.perform(get("/services/{id}", visa.id()).param("lang", "ru"))
+        var russianPage = Jsoup.parse(mvc.perform(get("/services/{id}", visa.publicId()).param("lang", "ru"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         var russianFigure = russianPage.select("figure.rich-text-figure").last();
         assertThat(russianFigure).isNotNull();
@@ -341,7 +360,7 @@ class ServiceShowcaseTests {
         assertThat(requireNonNull(russianPage.selectFirst("dialog [data-gallery-retry]")).text())
                 .isEqualTo("Повторить");
 
-        var armenianPage = Jsoup.parse(mvc.perform(get("/services/{id}", visa.id()).param("lang", "hy"))
+        var armenianPage = Jsoup.parse(mvc.perform(get("/services/{id}", visa.publicId()).param("lang", "hy"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(requireNonNull(armenianPage.selectFirst("dialog [data-gallery-share]")).text())
                 .isEqualTo("Կիսվել լուսանկարով");
@@ -358,7 +377,7 @@ class ServiceShowcaseTests {
         var visa = templates.save(new ServiceTemplate("visa", 0));
         publish(visa, EN, "Visa assistance");
         publish(visa, RU, "Помощь с визой");
-        String id = visa.id().toString();
+        String id = visa.publicId().toString();
         mvc.perform(get("/services/{id}", id).param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Visa assistance description")))
@@ -445,7 +464,7 @@ class ServiceShowcaseTests {
         translation.changeCopy(translation.title(), translation.summary(),
                 "<p>Prepare for the appointment.</p><p>[image:" + imageId + "]</p>", translation.callToAction());
 
-        String html = mvc.perform(get("/services/{id}", visa.id()).param("lang", "en"))
+        String html = mvc.perform(get("/services/{id}", visa.publicId()).param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         var document = Jsoup.parse(html);
         var figure = document.selectFirst("figure.rich-text-figure");
@@ -467,8 +486,8 @@ class ServiceShowcaseTests {
         return new byte[]{1, 2, 3, 4};
     }
 
-    private void assertUnavailable(long id, String lang) throws Exception {
-        var response = mvc.perform(get("/services/{id}", id).param("lang", lang))
+    private void assertUnavailable(UUID publicId, String lang) throws Exception {
+        var response = mvc.perform(get("/services/{id}", publicId).param("lang", lang))
                 .andExpect(status().isNotFound())
                 .andExpect(cookie().value("language", lang))
                 .andReturn().getResponse();
@@ -479,7 +498,7 @@ class ServiceShowcaseTests {
                 .getString("error.404.title");
         assertThat(error.getContentAsString(StandardCharsets.UTF_8))
                 .contains("<html lang=\"" + lang + "\">", "<title>" + title + "</title>");
-        mvc.perform(get("/callback").param("serviceId", Long.toString(id)).param("lang", lang))
+        mvc.perform(get("/callback").param("serviceId", publicId.toString()).param("lang", lang))
                 .andExpect(status().isNotFound());
     }
 }

@@ -10,6 +10,7 @@ import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
 import am.mghon._43.staff.StaffAccountService;
 import jakarta.servlet.http.Cookie;
+import org.jsoup.Jsoup;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -116,8 +117,12 @@ class ServiceEditorTests {
         return post(path).with(user(login)).with(csrf()).cookie(new Cookie("language", "en"));
     }
 
-    private static long id(String shared) {
-        return Long.parseLong(shared.substring(shared.lastIndexOf('/') + 1));
+    private static UUID publicId(String shared) {
+        return UUID.fromString(shared.substring(shared.lastIndexOf('/') + 1));
+    }
+
+    private long id(String shared) {
+        return editor.template(publicId(shared)).id();
     }
 
     @BeforeEach
@@ -136,12 +141,33 @@ class ServiceEditorTests {
     @Test
     void shouldCreatePublishAndEditWithAnIncompleteSiblingThenWithdrawAndRepublishAtTheSameId() throws Exception {
         String shared = createService("both");
+        UUID publicId = publicId(shared);
+        long internalId = id(shared);
         String hy = shared + "/translations/HY";
         String en = shared + "/translations/EN";
         String ru = shared + "/translations/RU";
-        assertThat(mvc.perform(get(en).with(user("editor"))).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString()).contains("enctype=\"multipart/form-data\"");
-        String publicPath = "/services/" + shared.substring(shared.lastIndexOf('/') + 1);
+        String editorList = mvc.perform(get(ROOT).with(user("editor"))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(editorList).contains("href=\"" + shared + "\"")
+                .doesNotContain("href=\"" + ROOT + "/" + internalId + "\"");
+        mvc.perform(get(ROOT + "/" + internalId).with(user("editor"))).andExpect(status().isNotFound());
+        mvc.perform(get(ROOT + "/" + internalId + "/translations/EN").with(user("editor")))
+                .andExpect(status().isNotFound());
+        String sharedHtml = mvc.perform(get(shared).with(user("both"))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        var sharedPage = Jsoup.parse(sharedHtml);
+        assertThat(sharedPage.select("form[data-cover-form]").attr("action")).isEqualTo(shared);
+        assertThat(sharedPage.select("a[href='" + en + "']")).hasSize(1);
+        assertThat(sharedPage.select("a[href='" + shared + "/delete']")).hasSize(1);
+
+        String editionHtml = mvc.perform(get(en).with(user("editor"))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        var editionPage = Jsoup.parse(editionHtml);
+        assertThat(editionPage.select("a[href='" + shared + "']").text())
+                .isEqualTo(editor.template(internalId).serviceKey());
+        assertThat(editionPage.select("form").eachAttr("action")).contains(en);
+        assertThat(editionHtml).doesNotContain(ROOT + "/" + internalId + "/");
+        String publicPath = "/services/" + publicId;
 
         mvc.perform(get(shared).with(user("both"))).andExpect(status().isOk())
                 .andExpect(content().string(containsString(en)));
@@ -164,9 +190,11 @@ class ServiceEditorTests {
                 .andExpect(content().string(containsString("Updated visa assistance")))
                 .andExpect(content().string(containsString("/callback?serviceId=")));
 
-        mvc.perform(get("/callback").param("serviceId", Long.toString(id(shared))).param("lang", "en"))
+        mvc.perform(get("/callback").param("serviceId", publicId.toString()).param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Updated visa assistance")));
+        mvc.perform(get("/callback").param("serviceId", Long.toString(internalId)).param("lang", "en"))
+                .andExpect(status().isBadRequest());
 
         changeStatus(hy, "withdraw", "editor");
         mvc.perform(get(publicPath)).andExpect(status().isNotFound());
@@ -278,7 +306,7 @@ class ServiceEditorTests {
                 .andExpect(redirectedUrl(ownerTranslation));
         changeStatus(ownerTranslation, "publish", "editor");
 
-        String publicHtml = mvc.perform(get("/services/{id}", id(ownerPath)).param("lang", "en"))
+        String publicHtml = mvc.perform(get("/services/{id}", publicId(ownerPath)).param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(org.jsoup.Jsoup.parse(publicHtml).select("figure img").attr("alt"))
                 .isEqualTo("Visa document checklist");
@@ -420,7 +448,8 @@ class ServiceEditorTests {
         }
 
         long historicalId = editor.create("historical-" + UUID.randomUUID(), 5);
-        for (String path : List.of(ROOT + "/" + historicalId, ROOT + "/" + historicalId + "/delete")) {
+        String historicalPath = ROOT + "/" + editor.template(historicalId).publicId();
+        for (String path : List.of(historicalPath, historicalPath + "/delete")) {
             mvc.perform(get(path).param("lang", "en").with(user("editor")))
                     .andExpect(status().isOk())
                     .andExpect(content().string(containsString("Unknown creator (historical record)")));
@@ -485,7 +514,7 @@ class ServiceEditorTests {
 
         // Withdrawal hides the public page while preserving the service and inquiry.
         changeStatus(enPath, "withdraw", "editor");
-        mvc.perform(get("/services/" + serviceId).param("lang", "en")).andExpect(status().isNotFound());
+        mvc.perform(get("/services/" + publicId(shared)).param("lang", "en")).andExpect(status().isNotFound());
         assertThat(templates.findById(serviceId)).isPresent();
     }
 
@@ -493,6 +522,7 @@ class ServiceEditorTests {
     void shouldSerializeConcurrentServicePublishDeleteAndInquiryCreationRacingDelete() throws Exception {
         // Race 1: Publish vs delete.
         String shared = createService("editor");
+        long serviceId = id(shared);
         String enPath = shared + "/translations/EN";
         saveCompleteCopy(enPath, "Race service", "editor");
         String pubRev = revision(enPath);
@@ -505,11 +535,11 @@ class ServiceEditorTests {
             int delStatus = delCall.get(15, TimeUnit.SECONDS).getStatus();
             if (pubStatus == 302) {
                 assertThat(delStatus).isEqualTo(409);
-                assertThat(editor.translation(id(shared), EN).orElseThrow().status()).isEqualTo(PUBLISHED);
+                assertThat(editor.translation(serviceId, EN).orElseThrow().status()).isEqualTo(PUBLISHED);
             } else {
                 assertThat(delStatus).isEqualTo(302);
                 assertThat(pubStatus).isEqualTo(404);
-                assertThat(templates.findById(id(shared))).isEmpty();
+                assertThat(templates.findById(serviceId)).isEmpty();
             }
         }
 

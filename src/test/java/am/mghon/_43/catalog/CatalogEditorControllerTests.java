@@ -223,7 +223,7 @@ class CatalogEditorControllerTests {
                 new TourTemplate(TourPace.RELAXED, Set.of(), Set.of(5))));
         for (String path : List.of(TAGS, TAGS + "/new", TAG_PATH, TOURS, TOURS + "/new", TOUR_PATH,
                 TRANSLATION, RATES, RATE_PATH, OPTIONS, OPTION_PATH, TOUR_PATH + "/countries",
-                root + "/services", root + "/services/new", root + "/services/3/translations/EN",
+                root + "/services", root + "/services/new",
                 root + "/blog", root + "/blog/new", root + "/blog/" + blogPublicId + "/translations/EN",
                 root + "/pages", root + "/pages/about/translations/EN", root + "/pages/contacts/translations/RU",
                 root + "/destinations", root + "/destinations/new",
@@ -309,6 +309,14 @@ class CatalogEditorControllerTests {
     void shouldRetireNumericTourEditorReferences() throws Exception {
         for (String path : List.of(TOURS + "/3", TOURS + "/3/translations/EN", TOURS + "/3/rates",
                 TOURS + "/3/rates/11", TOURS + "/3/options/12", TOURS + "/3/countries", TAGS + "/7")) {
+            mvc.perform(get(path).with(user("editor"))).andExpect(status().isNotFound());
+        }
+    }
+
+    @Test
+    void shouldRetireNumericServiceEditorReferences() throws Exception {
+        String root = "/staff/editor/services/3";
+        for (String path : List.of(root, root + "/translations/EN", root + "/delete")) {
             mvc.perform(get(path).with(user("editor"))).andExpect(status().isNotFound());
         }
     }

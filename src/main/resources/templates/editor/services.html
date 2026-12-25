@@ -6,7 +6,7 @@
     <p th:if="${templates != null and #lists.isEmpty(templates)}" th:text="#{editor.services.empty}"></p>
     <ul class="space-y-2">
         <li class="editor-row" th:each="template : ${templates}">
-            <a class="underline" th:href="@{/staff/editor/services/{id}(id=${template.id()})}"
+            <a class="underline" th:href="@{/staff/editor/services/{id}(id=${template.publicId()})}"
                th:text="${template.serviceKey()}"></a>
         </li>
     </ul>

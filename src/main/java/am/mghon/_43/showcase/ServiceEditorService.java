@@ -148,6 +148,11 @@ public class ServiceEditorService {
     }
 
     @Transactional(readOnly = true)
+    ServiceTemplate template(UUID publicId) {
+        return templates.findByPublicId(publicId).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
+    }
+
+    @Transactional(readOnly = true)
     String creatorLogin(long id) {
         ServiceTemplate template = templates.findById(id).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
         return template.createdBy() == null ? null : template.createdBy().login();
