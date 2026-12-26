@@ -139,9 +139,6 @@ evidence.
 
 **Remaining gaps**
 
-- The stock callback form returned a localized Turnstile 403 in all three languages with scripts disabled. The local
-  configuration also returned 403 with scripts enabled. Live Turnstile success and an end-to-end script-disabled
-  callback with the stock verifier remain unverified.
 - The #43 browser journey remains unverified for the environment limitations recorded above. The development seeder
   redirect gap was resolved and verified in Issue #44 below.
 - Browser coverage remains incomplete for dedicated cover workflows and for media replacement and reordering across
@@ -158,6 +155,34 @@ updates. `PYTHONPATH=tools/dev-seed python3 -m unittest test_uuid_redirects` pas
 
 Keep the external identifier milestone pending and S1 blocked until the remaining acceptance gaps are resolved.
 The integrated media release evidence remains tracked in [#19](https://github.com/starterset/43/issues/19).
+
+### Issue #45 verification evidence
+
+On 2026-12-26, the local scripts-enabled 403 was traced to missing Turnstile runtime configuration. No
+`TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` or `TURNSTILE_HOSTNAMES` environment overrides were present, and
+`application-local.properties` defines none. `application.properties` defaults the verifier secret and allowed
+hostnames to empty. The site key is configured separately, so the form still renders the widget markup while
+`Turnstile.verify` rejects the submission before calling Siteverify. Client-side challenge success was not verified.
+This explains local rejection but does not prove that Cloudflare rejected a valid token. No credential values are
+recorded.
+
+The successful `InquiryIntegrationTests` submissions do not exercise Cloudflare: the test replaces `Turnstile` with a
+Mockito bean and stubs verification to succeed. `TurnstileTests` covers the success, action and hostname predicate
+using synthetic responses, not the Siteverify request. Cloudflare's
+[documented test keys](https://developers.cloudflare.com/turnstile/troubleshooting/testing/) return `example.com` as
+the hostname and omit `action`. The verifier requires the allowed hostname and `callback_request` action. Cloudflare's
+[server-side validation guidance](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/)
+also requires validating tokens on the server.
+
+The callback markup supplies a JavaScript Turnstile widget and script, with no no-script challenge or alternate
+anti-abuse path. Without JavaScript, the form cannot produce the token required by the server, and the submission is
+rejected. The prior browser run recorded localized 403 responses in HY, EN and RU with scripts disabled. The product
+decision on 2026-12-26 is to require JavaScript for callback submission while server-side Turnstile remains mandatory;
+no alternative anti-abuse flow is authorized. No verifier change was made.
+
+The product decision is to skip the live stock-verifier success check and remove it from the external identifier
+milestone acceptance criteria. The stock-verifier browser submission remains unverified. JavaScript and server-side
+Turnstile verification remain required for callbacks.
 
 ## Launch verification
 
