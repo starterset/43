@@ -126,13 +126,24 @@ script execution for the ordinary-form runs.
 | Editorial and media        | Followed UUID links for destinations, tours, rates, options, country assignments, tags, services, articles, language editions and questionnaire questions. Concurrent article edits returned 409 and retained the losing input. Stale destination delete confirmations returned 409. Rejected a numeric inline marker in the ordinary source form and an article image UUID submitted to a tour editor in both modes. Placed an uploaded image through the visual editor and the source form. Reopened its UUID photo fragment with scripts and followed the JPEG link without scripts in HY, EN and RU. Withdrawal returned 404 for the affected edition and for the image after the last eligible edition was withdrawn. A stale digest returned 404 with `no-store`. Republication restored the original image URL. A country upload rendered a UUID tile and a DETAIL fallback on the tour in both modes and all three languages. The fallback returned 404 with `no-store` after withdrawal of the last eligible tour edition. |
 | Agent workflow             | Followed six captured notification links through sign-in. Each used the staff inquiry UUID and omitted the traveler confirmation UUID and contact information. Checked editor-only denial and both workspaces for dual-role staff. Competing claims returned one success and one 409 using HTMX and ordinary forms. The assignee advanced to contacted. A different agent with a valid CSRF token received 403, as did a write with a missing token. The disposable database held 48 distinct committed submissions and Mailpit captured 48 notifications.                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
+### Issue #43 verification evidence
+
+On 2026-12-26, `DestinationCatalogControllerTests` passed with JDK 25.0.4 and PostgreSQL 17 Testcontainers. The full
+`bash ./gradlew testClasses test check` run also passed. Regression coverage verifies eligible region and country slug
+routes, disambiguates a country slug shared across regions, rejects unknown, ineligible and wrong-region paths, and
+retains UUID routes, UUID callback selections, slug cover paths and retired numeric URL 404s.
+
+The requested browser journey was not run: this environment has no browser executable or cached browser image, and the
+repository's development seeder requires an interactive editor account. The MockMvc tests above are not browser
+evidence.
+
 **Remaining gaps**
 
 - The stock callback form returned a localized Turnstile 403 in all three languages with scripts disabled. The local
   configuration also returned 403 with scripts enabled. Live Turnstile success and an end-to-end script-disabled
   callback with the stock verifier remain unverified.
-- The fixture’s stored region and country slugs returned 404 on the public paths specified by #27. The development
-  seeder also rejected an editor create redirect because it still matches numeric paths.
+- The #43 browser journey remains unverified for the environment limitations recorded above. The development seeder
+  also rejects an editor create redirect because it still matches numeric paths.
 - Browser coverage remains incomplete for dedicated cover workflows and for media replacement and reordering across
   all owner types.
 

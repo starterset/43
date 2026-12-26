@@ -51,14 +51,6 @@ public class CatalogController {
         return new ResponseStatusException(HttpStatus.NOT_FOUND);
     }
 
-    private static UUID destinationReference(String reference) {
-        try {
-            return UUID.fromString(reference);
-        } catch (IllegalArgumentException invalidReference) {
-            throw notFound();
-        }
-    }
-
     private static UUID tourReference(String reference) {
         UUID publicId;
         try {
@@ -88,42 +80,37 @@ public class CatalogController {
 
     @GetMapping("/regions/{regionReference}")
     String region(@PathVariable String regionReference, Locale locale, Model model) {
-        UUID regionPublicId = destinationReference(regionReference);
-        var region = catalog.region(regionPublicId, locale).orElseThrow(CatalogController::notFound);
-        model.addAttribute("regionId", regionPublicId);
+        var region = catalog.region(regionReference, locale).orElseThrow(CatalogController::notFound);
+        model.addAttribute("regionId", region.publicId());
         model.addAttribute("regionName", region.name());
         model.addAttribute("tiles", region.countries());
-        model.addAttribute("path", "/tours/regions/" + regionPublicId);
+        model.addAttribute("path", "/tours/regions/" + region.publicId());
         return "catalog";
     }
 
     @GetMapping("/regions/{regionReference}/countries/{countryReference}")
     String country(@PathVariable String regionReference, @PathVariable String countryReference,
                    Locale locale, Model model) {
-        UUID regionPublicId = destinationReference(regionReference);
-        UUID countryPublicId = destinationReference(countryReference);
-        var country = catalog.country(regionPublicId, countryPublicId, locale)
+        var country = catalog.country(regionReference, countryReference, locale)
                 .orElseThrow(CatalogController::notFound);
-        model.addAttribute("regionId", regionPublicId);
+        model.addAttribute("regionId", country.regionPublicId());
         model.addAttribute("regionName", country.regionName());
         model.addAttribute("countryName", country.name());
         model.addAttribute("tours", country.tours());
-        model.addAttribute("path", "/tours/regions/" + regionPublicId + "/countries/" + countryPublicId);
+        model.addAttribute("path", "/tours/regions/" + country.regionPublicId() + "/countries/" + country.publicId());
         return "catalog";
     }
 
     @GetMapping("/regions/{regionReference}/cover")
     ResponseEntity<byte[]> regionCover(@PathVariable String regionReference) {
-        return cover(catalog.regionCover(destinationReference(regionReference))
+        return cover(catalog.regionCover(regionReference)
                 .orElseThrow(CatalogController::notFound));
     }
 
     @GetMapping("/regions/{regionReference}/countries/{countryReference}/cover")
     ResponseEntity<byte[]> countryCover(@PathVariable String regionReference,
                                         @PathVariable String countryReference) {
-        UUID regionPublicId = destinationReference(regionReference);
-        UUID countryPublicId = destinationReference(countryReference);
-        return cover(catalog.countryCover(regionPublicId, countryPublicId)
+        return cover(catalog.countryCover(regionReference, countryReference)
                 .orElseThrow(CatalogController::notFound));
     }
 

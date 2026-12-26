@@ -14,6 +14,8 @@ import java.util.UUID;
 public interface RegionRepository extends JpaRepository<Region, Long> {
     Optional<Region> findByPublicId(UUID publicId);
 
+    Optional<Region> findByRegionKey(String regionKey);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Region> findForUpdateByPublicId(UUID publicId);
 

@@ -56,8 +56,16 @@ class DestinationCatalogControllerTests {
         return "/tours/regions/" + region.publicId();
     }
 
+    private static String regionSlugPath(Region region) {
+        return "/tours/regions/" + region.regionKey();
+    }
+
     private static String countryPath(Country country) {
         return regionPath(country.region()) + "/countries/" + country.publicId();
+    }
+
+    private static String countrySlugPath(Country country) {
+        return regionSlugPath(country.region()) + "/countries/" + country.countryKey();
     }
 
     private static String link(String path) {
@@ -65,7 +73,7 @@ class DestinationCatalogControllerTests {
     }
 
     @Test
-    void shouldRenderEmptyRegionIndexAndEmptyCountryWithAnAllToursLink() throws Exception {
+    void shouldRenderEmptyRegionIndexAndReturnNotFoundForIneligibleDestinations() throws Exception {
         var region = region(null);
         var country = country(region, "Armenia", 1, null);
         mvc.perform(get("/tours").param("lang", "en"))
@@ -74,13 +82,9 @@ class DestinationCatalogControllerTests {
                 .andExpect(content().string(containsString(link("/tours/all"))))
                 .andExpect(content().string(not(containsString(link(regionPath(region))))));
         mvc.perform(get(regionPath(region)).param("lang", "en"))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("No countries are available in this region.")));
+                .andExpect(status().isNotFound());
         mvc.perform(get(countryPath(country)).param("lang", "en"))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("No tours in this country are available in this language.")))
-                .andExpect(content().string(containsString(link(regionPath(region)))))
-                .andExpect(content().string(containsString(link("/tours/all"))));
+                .andExpect(status().isNotFound());
     }
 
     @Test
@@ -173,6 +177,52 @@ class DestinationCatalogControllerTests {
     }
 
     @Test
+    void shouldResolveEligibleDestinationSlugsAndRejectUnknownIneligibleOrWrongRegionPaths() throws Exception {
+        var caucasus = region(null);
+        var armenia = country(caucasus, "Armenia", 1, null);
+        publish("Caucasus trip", armenia);
+        var unpublishedCountry = country(caucasus, "Hidden", 2, null);
+        var draftTour = new TourTemplate(TourPace.RELAXED, Set.of(), Set.of());
+        draftTour.assignCountries(Set.of(unpublishedCountry));
+        templates.save(draftTour);
+        translations.save(translation(draftTour, TourLanguage.EN, TranslationStatus.DRAFT, "Draft trip"));
+
+        var middleEast = regions.save(new Region("middle-east",
+                new DestinationNames("Մերձավոր Արևելք", "Middle East", "Ближний Восток"), 2, null));
+        var sameSlugCountry = country(middleEast, "Armenia", 1, null);
+        publish("Middle East trip", sameSlugCountry);
+        var otherCountry = country(middleEast, "Jordan", 2, null);
+        publish("Jordan trip", otherCountry);
+
+        var unpublishedRegion = regions.save(new Region("unpublished-region",
+                new DestinationNames("Չհրապարակված", "Unpublished", "Не опубликован"), 3, null));
+        var unpublishedRegionCountry = country(unpublishedRegion, "Hidden", 1, null);
+        var unpublishedTour = new TourTemplate(TourPace.RELAXED, Set.of(), Set.of());
+        unpublishedTour.assignCountries(Set.of(unpublishedRegionCountry));
+        templates.save(unpublishedTour);
+        translations.save(translation(unpublishedTour, TourLanguage.EN, TranslationStatus.DRAFT, "Hidden draft"));
+
+        mvc.perform(get(regionSlugPath(caucasus)).param("lang", "en"))
+                .andExpect(status().isOk());
+        mvc.perform(get(countrySlugPath(armenia)).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Caucasus trip")))
+                .andExpect(content().string(not(containsString("Middle East trip"))));
+        mvc.perform(get(countrySlugPath(sameSlugCountry)).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Middle East trip")))
+                .andExpect(content().string(not(containsString("Caucasus trip"))));
+        mvc.perform(get(regionSlugPath(caucasus) + "/countries/jordan").param("lang", "en"))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/tours/regions/unknown-region").param("lang", "en"))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(countrySlugPath(unpublishedCountry)).param("lang", "en"))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(regionSlugPath(unpublishedRegion)).param("lang", "en"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void shouldReturnLocalizedNotFoundForUnknownDestinationsAndRejectMismatchedParents() throws Exception {
         var region = region(null);
         var country = country(region, "Armenia", 1, null);
@@ -199,7 +249,8 @@ class DestinationCatalogControllerTests {
         var country = country(region, "Armenia", 1, cover);
         var noCover = country(region, "Georgia", 2, null);
 
-        for (String path : Set.of(regionPath(region), countryPath(country))) {
+        for (String path : Set.of(regionPath(region), regionSlugPath(region), countryPath(country),
+                countrySlugPath(country))) {
             mvc.perform(get(path + "/cover"))
                     .andExpect(status().isOk())
                     .andExpect(header().string("Cache-Control", containsString("max-age=3600")))
@@ -208,6 +259,7 @@ class DestinationCatalogControllerTests {
                     .andExpect(content().bytes(image));
         }
         mvc.perform(get(countryPath(noCover) + "/cover")).andExpect(status().isNotFound());
+        mvc.perform(get(countrySlugPath(noCover) + "/cover")).andExpect(status().isNotFound());
         mvc.perform(get("/tours/regions/{id}/cover", Long.MAX_VALUE)).andExpect(status().isNotFound());
         mvc.perform(get(regionPath(region) + "/countries/{id}/cover", Long.MAX_VALUE))
                 .andExpect(status().isNotFound());

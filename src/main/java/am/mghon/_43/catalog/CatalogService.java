@@ -60,12 +60,12 @@ public class CatalogService {
     public record InterestFilter(String code, String label) {
     }
 
-    Optional<CountryPage> country(UUID regionPublicId, UUID countryPublicId, Locale locale) {
-        var language = TourLanguage.fromLocale(locale);
-        return countryInRegion(regionPublicId, countryPublicId).map(country ->
-                new CountryPage(country.region().names().in(language), country.names().in(language),
-                        tourCards(translations.findByTemplateCountriesIdAndLanguageAndStatusOrderByTitleAscTemplateIdAsc(
-                                country.id(), language, TranslationStatus.PUBLISHED))));
+    private static UUID destinationPublicId(String reference) {
+        try {
+            return UUID.fromString(reference);
+        } catch (IllegalArgumentException invalidReference) {
+            return null;
+        }
     }
 
     List<DestinationTile> regions(Locale locale) {
@@ -73,10 +73,8 @@ public class CatalogService {
         return tiles(regions.findPublishedTiles(language, TranslationStatus.PUBLISHED), language);
     }
 
-    Optional<RegionPage> region(UUID publicId, Locale locale) {
-        var language = TourLanguage.fromLocale(locale);
-        return regions.findByPublicId(publicId).map(region -> new RegionPage(region.names().in(language),
-                tiles(countries.findPublishedTiles(region.id(), language, TranslationStatus.PUBLISHED), language)));
+    private static boolean numericReference(String reference) {
+        return reference.matches("[0-9]+");
     }
 
     private List<TourCard> tourCards(List<TourTranslation> tours) {
@@ -127,26 +125,78 @@ public class CatalogService {
                 .toList();
     }
 
-    Optional<DestinationCover> regionCover(UUID publicId) {
-        return regions.findByPublicId(publicId).map(Region::cover);
+    Optional<CountryPage> country(String regionReference, String countryReference, Locale locale) {
+        var language = TourLanguage.fromLocale(locale);
+        return countryInRegion(regionReference, countryReference).flatMap(country -> {
+            var tours = translations.findByTemplateCountriesIdAndLanguageAndStatusOrderByTitleAscTemplateIdAsc(
+                    country.id(), language, TranslationStatus.PUBLISHED);
+            if (tours.isEmpty()) {
+                return Optional.empty();
+            }
+            return Optional.of(new CountryPage(country.region().publicId(), country.publicId(),
+                    country.region().names().in(language), country.names().in(language), tourCards(tours)));
+        });
     }
 
-    Optional<DestinationCover> countryCover(UUID regionPublicId, UUID countryPublicId) {
-        return countryInRegion(regionPublicId, countryPublicId).map(Country::cover);
+    Optional<RegionPage> region(String reference, Locale locale) {
+        var language = TourLanguage.fromLocale(locale);
+        return findRegion(reference).flatMap(region -> {
+            var countries = tiles(this.countries.findPublishedTiles(region.id(), language, TranslationStatus.PUBLISHED),
+                    language);
+            if (countries.isEmpty()) {
+                return Optional.empty();
+            }
+            return Optional.of(new RegionPage(region.publicId(), region.names().in(language), countries));
+        });
     }
 
-    private Optional<Country> countryInRegion(UUID regionPublicId, UUID countryPublicId) {
-        return countries.findByPublicId(countryPublicId)
-                .filter(country -> country.region().publicId().equals(regionPublicId));
+    Optional<DestinationCover> regionCover(String reference) {
+        return findRegion(reference).map(Region::cover);
+    }
+
+    Optional<DestinationCover> countryCover(String regionReference, String countryReference) {
+        return countryInRegion(regionReference, countryReference).map(Country::cover);
+    }
+
+    private Optional<Region> findRegion(String reference) {
+        if (numericReference(reference)) {
+            return Optional.empty();
+        }
+        UUID publicId = destinationPublicId(reference);
+        if (publicId != null) {
+            var byPublicId = regions.findByPublicId(publicId);
+            if (byPublicId.isPresent()) {
+                return byPublicId;
+            }
+        }
+        return regions.findByRegionKey(reference);
+    }
+
+    private Optional<Country> countryInRegion(String regionReference, String countryReference) {
+        return findRegion(regionReference).flatMap(region -> countryInRegion(region, countryReference));
+    }
+
+    private Optional<Country> countryInRegion(Region region, String reference) {
+        if (numericReference(reference)) {
+            return Optional.empty();
+        }
+        UUID publicId = destinationPublicId(reference);
+        if (publicId != null) {
+            var byPublicId = countries.findByPublicId(publicId);
+            if (byPublicId.isPresent()) {
+                return byPublicId.filter(country -> country.region().id().equals(region.id()));
+            }
+        }
+        return countries.findByRegionAndCountryKey(region, reference);
     }
 
     public record DestinationTile(UUID publicId, String name, Integer width, Integer height) {
     }
 
-    record RegionPage(String name, List<DestinationTile> countries) {
+    record RegionPage(UUID publicId, String name, List<DestinationTile> countries) {
     }
 
-    record CountryPage(String regionName, String name, List<TourCard> tours) {
+    record CountryPage(UUID regionPublicId, UUID publicId, String regionName, String name, List<TourCard> tours) {
     }
 
     public Optional<TourDetail> detail(UUID publicId, Locale locale) {

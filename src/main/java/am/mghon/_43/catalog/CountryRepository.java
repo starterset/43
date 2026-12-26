@@ -15,6 +15,8 @@ import java.util.UUID;
 public interface CountryRepository extends JpaRepository<Country, Long> {
     Optional<Country> findByPublicId(UUID publicId);
 
+    Optional<Country> findByRegionAndCountryKey(Region region, String countryKey);
+
     List<Country> findByPublicIdIn(Collection<UUID> publicIds);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
