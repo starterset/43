@@ -124,9 +124,9 @@ class AssistedInquiry {
             if (!form.selectedOptionKeys().isEmpty()) {
                 throw new InquiryService.Rejected("inquiry.error.options");
             }
-            return new InquirySnapshot(fields.destination(), fields.destinationKey(), fields.partySize(),
-                    fields.startDate(), fields.endDate(), fields.preferredMonth(), null, null, profile, ranked,
-                    null, null, null, null);
+            return new InquirySnapshot(fields.destination(), fields.destinationKey(), fields.destinationPublicId(),
+                    fields.partySize(), fields.startDate(), fields.endDate(), fields.preferredMonth(), null, null,
+                    profile, ranked, null, null, null, null);
         }
 
         var tour = context.tour();
@@ -135,8 +135,8 @@ class AssistedInquiry {
             base = estimate(CatalogPricing.RequestQuote.INSTANCE, fields.preferredMonth() == null ? Basis.DATE : Basis.MONTH);
         }
         var customization = customize(context, form.selectedOptionKeys(), fields.partySize());
-        var snapshot = new InquirySnapshot(fields.destination(), fields.destinationKey(), fields.partySize(),
-                fields.startDate(), fields.endDate(), fields.preferredMonth(),
+        var snapshot = new InquirySnapshot(fields.destination(), fields.destinationKey(), fields.destinationPublicId(),
+                fields.partySize(), fields.startDate(), fields.endDate(), fields.preferredMonth(),
                 new PublishedTour(tour.templateId(), tour.language(), tour.title()), base,
                 profile, ranked, TourItinerary.readableText(customization.itineraryHtml()),
                 customization.choices(), customization.estimate(), null);

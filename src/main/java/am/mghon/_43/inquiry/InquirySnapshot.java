@@ -13,9 +13,9 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
-record InquirySnapshot(String destination, String destinationKey, int partySize, String startDate, String endDate,
-                       String preferredMonth, PublishedTour tour, Estimate estimate, Profile profile,
-                       List<RankedResult> rankedResults, String itinerary, List<Choice> choices,
+record InquirySnapshot(String destination, String destinationKey, UUID destinationPublicId, int partySize,
+                       String startDate, String endDate, String preferredMonth, PublishedTour tour, Estimate estimate,
+                       Profile profile, List<RankedResult> rankedResults, String itinerary, List<Choice> choices,
                        AdjustedEstimate adjustedEstimate, ServiceSelection service) {
     static final int SCHEMA_VERSION = 5;
 
@@ -67,14 +67,14 @@ record InquirySnapshot(String destination, String destinationKey, int partySize,
     }
 
     InquirySnapshot withService(ServiceSelection service) {
-        return new InquirySnapshot(destination, destinationKey, partySize, startDate, endDate, preferredMonth,
-                null, null, null, null, null, null, null, Objects.requireNonNull(service));
+        return new InquirySnapshot(destination, destinationKey, destinationPublicId, partySize, startDate, endDate,
+                preferredMonth, null, null, null, null, null, null, null, Objects.requireNonNull(service));
     }
 
     InquirySnapshot withTour(PublishedTour tour, CatalogPricing.Result result) {
         Estimate estimate = estimate(result, preferredMonth == null ? Basis.DATE : Basis.MONTH);
-        return new InquirySnapshot(destination, destinationKey, partySize, startDate, endDate, preferredMonth, tour,
-                estimate, null, null, null, null, null, null);
+        return new InquirySnapshot(destination, destinationKey, destinationPublicId, partySize, startDate, endDate,
+                preferredMonth, tour, estimate, null, null, null, null, null, null);
     }
 
     Set<String> selectedOptionKeys() {
@@ -123,7 +123,9 @@ record InquirySnapshot(String destination, String destinationKey, int partySize,
     }
 
     SubmissionFields submittedFields() {
-        return new SubmissionFields(destinationKey, partySize, startDate, endDate, preferredMonth);
+        String reference = CatalogService.DISCUSS_DESTINATION_KEY.equals(destinationKey)
+                ? destinationKey : Objects.toString(destinationPublicId, null);
+        return new SubmissionFields(reference, partySize, startDate, endDate, preferredMonth);
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -143,24 +145,24 @@ record InquirySnapshot(String destination, String destinationKey, int partySize,
         }
     }
 
-    record SubmissionFields(String destinationKey, int partySize, String startDate, String endDate,
+    record SubmissionFields(String destinationReference, int partySize, String startDate, String endDate,
                             String preferredMonth) {
         static SubmissionFields from(InquiryForm form, int partySize) {
-            String destinationKey = form.destination().strip();
+            String destinationReference = form.destination().strip();
             if (form.preferredMonth() != null && form.startDate() == null && form.endDate() == null) {
-                return new SubmissionFields(destinationKey, partySize, null, null, form.preferredMonth().toString());
+                return new SubmissionFields(destinationReference, partySize, null, null, form.preferredMonth().toString());
             }
             if (form.preferredMonth() == null && form.startDate() != null && form.endDate() != null
                     && !form.endDate().isBefore(form.startDate())) {
-                return new SubmissionFields(destinationKey, partySize, form.startDate().toString(),
+                return new SubmissionFields(destinationReference, partySize, form.startDate().toString(),
                         form.endDate().toString(), null);
             }
             throw new InquiryService.Rejected("inquiry.error.dates");
         }
 
         InquirySnapshot snapshot(CatalogService.DestinationResolution.Resolved destination) {
-            return new InquirySnapshot(destination.label(), destination.key(), partySize, startDate, endDate,
-                    preferredMonth, null, null, null, null, null, null, null, null);
+            return new InquirySnapshot(destination.label(), destination.key(), destination.publicId(), partySize,
+                    startDate, endDate, preferredMonth, null, null, null, null, null, null, null, null);
         }
     }
 }

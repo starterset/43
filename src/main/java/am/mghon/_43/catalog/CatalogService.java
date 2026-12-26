@@ -225,6 +225,18 @@ public class CatalogService {
         }
     }
 
+    public static UUID parseCountryPublicId(String reference) {
+        if (reference == null || reference.length() != 36) {
+            return null;
+        }
+        try {
+            UUID publicId = UUID.fromString(reference);
+            return publicId.toString().equalsIgnoreCase(reference) ? publicId : null;
+        } catch (IllegalArgumentException invalid) {
+            return null;
+        }
+    }
+
     public DestinationOptions destinationOptions(Long tourTemplateId, Locale locale) {
         var language = TourLanguage.fromLocale(locale);
         boolean packageCallback = tourTemplateId != null;
@@ -239,16 +251,15 @@ public class CatalogService {
         }
         var groups = byRegion.entrySet().stream()
                 .map(entry -> new RegionDestinationGroup(
-                        entry.getKey(),
                         regionLabels.get(entry.getKey()),
                         entry.getValue().stream()
-                                .map(row -> new DestinationChoice(countryDestinationKey(row.getCountryId()),
+                                .map(row -> new DestinationChoice(row.getCountryPublicId().toString(),
                                         row.getCountryNames().in(language)))
                                 .toList()))
                 .toList();
         boolean allowDiscuss = !packageCallback;
         String prefilledKey = packageCallback && rows.size() == 1
-                ? countryDestinationKey(rows.getFirst().getCountryId())
+                ? rows.getFirst().getCountryPublicId().toString()
                 : null;
         return new DestinationOptions(allowDiscuss, prefilledKey, groups);
     }
@@ -260,27 +271,28 @@ public class CatalogService {
             if (tourTemplateId != null) {
                 return new DestinationResolution.Invalid();
             }
-            return new DestinationResolution.Resolved(DISCUSS_DESTINATION_KEY,
+            return new DestinationResolution.Resolved(DISCUSS_DESTINATION_KEY, null,
                     messages.getMessage("inquiry.destination.discuss", null, locale));
         }
-        Long countryId = parseCountryId(key);
-        if (countryId == null) {
+        UUID publicId = parseCountryPublicId(key);
+        if (publicId == null) {
             return new DestinationResolution.Invalid();
         }
-        var country = countries.findById(countryId).orElse(null);
+        var country = countries.findByPublicId(publicId).orElse(null);
         if (country == null) {
             return new DestinationResolution.Unavailable();
         }
         if (tourTemplateId != null && countries.assignedDestinations(tourTemplateId).stream()
-                .noneMatch(row -> row.getCountryId() == countryId)) {
+                .noneMatch(row -> publicId.equals(row.getCountryPublicId()))) {
             return new DestinationResolution.Invalid();
         }
-        return new DestinationResolution.Resolved(countryDestinationKey(countryId), country.names().in(language));
+        return new DestinationResolution.Resolved(countryDestinationKey(country.id()), publicId,
+                country.names().in(language));
     }
 
     public sealed interface DestinationResolution
             permits DestinationResolution.Resolved, DestinationResolution.Invalid, DestinationResolution.Unavailable {
-        record Resolved(String key, String label) implements DestinationResolution {
+        record Resolved(String key, UUID publicId, String label) implements DestinationResolution {
         }
 
         record Invalid() implements DestinationResolution {
@@ -293,7 +305,7 @@ public class CatalogService {
     public record DestinationChoice(String key, String label) {
     }
 
-    public record RegionDestinationGroup(long regionId, String label, List<DestinationChoice> countries) {
+    public record RegionDestinationGroup(String label, List<DestinationChoice> countries) {
     }
 
     public record DestinationOptions(boolean allowDiscuss, String prefilledKey, List<RegionDestinationGroup> regions) {

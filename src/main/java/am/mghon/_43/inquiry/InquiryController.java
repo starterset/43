@@ -821,7 +821,7 @@ class InquiryController {
         List<String> optionKeys = assistedFlow ? nonEmptyParams(request.getParameterValues("optionKeys")) : List.of();
         return new RefreshState(
                 previous.isPresent() ? rawKey : null,
-                request.getParameter("destination"),
+                InquiryForm.recognizedDestination(request.getParameter("destination")),
                 request.getParameter("travelerName"),
                 request.getParameter("partySize"),
                 request.getParameter("startDate"),

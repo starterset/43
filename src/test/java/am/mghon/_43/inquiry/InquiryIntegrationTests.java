@@ -356,7 +356,7 @@ class InquiryIntegrationTests {
         assertThat(inquiry.consentedAt()).isEqualTo(NOW);
         assertThat(inquiry.noticeVersion()).isEqualTo(1);
         assertThat(inquiry.snapshot())
-                .isEqualTo(new InquirySnapshot("Destination to discuss", "discuss", 2, null, null, "2027-05",
+                .isEqualTo(new InquirySnapshot("Destination to discuss", "discuss", null, 2, null, null, "2027-05",
                         null, null, null, null, null, null, null, null));
         assertThat(attributedCompletion()).isNull();
 
@@ -540,11 +540,16 @@ class InquiryIntegrationTests {
             throws Exception {
         fixture.loadIfEmpty();
         // 1. Direct form with same notice version: carries forward selected inputs and consent, keeps PII out of URLs.
-        String expiredSameNotice = keys.issue();
+        var country = packageCountry();
+        String destination = country.publicId().toString();
+        String callback = mvc.perform(get("/callback").param("lang", "en"))
+                .andExpect(hasElement("#destination option[value='" + destination + "']"))
+                .andReturn().getResponse().getContentAsString();
+        String expiredSameNotice = formValue(callback, "submissionKey");
         fixClockAt(NOW.plus(Duration.ofHours(24)));
 
         String refreshPage = mvc.perform(post("/callback").with(csrf()).param("lang", "en")
-                        .param("submissionKey", expiredSameNotice).param("destination", "discuss")
+                        .param("submissionKey", expiredSameNotice).param("destination", destination)
                         .param("travelerName", "Narek").param("partySize", "3").param("preferredMonth", "2027-05")
                         .param("contactMethod", "TELEGRAM").param("telegramSubtype", "PHONE")
                         .param("telegramPhone", "+374 (99) 12-34-56").param("email", "unused@example.com")
@@ -555,15 +560,23 @@ class InquiryIntegrationTests {
         assertThat(refreshPage).doesNotContainPattern("(href|action)=\"[^\"]*(Narek|374|discuss)[^\"]*\"");
         assertThat(formValue(refreshPage, "refreshToken")).isEqualTo("true");
         assertThat(formValue(refreshPage, "consent")).isEqualTo("true");
+        assertThat(formValue(refreshPage, "destination")).isEqualTo(destination);
+        assertThat(refreshPage).doesNotContain("country/" + country.id());
+
+        mvc.perform(post("/callback").with(csrf()).param("submissionKey", expiredSameNotice)
+                        .param("destination", "country/" + country.id()))
+                .andExpect(status().isBadRequest()).andExpect(view().name("inquiry-refresh"))
+                .andExpect(result -> assertThat(Jsoup.parse(result.getResponse().getContentAsString())
+                        .select("input[name=destination]")).isEmpty());
 
         String refreshedSame = mvc.perform(post("/callback").with(csrf()).param("lang", "en")
                         .param("refreshToken", "true").param("submissionKey", expiredSameNotice)
-                        .param("destination", "discuss").param("travelerName", "Narek").param("partySize", "3")
+                        .param("destination", formValue(refreshPage, "destination")).param("travelerName", "Narek").param("partySize", "3")
                         .param("preferredMonth", "2027-05").param("contactMethod", "TELEGRAM")
                         .param("telegramSubtype", "PHONE").param("telegramPhone", "+374 (99) 12-34-56")
                         .param("consent", "true"))
                 .andExpect(status().isOk()).andExpect(view().name("inquiry-form"))
-                .andExpect(content().string(containsString("<option value=\"discuss\" selected=\"selected\">Destination to discuss</option>")))
+                .andExpect(hasElement("#destination option[value='" + destination + "'][selected]"))
                 .andExpect(hasElement("input[name=travelerName][value='Narek']"))
                 .andExpect(hasElement("input[name=telegramPhone][value='+374 (99) 12-34-56']"))
                 .andExpect(content().string(containsString("checked=\"checked\"")))
@@ -709,7 +722,7 @@ class InquiryIntegrationTests {
         var replay = submit(form(key, "discuss", ContactMethod.PHONE, "+123", true, false), null);
         assertThat(replay).isEqualTo(first);
         assertThat(service.detail(first.inquiryId()).orElseThrow().snapshot())
-                .isEqualTo(new InquirySnapshot("Destination to discuss", "discuss", 2, "2027-05-01", "2027-05-10", null,
+                .isEqualTo(new InquirySnapshot("Destination to discuss", "discuss", null, 2, "2027-05-01", "2027-05-10", null,
                         null, null, null, null, null, null, null, null));
         assertThatThrownBy(() -> submit(form(key, "country/1", ContactMethod.PHONE, "+123", true, false), null))
                 .hasMessage("inquiry.error.conflict");
@@ -842,7 +855,6 @@ class InquiryIntegrationTests {
                         .param("hy", "Հայաստան").param("en", "Armenia").param("ru", "Армения").param("displayOrder", "10"))
                 .andExpect(status().isFound()).andReturn().getResponse().getRedirectedUrl();
         String countryId = countryPath.substring(countryPath.lastIndexOf('/') + 1);
-        long internalCountryId = countries.findByPublicId(UUID.fromString(countryId)).orElseThrow().id();
         String newTour = "/staff/editor/tours/new";
         mvc.perform(post(newTour).with(user(agent)).with(csrf())
                         .param("pace", "RELAXED").param("suitableMonths", "5").param("tagIds", interest))
@@ -891,7 +903,7 @@ class InquiryIntegrationTests {
                 select r.publicId from SeasonalRate r where r.template.id = :tourId
                 """, UUID.class).setParameter("tourId", tourId).getSingleResult();
         mvc.perform(packageRequest(keys.issue(), tourId, "en",
-                        CatalogService.countryDestinationKey(internalCountryId))
+                        countryId)
                         .param("preferredMonth", "2027-05"))
                 .andExpect(status().isSeeOther());
         var originalSnapshots = storedSnapshots();
@@ -1034,7 +1046,7 @@ class InquiryIntegrationTests {
         var row = entityManager.createQuery("select s from SnapshotRow s", SnapshotRow.class).getSingleResult();
         var payload = json.readTree(row.payload);
         assertThat(row.version).isEqualTo(5);
-        assertThat(payload.path("destinationKey").asString()).isEqualTo(packageDestination());
+        assertThat(payload.path("destinationPublicId").asString()).isEqualTo(packageDestination());
         assertThat(service.detail(row.inquiryId).orElseThrow().tourTemplateId()).isEqualTo(tour);
         assertThat(payload.path("tour").path("templateId").asLong()).isEqualTo(tour);
         assertThat(payload.path("tour").path("language").asString()).isEqualTo("EN");
@@ -1567,7 +1579,8 @@ class InquiryIntegrationTests {
                 new Answer("interests", "What would you like to see?",
                         List.of(new AnswerSelection("lakes", "Alpine lakes")))),
                 null, null, "2027-05", List.of(new ProfileWeight(TagCategory.INTEREST, weightKey.key(), BigInteger.valueOf(3))));
-        var snapshot = new InquirySnapshot("Armenia", packageDestination(), 4, null, null, "2027-05", tour, base, profile,
+        var snapshot = new InquirySnapshot("Armenia", "country/" + packageCountry().id(), packageCountry().publicId(),
+                4, null, null, "2027-05", tour, base, profile,
                 List.of(
                         new RankedResult(tourId + 1, TourLanguage.EN, "Hilltop ruins",
                                 List.of(new Reason(TagCategory.INTEREST, "history", "Historic sites")),
@@ -1616,7 +1629,7 @@ class InquiryIntegrationTests {
         String agent = provision("unpriced-snapshot-agent", "AGENT");
         var profile = new Profile(List.of(new Answer("pace", "What pace do you prefer?",
                 List.of(new AnswerSelection("relaxed", "Relaxed")))), "2027-06-01", "2027-06-08", null, List.of());
-        var referral = new InquirySnapshot("Armenia", "country/999", 2, "2027-06-01", "2027-06-08", null,
+        var referral = new InquirySnapshot("Armenia", "country/999", null, 2, "2027-06-01", "2027-06-08", null,
                 null, null, profile, List.of(), null, null, null, null);
         long referralId = storeSnapshot(referral);
         assertThat(storedSnapshots().getFirst().version()).isEqualTo(5);
@@ -1632,7 +1645,7 @@ class InquiryIntegrationTests {
         long tourId = rate.template().id();
         var tour = new CatalogService.PublishedTour(tourId, TourLanguage.EN, "Spring hike");
         var quote = new Estimate(Kind.REQUEST_QUOTE, null, null, Basis.DATE);
-        var unpriced = new InquirySnapshot("Armenia", "country/999", 2, "2027-06-01", "2027-06-08", null,
+        var unpriced = new InquirySnapshot("Armenia", "country/999", null, 2, "2027-06-01", "2027-06-08", null,
                 tour, quote, profile, List.of(new RankedResult(tourId, TourLanguage.EN, tour.title(), List.of(), quote)),
                 "Lake excursion", List.of(new Choice("lake", TourOption.Kind.EXTRA, null, "Lake excursion", 7002)),
                 new AdjustedEstimate(Kind.REQUEST_QUOTE, null, null), null);
@@ -2343,7 +2356,7 @@ class InquiryIntegrationTests {
     }
 
     private String packageDestination() {
-        return CatalogService.countryDestinationKey(packageCountry().id());
+        return packageCountry().publicId().toString();
     }
 
     private SeasonalRate publishedPackage() {
@@ -2954,13 +2967,13 @@ class InquiryIntegrationTests {
             assertThat(html).contains("<option value=\"discuss\">Destination to discuss</option>");
             assertThat(html).contains("<optgroup label=\"Caucasus\">");
             assertThat(html).contains("<optgroup label=\"Middle East\">");
-            assertThat(html).contains("<option value=\"" + CatalogService.countryDestinationKey(georgia.id()) + "\">Georgia</option>");
-            assertThat(html).contains("<option value=\"" + CatalogService.countryDestinationKey(coastOne.id()) + "\">Black Sea Coast</option>");
-            assertThat(html).contains("<option value=\"" + CatalogService.countryDestinationKey(coastTwo.id()) + "\">Red Sea Coast</option>");
+            assertThat(html).contains("<option value=\"" + georgia.publicId().toString() + "\">Georgia</option>");
+            assertThat(html).contains("<option value=\"" + coastOne.publicId().toString() + "\">Black Sea Coast</option>");
+            assertThat(html).contains("<option value=\"" + coastTwo.publicId().toString() + "\">Red Sea Coast</option>");
         }
 
         // Choosing the second duplicate-slug country on general, service, and zero-match assisted writes exact row key + label.
-        String coastTwoKey = CatalogService.countryDestinationKey(coastTwo.id());
+        String coastTwoKey = coastTwo.publicId().toString();
         mvc.perform(post("/callback").with(csrf()).cookie(new Cookie("language", "en"))
                         .param("submissionKey", keys.issue()).param("destination", coastTwoKey)
                         .param("travelerName", "Traveler").param("partySize", "2").param("preferredMonth", "2027-05")
@@ -2976,7 +2989,8 @@ class InquiryIntegrationTests {
         for (var row : storedSnapshots()) {
             assertThat(row.version()).isEqualTo(5);
             var tree = json.readTree(row.payload());
-            assertThat(tree.path("destinationKey").asString()).isEqualTo(coastTwoKey);
+            assertThat(tree.path("destinationKey").asString()).isEqualTo("country/" + coastTwo.id());
+            assertThat(tree.path("destinationPublicId").asString()).isEqualTo(coastTwoKey);
             assertThat(tree.path("destination").asString()).isEqualTo("Red Sea Coast");
         }
     }
@@ -2991,9 +3005,9 @@ class InquiryIntegrationTests {
 
         long singleTour = heritagePackage(armenia);
         long multiTour = heritagePackage(armenia, georgia);
-        String armeniaKey = CatalogService.countryDestinationKey(armenia.id());
-        String georgiaKey = CatalogService.countryDestinationKey(georgia.id());
-        String unassignedKey = CatalogService.countryDestinationKey(unassigned.id());
+        String armeniaKey = armenia.publicId().toString();
+        String georgiaKey = georgia.publicId().toString();
+        String unassignedKey = unassigned.publicId().toString();
 
         // Single-country direct package prefills and excludes placeholder, discuss, and other countries.
         String singleDirectHtml = mvc.perform(get("/callback").param("lang", "en")
@@ -3066,7 +3080,7 @@ class InquiryIntegrationTests {
 
         var rows = storedSnapshots();
         assertThat(rows).hasSize(4);
-        assertThat(rows).extracting(row -> json.readTree(row.payload()).path("destinationKey").asString())
+        assertThat(rows).extracting(row -> json.readTree(row.payload()).path("destinationPublicId").asString())
                 .containsExactly(armeniaKey, georgiaKey, armeniaKey, georgiaKey);
     }
 
@@ -3079,7 +3093,7 @@ class InquiryIntegrationTests {
 
         long singleTour = destinationPackage(Set.of(), armenia);
         long multiTour = destinationPackage(Set.of(), armenia, georgia);
-        String unassignedKey = CatalogService.countryDestinationKey(unassigned.id());
+        String unassignedKey = unassigned.publicId().toString();
 
         // Assigned multi-country package rejects discuss and unassigned countries.
         mvc.perform(packageRequest(keys.issue(), multiTour, "en", "discuss").param("preferredMonth", "2027-05"))
@@ -3099,7 +3113,7 @@ class InquiryIntegrationTests {
 
         // Unavailable country ID (deleted/non-existent row).
         mvc.perform(post("/callback").with(csrf()).cookie(new Cookie("language", "en"))
-                        .param("submissionKey", keys.issue()).param("destination", "country/999999")
+                        .param("submissionKey", keys.issue()).param("destination", UUID.randomUUID().toString())
                         .param("travelerName", "Narek").param("partySize", "2").param("preferredMonth", "2027-05")
                         .param("contactMethod", "EMAIL").param("email", "narek@example.com")
                         .param("consent", "true").param("cf-turnstile-response", "challenge"))
@@ -3108,7 +3122,7 @@ class InquiryIntegrationTests {
                 .andExpect(content().string(containsString("The selected destination is no longer available. Choose another option.")));
 
         // Malformed canonical keys and uncommitted old free-text submission keep traveler fields.
-        for (String invalid : List.of("country/0", "country/abc", "country/-1", "Armenia")) {
+        for (String invalid : List.of("country/" + armenia.id(), Long.toString(armenia.id()), "1-1-1-1-1", "Armenia")) {
             mvc.perform(post("/callback").with(csrf()).cookie(new Cookie("language", "en"))
                             .param("submissionKey", keys.issue()).param("destination", invalid)
                             .param("travelerName", "Sona").param("partySize", "4").param("preferredMonth", "2027-05")
@@ -3133,7 +3147,7 @@ class InquiryIntegrationTests {
         var caucasus = saveRegion("caucasus", "Կովկաս", "Caucasus", "Кавказ", 1);
         var armenia = saveCountry(caucasus, "armenia", "Հայաստան", "Armenia", "Армения", 1);
         var georgia = saveCountry(caucasus, "georgia", "Վրաստան", "Georgia", "Грузия", 2);
-        String armeniaKey = CatalogService.countryDestinationKey(armenia.id());
+        String armeniaKey = armenia.publicId().toString();
 
         long serviceId = publishService("guide", TourLanguage.EN, "Private guide");
         jdbc.sql("""
@@ -3266,7 +3280,7 @@ class InquiryIntegrationTests {
                 .andExpect(status().isSeeOther());
         var stored = storedSnapshots().getFirst();
         assertThat(stored.version()).isEqualTo(5);
-        assertThat(json.readTree(stored.payload()).path("destinationKey").asString()).isEqualTo(armeniaKey);
+        assertThat(json.readTree(stored.payload()).path("destinationPublicId").asString()).isEqualTo(armeniaKey);
         assertThat(json.readTree(stored.payload()).path("destination").asString()).isEqualTo("Армения");
     }
 
@@ -3275,8 +3289,8 @@ class InquiryIntegrationTests {
         var caucasus = saveRegion("caucasus", "Կովկաս", "Caucasus", "Кавказ", 1);
         var armenia = saveCountry(caucasus, "armenia", "Հայաստան", "Armenia", "Армения", 1);
         var georgia = saveCountry(caucasus, "georgia", "Վրաստան", "Georgia", "Грузия", 2);
-        String armeniaKey = CatalogService.countryDestinationKey(armenia.id());
-        String georgiaKey = CatalogService.countryDestinationKey(georgia.id());
+        String armeniaKey = armenia.publicId().toString();
+        String georgiaKey = georgia.publicId().toString();
         String key = keys.issue();
 
         String confirmation = mvc.perform(post("/callback").with(csrf()).cookie(new Cookie("language", "en"))
@@ -3310,7 +3324,7 @@ class InquiryIntegrationTests {
         // Identical replay with deleted country key in another language succeeds without hitting catalog or Turnstile.
         clearInvocations(catalog, turnstile);
         mvc.perform(post("/callback").with(csrf()).cookie(new Cookie("language", "ru"))
-                        .param("submissionKey", key).param("destination", armeniaKey)
+                        .param("submissionKey", key).param("destination", armeniaKey.toUpperCase(Locale.ROOT))
                         .param("travelerName", "Traveler").param("partySize", "2").param("preferredMonth", "2027-05")
                         .param("contactMethod", "EMAIL").param("email", "a@example.com")
                         .param("consent", "true").param("cf-turnstile-response", "other-challenge"))
@@ -3336,8 +3350,8 @@ class InquiryIntegrationTests {
         var caucasus = saveRegion("caucasus", "Կովկաս", "Caucasus", "Кавказ", 1);
         var armenia = saveCountry(caucasus, "armenia", "Հայաստան", "Armenia", "Армения", 1);
         var georgia = saveCountry(caucasus, "georgia", "Վրաստան", "Georgia", "Грузия", 2);
-        String armeniaKey = CatalogService.countryDestinationKey(armenia.id());
-        String secondKey = identical ? armeniaKey : CatalogService.countryDestinationKey(georgia.id());
+        String armeniaKey = armenia.publicId().toString();
+        String secondKey = identical ? armeniaKey : georgia.publicId().toString();
 
         String key = keys.issue();
         var enteredTurnstile = new CountDownLatch(1);
@@ -3349,32 +3363,34 @@ class InquiryIntegrationTests {
         });
 
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            Future<Integer> first = executor.submit(() -> mvc.perform(post("/callback").with(csrf())
+            Future<MockHttpServletResponse> first = executor.submit(() -> mvc.perform(post("/callback").with(csrf())
                             .cookie(new Cookie("language", "en"))
                             .param("submissionKey", key).param("destination", armeniaKey)
                             .param("travelerName", "Traveler").param("partySize", "2")
                             .param("preferredMonth", "2027-05").param("contactMethod", "EMAIL")
                             .param("email", "a@example.com").param("consent", "true")
                             .param("cf-turnstile-response", "challenge"))
-                    .andReturn().getResponse().getStatus());
+                    .andReturn().getResponse());
             assertThat(enteredTurnstile.await(10, TimeUnit.SECONDS)).isTrue();
 
-            Future<Integer> second = executor.submit(() -> mvc.perform(post("/callback").with(csrf())
+            Future<MockHttpServletResponse> second = executor.submit(() -> mvc.perform(post("/callback").with(csrf())
                             .cookie(new Cookie("language", "en"))
                             .param("submissionKey", key).param("destination", secondKey)
                             .param("travelerName", "Traveler").param("partySize", "2")
                             .param("preferredMonth", "2027-05").param("contactMethod", "EMAIL")
                             .param("email", "a@example.com").param("consent", "true")
                             .param("cf-turnstile-response", "challenge"))
-                    .andReturn().getResponse().getStatus());
+                    .andReturn().getResponse());
             assertThat(awaitDatabaseLockWaiters(1)).isEqualTo(1);
             allowTurnstile.countDown();
-            int firstStatus = first.get(10, TimeUnit.SECONDS);
-            int secondStatus = second.get(10, TimeUnit.SECONDS);
+            var firstResponse = first.get(10, TimeUnit.SECONDS);
+            var secondResponse = second.get(10, TimeUnit.SECONDS);
+            assertThat(firstResponse.getStatus()).isEqualTo(303);
             if (identical) {
-                assertThat(List.of(firstStatus, secondStatus)).containsExactly(303, 303);
+                assertThat(secondResponse.getStatus()).isEqualTo(303);
+                assertThat(secondResponse.getRedirectedUrl()).isEqualTo(firstResponse.getRedirectedUrl());
             } else {
-                assertThat(List.of(firstStatus, secondStatus)).containsExactlyInAnyOrder(303, 409);
+                assertThat(secondResponse.getStatus()).isEqualTo(409);
             }
         }
         assertThat(count("inquiry")).isOne();

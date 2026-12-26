@@ -1,5 +1,6 @@
 package am.mghon._43.inquiry;
 
+import am.mghon._43.catalog.CatalogService;
 import am.mghon._43.questionnaire.QuestionnaireSession.ItinerarySelection;
 import jakarta.validation.constraints.*;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -38,9 +39,25 @@ record InquiryForm(
     static final String TELEGRAM_PHONE = "PHONE";
 
     InquiryForm {
+        String reference = recognizedDestination(destination);
+        if (reference != null) {
+            destination = reference;
+        }
         telegramSubtype = telegramSubtype == null || telegramSubtype.isBlank() ? null : telegramSubtype.strip();
         optionKeys = optionKeys == null ? List.of()
                 : optionKeys.stream().filter(key -> key != null && !key.isEmpty()).toList();
+    }
+
+    static String recognizedDestination(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String reference = raw.strip();
+        if (CatalogService.DISCUSS_DESTINATION_KEY.equals(reference)) {
+            return reference;
+        }
+        UUID countryPublicId = CatalogService.parseCountryPublicId(reference);
+        return countryPublicId == null ? null : countryPublicId.toString();
     }
 
     InquiryForm(String submissionKey, String destination, String travelerName, Integer partySize,

@@ -90,7 +90,7 @@ class InquirySubmissionWriter {
 
     private InquirySnapshot resolveDestination(InquirySnapshot.SubmissionFields fields, Long tourTemplateId,
                                                Locale locale) {
-        return switch (catalog.resolveDestination(fields.destinationKey(), tourTemplateId, locale)) {
+        return switch (catalog.resolveDestination(fields.destinationReference(), tourTemplateId, locale)) {
             case CatalogService.DestinationResolution.Resolved resolved -> fields.snapshot(resolved);
             case CatalogService.DestinationResolution.Invalid ignored ->
                     throw new InquiryService.Rejected("inquiry.destination.invalid");

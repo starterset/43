@@ -229,10 +229,10 @@ class DestinationCatalogControllerTests {
         var multiTour = publish("Multi country trip", armenia, georgia);
         var unassignedTour = publish("Unassigned trip");
 
-        String singleKey = CatalogService.countryDestinationKey(armenia.id());
-        String georgiaKey = CatalogService.countryDestinationKey(georgia.id());
-        String coastNorthKey = CatalogService.countryDestinationKey(coastNorth.id());
-        String coastSouthKey = CatalogService.countryDestinationKey(coastSouth.id());
+        String singleKey = armenia.publicId().toString();
+        String georgiaKey = georgia.publicId().toString();
+        String coastNorthKey = coastNorth.publicId().toString();
+        String coastSouthKey = coastSouth.publicId().toString();
 
         // Package link from /tours/{publicId} -> /callback?tourPublicId=... prefills a single-country tour.
         mvc.perform(get("/tours/{publicId}", singleTour.publicId()).param("lang", "en"))

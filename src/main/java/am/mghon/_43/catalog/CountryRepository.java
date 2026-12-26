@@ -64,14 +64,14 @@ public interface CountryRepository extends JpaRepository<Country, Long> {
                                                    @Param("language") TourLanguage language, @Param("status") TranslationStatus status);
 
     @Query("""
-            select r.id as regionId, r.names as regionNames, c.id as countryId, c.names as countryNames
+            select r.id as regionId, r.names as regionNames, c.publicId as countryPublicId, c.names as countryNames
             from Country c join c.region r
             order by r.displayOrder, r.id, c.displayOrder, c.id
             """)
     List<DestinationOptionRow> allDestinations();
 
     @Query("""
-            select r.id as regionId, r.names as regionNames, c.id as countryId, c.names as countryNames
+            select r.id as regionId, r.names as regionNames, c.publicId as countryPublicId, c.names as countryNames
             from Country c join c.region r join c.templates t
             where t.id = :templateId
             order by r.displayOrder, r.id, c.displayOrder, c.id
@@ -83,7 +83,7 @@ public interface CountryRepository extends JpaRepository<Country, Long> {
 
         DestinationNames getRegionNames();
 
-        long getCountryId();
+        UUID getCountryPublicId();
 
         DestinationNames getCountryNames();
     }
