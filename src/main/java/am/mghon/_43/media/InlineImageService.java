@@ -263,7 +263,7 @@ public class InlineImageService {
                     ? plainText(altOverrides.get(image.publicId())) : image.altText();
             String caption = captionOverrides != null && captionOverrides.containsKey(image.publicId())
                     ? plainText(captionOverrides.get(image.publicId())) : image.caption();
-            return new EditorImage(image.imageId(), image.publicId(), "[image:" + image.publicId() + "]", preview.previewUrl(),
+            return new EditorImage(image.publicId(), "[image:" + image.publicId() + "]", preview.previewUrl(),
                     preview.width(), preview.height(), altText, caption, !ImageMarkers.hasVisibleText(altText));
         }).toList();
     }
@@ -660,7 +660,7 @@ public class InlineImageService {
         return renderer.render(sanitizedHtml, media.bodyImages(owner, ownerId, language));
     }
 
-    public record EditorImage(long imageId, UUID publicId, String marker, String previewUrl, int width, int height,
+    public record EditorImage(UUID publicId, String marker, String previewUrl, int width, int height,
                               String altText, String caption, boolean altMissing) {
     }
 }

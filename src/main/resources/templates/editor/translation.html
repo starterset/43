@@ -164,7 +164,7 @@
                 <a class="underline" th:href="@{${path}}" th:text="#{editor.reload}"></a>
             </div>
             <div class="space-y-2" th:if="${reloadRequired == true}"
-                 th:with="currentIds=${inlineImages.![imageId]}">
+                 th:with="currentIds=${inlineImages.![publicId]}">
                 <div th:each="entry : ${form.inlineAltTexts}"
                      th:if="${!#lists.contains(currentIds, entry.key)}">
                     <label th:for="${'inline-alt-' + entry.key}"

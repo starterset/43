@@ -119,6 +119,54 @@ class InlineMediaEditorTests {
     }
 
     @Test
+    void shouldShowUuidMarkerSyntaxInEverySupportedLanguage() throws Exception {
+        long articleId = createArticle();
+        var locales = Map.of(TourLanguage.HY, Locale.forLanguageTag("hy"), TourLanguage.EN, Locale.ENGLISH,
+                TourLanguage.RU, Locale.forLanguageTag("ru"));
+
+        for (var entry : locales.entrySet()) {
+            String html = mvc.perform(get(translationPath(articleId, entry.getKey())).with(user(EDITOR))
+                            .locale(entry.getValue()).session(session))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+            assertThat(Jsoup.parse(html).text()).contains("[image:6c81e592-51ba-4c54-9eb3-88e784f3e758]")
+                    .doesNotContain("[image:184]");
+        }
+    }
+
+    @Test
+    void shouldRetainUuidKeyedFieldsOnceAfterAStaleGalleryAction() throws Exception {
+        Fixture fixture = createPublishedFixture();
+        Map<Long, String> captions = pendingCaptions(fixture.imageIds());
+        String body = "<p>Article body</p>" + fixture.imageIds().stream()
+                .map(imageId -> "<p>[image:" + imagePublicId(imageId) + "]</p>")
+                .collect(java.util.stream.Collectors.joining());
+        UUID selectedImage = imagePublicId(fixture.imageIds().getFirst());
+        var request = post(fixture.english() + "/gallery/" + selectedImage + "/UP")
+                .with(user(EDITOR)).with(csrf()).locale(Locale.ENGLISH).cookie(new Cookie("language", "en"))
+                .session(session).param("revision", "stale-revision").param("title", "English story")
+                .param("summary", "English story summary").param("body", body);
+        for (int index = 0; index < fixture.imageIds().size(); index++) {
+            long imageId = fixture.imageIds().get(index);
+            UUID publicId = imagePublicId(imageId);
+            request.param("inlineAltTexts[" + publicId + "]", "English alt " + (index + 1))
+                    .param("inlineCaptions[" + publicId + "]", captions.get(imageId));
+        }
+
+        var result = mvc.perform(request).andExpect(status().isConflict()).andReturn();
+        var page = Jsoup.parse(result.getResponse().getContentAsString());
+
+        for (long imageId : fixture.imageIds()) {
+            UUID publicId = imagePublicId(imageId);
+            assertThat(page.select("input[name='inlineAltTexts[" + publicId + "]']")).hasSize(1);
+            var caption = page.select("input[name='inlineCaptions[" + publicId + "]']");
+            assertThat(caption).hasSize(1);
+            assertThat(caption.first().val()).isEqualTo(captions.get(imageId));
+        }
+        assertThat(page.selectFirst("textarea[name=body]").text()).contains("[image:" + selectedImage + "]");
+    }
+
+    @Test
     void shouldReviewAndConfirmReplacementWithoutChangingImageIdentityOrPendingCaptions() throws Exception {
         Fixture fixture = createPublishedFixture();
         long imageId = fixture.imageIds().getFirst();
