@@ -105,16 +105,39 @@ milestones and apply the [approved development reset](CONTRACT.md#database-basel
 
 ### Issue #42 verification evidence
 
-On 2026-12-26, the focused `ExternalIdentifierContractTest` and full `bash ./gradlew testClasses test check` run passed
-with JDK 25.0.4 against the PostgreSQL 17 Testcontainers baseline (`V1__baseline.sql`). The full run completed 963 tests
-with zero failures and zero skipped. These changes are uncommitted on top of revision `6512447`.
+[Issue #42](https://github.com/starterset/43/issues/42) verifies the
+[external identifier spec](https://github.com/starterset/43/issues/27).
 
-The contract coverage follows public and staff links/forms in HY, EN and RU; scans rendered HTML and HTMX fragments for
-numeric resource references; checks retired routes, inline media UUID URLs, known-UUID role/CSRF checks, and rejected
-numeric questionnaire references without writes. It also checks standard/assisted inquiry-key structure and opaque
-cover-preview HMAC tokens. Existing inquiry integration tests verify UUID notification links and staff route
-authorization. Browser journeys with and without scripts were not run. Keep this milestone pending and do not start S1
-until browser evidence is recorded.
+On 2026-12-26, the focused `ExternalIdentifierContractTest` and full `bash ./gradlew testClasses test check` run
+passed with JDK 25.0.4 and PostgreSQL 17 Testcontainers on fresh V1. The full run completed 963 tests with zero failures
+and zero skipped. The tested changes on top of `6512447` are in `90f92ac`. The suite covers rendered and HTMX
+references, opaque token contents, validation and authorization, fresh V1 and persistence, and captured mail.
+
+For the browser run, Chrome 159.0.8154.113 used a disposable profile. The clean `90f92ac` checkout built with
+JDK 25.0.4 and `bash ./gradlew --offline bootJar`. Flyway validated and applied only V1 to empty PostgreSQL 17.12.
+The run used fictional integration fixtures and isolated staff accounts. Each combination of HY, EN and RU, anonymous,
+agent-only, editor-only and dual-role, and JavaScript enabled or disabled was exercised. Chrome DevTools disabled page
+script execution for the ordinary-form runs.
+
+| Surface                    | Browser evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+|----------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Public catalog             | Followed rendered region, country, tour, service and article UUID links and preserved selected UUIDs into callback forms. Retired numeric public and staff routes returned 404 without redirects. A numeric service query and numeric callback country submission returned 400. Two countries sharing a slug had distinct callback UUIDs, and a country UUID under the wrong region returned 404. The tour showed the same May 2027 estimate of 120,000 AMD through HTMX and an ordinary GET form in all three languages.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Questionnaire and callback | Ran all six questions through HTMX and ordinary forms. A numeric choice redisplayed validation at the same step. Completed matched journeys with an itinerary extra and zero-match referrals. A tied shortlist kept its original creation order even when UUID sort order was reversed. Direct, service and package callbacks produced traveler confirmation UUIDs. Changing language or switching from email to phone preserved the service UUID, signed key and entered values. Refresh after a rejected key retained the service and country UUIDs and the entered name, and renewed the key. Equivalent retries returned the original confirmation and changed party size returned 409. Separate EN and RU browser runs confirmed successful replay after deleting a test destination and preserved the original destination label in the staff view. Successful callback submissions used a local Turnstile test double and disposable Mailpit.                                                                                |
+| Editorial and media        | Followed UUID links for destinations, tours, rates, options, country assignments, tags, services, articles, language editions and questionnaire questions. Concurrent article edits returned 409 and retained the losing input. Stale destination delete confirmations returned 409. Rejected a numeric inline marker in the ordinary source form and an article image UUID submitted to a tour editor in both modes. Placed an uploaded image through the visual editor and the source form. Reopened its UUID photo fragment with scripts and followed the JPEG link without scripts in HY, EN and RU. Withdrawal returned 404 for the affected edition and for the image after the last eligible edition was withdrawn. A stale digest returned 404 with `no-store`. Republication restored the original image URL. A country upload rendered a UUID tile and a DETAIL fallback on the tour in both modes and all three languages. The fallback returned 404 with `no-store` after withdrawal of the last eligible tour edition. |
+| Agent workflow             | Followed six captured notification links through sign-in. Each used the staff inquiry UUID and omitted the traveler confirmation UUID and contact information. Checked editor-only denial and both workspaces for dual-role staff. Competing claims returned one success and one 409 using HTMX and ordinary forms. The assignee advanced to contacted. A different agent with a valid CSRF token received 403, as did a write with a missing token. The disposable database held 48 distinct committed submissions and Mailpit captured 48 notifications.                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+
+**Remaining gaps**
+
+- The stock callback form returned a localized Turnstile 403 in all three languages with scripts disabled. The local
+  configuration also returned 403 with scripts enabled. Live Turnstile success and an end-to-end script-disabled
+  callback with the stock verifier remain unverified.
+- The fixture’s stored region and country slugs returned 404 on the public paths specified by #27. The development
+  seeder also rejected an editor create redirect because it still matches numeric paths.
+- Browser coverage remains incomplete for dedicated cover workflows and for media replacement and reordering across
+  all owner types.
+
+Keep the external identifier milestone pending and S1 blocked until the remaining acceptance gaps are resolved.
+The integrated media release evidence remains tracked in [#19](https://github.com/starterset/43/issues/19).
 
 ## Launch verification
 
