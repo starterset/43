@@ -3121,8 +3121,9 @@ class InquiryIntegrationTests {
                 .andExpect(content().string(containsString("id=\"destination-error\"")))
                 .andExpect(content().string(containsString("The selected destination is no longer available. Choose another option.")));
 
-        // Malformed canonical keys and uncommitted old free-text submission keep traveler fields.
-        for (String invalid : List.of("country/" + armenia.id(), Long.toString(armenia.id()), "1-1-1-1-1", "Armenia")) {
+        // Invalid references keep the entered traveler fields.
+        for (String invalid : List.of("country/" + armenia.id(), Long.toString(armenia.id()), "1-1-1-1-1",
+                "Armenia", " ".repeat(200) + armenia.publicId())) {
             mvc.perform(post("/callback").with(csrf()).cookie(new Cookie("language", "en"))
                             .param("submissionKey", keys.issue()).param("destination", invalid)
                             .param("travelerName", "Sona").param("partySize", "4").param("preferredMonth", "2027-05")
