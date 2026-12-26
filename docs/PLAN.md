@@ -141,8 +141,6 @@ evidence.
 
 - The #43 browser journey remains unverified for the environment limitations recorded above. The development seeder
   redirect gap was resolved and verified in Issue #44 below.
-- Browser coverage remains incomplete for dedicated cover workflows and for media replacement and reordering across
-  all owner types.
 
 ### Issue #44 verification evidence
 
@@ -183,6 +181,35 @@ no alternative anti-abuse flow is authorized. No verifier change was made.
 The product decision is to skip the live stock-verifier success check and remove it from the external identifier
 milestone acceptance criteria. The stock-verifier browser submission remains unverified. JavaScript and server-side
 Turnstile verification remain required for callbacks.
+
+### Issue #46 verification evidence
+
+On 2026-12-26, Chrome 159.0.8154.113 ran against revision `a9ae9f2` in a disposable profile. The pinned Gradle
+wrapper built the application with JDK 25.0.4. Flyway validated and applied only V1 to fresh PostgreSQL 16.16.
+The run used fictional article, service and tour fixtures with published HY, EN and RU editions. The editor
+flows used EN and exercised both JavaScript-enabled and JavaScript-disabled sessions.
+The pinned `bash ./gradlew --offline testClasses test check` run on the same revision passed all 964 tests
+with zero failures and zero skipped.
+
+- **Dedicated covers.** For articles, services and tours, uploaded, previewed, replaced and removed the cover
+  through the editor. The enhanced flow displayed the crop guide and previewed the default crop. The ordinary
+  flow reselected the file after preview. Verified private, uncached previews, anonymous denial for preview URLs,
+  acknowledgment
+  for all three published languages, and anonymous JPEG delivery from the public detail page. Replacement
+  retained the cover UUID and changed its DETAIL digest. The obsolete URL and the removed cover URL returned
+  404 with `no-store`. In ordinary browser sessions, agent-only accounts received 403 on the cover editor.
+  The cover remained available after one edition was withdrawn, returned 404 with `no-store` after the last
+  withdrawal, and was served at the same URL after republication.
+- **Inline images.** For articles, services and tours, placed two UUID markers, reordered the gallery with
+  HTMX and ordinary forms, and replaced a referenced image through its UUID action. Checked the gallery order
+  and the public figures in the order set by the edition text. Replacement preserved both markers and placements,
+  changed only the replaced figure's delivery link, and left the old digest returning 404 with `no-store`.
+  Opened the replacement through the UUID lightbox when scripts were enabled and opened the rendered JPEG
+  URL with scripts disabled. Service and tour replacement started with existing BODY images created as fixtures.
+- **Editor regressions.** After an enhanced article upload, reopening the translation restored the hidden
+  insertion control ([#47](https://github.com/starterset/43/issues/47)). Direct inline replacement confirmation
+  after acknowledgment could return 409 with the review redisplayed. Updating the preview and review after
+  acknowledgment, then confirming, completed replacement ([#48](https://github.com/starterset/43/issues/48)).
 
 ## Launch verification
 
