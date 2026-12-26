@@ -19,7 +19,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.access.AccessDeniedHandlerImpl;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
-import org.springframework.security.web.csrf.MissingCsrfTokenException;
+import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.util.StringUtils;
 
@@ -47,8 +47,8 @@ class StaffSecurity {
         var questionnaire = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/questionnaire/**");
         var denied = new AccessDeniedHandlerImpl();
         return (request, response, exception) -> {
-            // An expired session loses the expected token before MVC can redirect the stale form.
-            if (exception instanceof MissingCsrfTokenException && questionnaire.matches(request)
+            // A stale form can arrive with no stored token or a replacement session's different token.
+            if (exception instanceof CsrfException && questionnaire.matches(request)
                     && StringUtils.hasText(request.getParameter("_csrf"))) {
                 String entry = request.getContextPath() + "/questionnaire";
                 if (!"true".equals(request.getHeader("HX-Request"))) {

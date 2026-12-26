@@ -10,6 +10,7 @@ import am.mghon._43.staff.StaffAccountRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
 import org.jsoup.Jsoup;
+import org.jsoup.nodes.Element;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -559,8 +560,25 @@ class QuestionnaireControllerTests {
         assertThat(state(session).selections).isEqualTo(selections);
     }
 
-    @Test
-    void shouldPreviewSubstitutionsAndExtrasAndRestoreTheEstimateWithoutJavaScript() throws Exception {
+    private static MockHttpServletRequestBuilder previewRequest(Element form, boolean enhanced) {
+        var path = enhanced ? form.attr("hx-post") : form.attr("action").split("#", 2)[0];
+        var request = post(path).cookie(ENGLISH)
+                .param("revision", form.expectFirst("[name=revision]").val())
+                .param("tourPublicId", form.expectFirst("[name=tourPublicId]").val())
+                .param("partySize", "4");
+        return enhanced ? request.header("HX-Request", "true") : request;
+    }
+
+    private static MockHttpServletRequestBuilder customize(MockHttpSession session, Element form, boolean enhanced) {
+        return previewRequest(form, enhanced).session(session)
+                .param("_csrf", form.expectFirst("[name=_csrf]").val())
+                .param("optionKeys", form.expectFirst("select[name=optionKeys] option[value=village]").val(),
+                        form.expectFirst("input[name=optionKeys][value=lake]").val());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void shouldPreviewSubstitutionsAndExtrasAndRestoreTheEstimateWithoutJavaScript(boolean enhanced) throws Exception {
         fixture.load();
         var tour = publish("Heritage trip", "cultural-heritage", TourLanguage.EN);
         rates.save(new SeasonalRate(tour, LocalDate.of(2028, 5, 1), LocalDate.of(2028, 5, 31), 100_000));
@@ -586,13 +604,7 @@ class QuestionnaireControllerTests {
                 .andReturn().getResponse().getContentAsString();
 
         var form = Jsoup.parse(results).expectFirst("#itinerary-editor-" + tour.publicId() + " form");
-        var swap = form.expectFirst("select[name=optionKeys] option[value=village]").val();
-        var extra = form.expectFirst("input[name=optionKeys][value=lake]").val();
-        var htmx = mvc.perform(post(form.attr("hx-post")).session(session).cookie(ENGLISH).header("HX-Request", "true")
-                        .param("_csrf", form.expectFirst("[name=_csrf]").val())
-                        .param("revision", form.expectFirst("[name=revision]").val())
-                        .param("tourPublicId", form.expectFirst("[name=tourPublicId]").val())
-                        .param("partySize", "4").param("optionKeys", swap, extra))
+        var preview = mvc.perform(customize(session, form, enhanced))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(content().string(containsString("Day 1: Village walk")))
@@ -601,7 +613,7 @@ class QuestionnaireControllerTests {
                 .andExpect(content().string(containsString("Estimated price per person: 23,001 AMD")))
                 .andExpect(content().string(not(containsString(state(session).opaqueId.toString()))))
                 .andReturn().getResponse().getContentAsString();
-        var editor = Jsoup.parse(htmx).expectFirst(form.attr("hx-select"));
+        var editor = Jsoup.parse(preview).expectFirst(form.attr("hx-select"));
         assertThat(editor.select("option[selected], input[checked]").eachAttr("value")).containsExactly("village", "lake");
         assertThat(editor.expectFirst("[name=tourPublicId]").val()).isEqualTo(tour.publicId().toString());
         mvc.perform(selectItinerary(session, tour.id(), "9").header("HX-Request", "true")
@@ -611,12 +623,12 @@ class QuestionnaireControllerTests {
                 .andExpect(content().string(containsString("92,002 AMD")))
                 .andExpect(content().string(containsString("23,001 AMD")));
 
-        var fullPage = mvc.perform(selectItinerary(session, tour.id()).param("optionKeys", "village", "lake"))
+        var repeated = mvc.perform(customize(session, editor.expectFirst("form"), !enhanced))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andReturn().getResponse().getContentAsString();
-        assertThat(estimatePanel(htmx, tour.id())).isEqualTo(estimatePanel(fullPage, tour.id()));
-        assertThat(estimatePanel(fullPage, tour.id()))
+        assertThat(estimatePanel(preview, tour.id())).isEqualTo(estimatePanel(repeated, tour.id()));
+        assertThat(estimatePanel(repeated, tour.id()))
                 .contains("23,001 AMD based on 4 travelers", "The party estimate includes the package base");
 
         var restored = mvc.perform(selectItinerary(session, tour.id()).param("optionKeys", "", "lake"))
@@ -688,22 +700,24 @@ class QuestionnaireControllerTests {
         assertThat(form.attr("hx-select")).isEqualTo("#itinerary-editor-" + tour.publicId());
 
         String token = form.expectFirst("[name=_csrf]").val();
-        var expired = post(form.attr("hx-post"))
-                .param("revision", form.expectFirst("[name=revision]").val())
-                .param("tourPublicId", form.expectFirst("[name=tourPublicId]").val())
-                .param("partySize", "4");
-        mvc.perform(expired).andExpect(status().isForbidden());
-        mvc.perform(expired.param("_csrf", token))
+        mvc.perform(previewRequest(form, false)).andExpect(status().isForbidden());
+        mvc.perform(previewRequest(form, false).param("_csrf", token))
                 .andExpect(redirectedUrl(ENTRY));
-        mvc.perform(expired.header("HX-Request", "true"))
+        mvc.perform(previewRequest(form, true).param("_csrf", token))
                 .andExpect(status().isForbidden())
                 .andExpect(header().string("HX-Redirect", ENTRY));
 
+        // A second tab can establish a new session with a different expected token.
+        var replacement = new MockHttpSession();
+        mvc.perform(get("/").session(replacement)).andExpect(hasElement("input[name=_csrf]"));
+        mvc.perform(previewRequest(form, true).session(replacement).param("_csrf", token))
+                .andExpect(status().isForbidden())
+                .andExpect(header().string("HX-Redirect", ENTRY));
+        mvc.perform(previewRequest(form, false).session(replacement).param("_csrf", token))
+                .andExpect(redirectedUrl(ENTRY));
+
         // The browser may also have a current CSRF token but no longer have a questionnaire journey.
-        mvc.perform(post(form.attr("hx-post")).with(csrf()).header("HX-Request", "true")
-                        .param("revision", form.expectFirst("[name=revision]").val())
-                        .param("tourPublicId", form.expectFirst("[name=tourPublicId]").val())
-                        .param("partySize", "4"))
+        mvc.perform(previewRequest(form, true).with(csrf()))
                 .andExpect(status().isOk())
                 .andExpect(header().string("HX-Redirect", ENTRY));
         assertThat(service.journeyCounts()).isEqualTo(new JourneyCounts(1, 1, 0));
@@ -757,8 +771,9 @@ class QuestionnaireControllerTests {
                 .andExpect(content().string(containsString("aria-describedby=\"questionnaire-errors\"")));
     }
 
-    @Test
-    void shouldKeepQuoteAndRenderItineraryOptionsInEachLanguageWhenBaseIsUnknown() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void shouldKeepQuoteAndRenderItineraryOptionsInEachLanguageWhenBaseIsUnknown(boolean enhanced) throws Exception {
         fixture.load();
         var tour = publish("Heritage trip", "cultural-heritage", TourLanguage.EN);
         publishTranslation(tour, "Ուղևորություն", TourLanguage.HY);
@@ -769,9 +784,16 @@ class QuestionnaireControllerTests {
                 null, "Լիճ", "Lake excursion", "Поездка на озеро", 7_002));
         var session = completeQuestionnaire();
 
-        mvc.perform(selectItinerary(session, tour.id()).header("HX-Request", "true").param("optionKeys", "lake"))
+        var page = Jsoup.parse(mvc.perform(get(RESULTS).session(session).cookie(ENGLISH))
+                .andReturn().getResponse().getContentAsString());
+        var form = page.expectFirst("#itinerary-editor-" + tour.publicId() + " form");
+        mvc.perform(customize(session, form, enhanced))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(hasElement(form.attr("hx-select") + " option[value=village][selected]"))
+                .andExpect(hasElement(form.attr("hx-select") + " input[value=lake][checked]"))
+                .andExpect(content().string(containsString("Day 1: Village walk")))
+                .andExpect(content().string(not(containsString("Estimated total for the whole party"))))
                 .andExpect(content().string(containsString("Request a quote")))
                 .andExpect(content().string(containsString("Add Lake excursion")))
                 .andExpect(content().string(not(containsString("Estimated price per person"))));
