@@ -519,6 +519,19 @@ class QuestionnaireControllerTests {
         assertThat(page.select("form input[name=tourPublicId][value='" + tour.publicId() + "']")).hasSize(1);
         assertThat(page.select("form input[name=templateId], form input[name=tourTemplateId]")).isEmpty();
 
+        var revision = page.expectFirst("form input[name=revision]").val();
+        var numericId = tour.id().toString();
+        for (var references : List.of(new String[]{numericId}, new String[]{tour.publicId().toString(), numericId})) {
+            mvc.perform(post(RESULTS).session(session).cookie(ENGLISH).with(csrf()).header("HX-Request", "true")
+                            .param("revision", revision).param("tourPublicId", references).param("partySize", "4"))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("HX-Retarget", "#questionnaire-content"))
+                    .andExpect(header().string("HX-Reselect", "#questionnaire-content"))
+                    .andExpect(hasElement("#questionnaire-content [role=alert]"))
+                    .andExpect(hasElement("input[name=tourPublicId][value='" + tour.publicId() + "']"))
+                    .andExpect(hasElement("input[name=partySize][value=1]"));
+        }
+
         mvc.perform(post(RESULTS).session(session).cookie(ENGLISH).with(csrf())
                         .param("revision", state(session).shortlist.revision().toString())
                         .param("templateId", Long.toString(tour.id())).param("partySize", "4"))
@@ -553,11 +566,11 @@ class QuestionnaireControllerTests {
         rates.save(new SeasonalRate(tour, LocalDate.of(2028, 5, 1), LocalDate.of(2028, 5, 31), 100_000));
         tourOptions.create(tour.id(), "village", new TourOption.Values(TourOption.Kind.SUBSTITUTION,
                 "forest-trail", "Գյուղ", "Village walk", "Прогулка по деревне", -15_000));
-        tourOptions.create(tour.id(), "lake", new TourOption.Values(TourOption.Kind.EXTRA,
+        long lakeId = tourOptions.create(tour.id(), "lake", new TourOption.Values(TourOption.Kind.EXTRA,
                 null, "Լիճ", "Lake excursion", "Поездка на озеро", 7_002));
         var session = completeQuestionnaire();
 
-        mvc.perform(get(RESULTS).session(session).cookie(ENGLISH))
+        var results = mvc.perform(get(RESULTS).session(session).cookie(ENGLISH))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("hx-post=\"/questionnaire/results\"")))
                 .andExpect(hasElement("input[name=partySize][inputmode=numeric][min=1][max=999][step=1]"))
@@ -569,9 +582,17 @@ class QuestionnaireControllerTests {
                 .andExpect(content().string(not(containsString("hx-trigger=\"change"))))
                 .andExpect(content().string(containsString("data-preview-focus")))
                 .andExpect(content().string(containsString("aria-atomic=\"true\"")))
-                .andExpect(content().string(containsString("name=\"_csrf\"")));
+                .andExpect(content().string(containsString("name=\"_csrf\"")))
+                .andReturn().getResponse().getContentAsString();
 
-        var htmx = mvc.perform(selectItinerary(session, tour.id()).header("HX-Request", "true").param("optionKeys", "village", "lake"))
+        var form = Jsoup.parse(results).expectFirst("#itinerary-editor-" + tour.publicId() + " form");
+        var swap = form.expectFirst("select[name=optionKeys] option[value=village]").val();
+        var extra = form.expectFirst("input[name=optionKeys][value=lake]").val();
+        var htmx = mvc.perform(post(form.attr("hx-post")).session(session).cookie(ENGLISH).header("HX-Request", "true")
+                        .param("_csrf", form.expectFirst("[name=_csrf]").val())
+                        .param("revision", form.expectFirst("[name=revision]").val())
+                        .param("tourPublicId", form.expectFirst("[name=tourPublicId]").val())
+                        .param("partySize", "4").param("optionKeys", swap, extra))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(content().string(containsString("Day 1: Village walk")))
@@ -580,6 +601,16 @@ class QuestionnaireControllerTests {
                 .andExpect(content().string(containsString("Estimated price per person: 23,001 AMD")))
                 .andExpect(content().string(not(containsString(state(session).opaqueId.toString()))))
                 .andReturn().getResponse().getContentAsString();
+        var editor = Jsoup.parse(htmx).expectFirst(form.attr("hx-select"));
+        assertThat(editor.select("option[selected], input[checked]").eachAttr("value")).containsExactly("village", "lake");
+        assertThat(editor.expectFirst("[name=tourPublicId]").val()).isEqualTo(tour.publicId().toString());
+        mvc.perform(selectItinerary(session, tour.id(), "9").header("HX-Request", "true")
+                        .param("optionKeys", Long.toString(lakeId)))
+                .andExpect(hasElement(form.attr("hx-select") + " [role=alert]"))
+                .andExpect(hasElement(form.attr("hx-select") + " input[name=partySize][value=4]"))
+                .andExpect(content().string(containsString("92,002 AMD")))
+                .andExpect(content().string(containsString("23,001 AMD")));
+
         var fullPage = mvc.perform(selectItinerary(session, tour.id()).param("optionKeys", "village", "lake"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
@@ -645,6 +676,37 @@ class QuestionnaireControllerTests {
                 .andExpect(content().string(containsString("The estimate could not be updated")))
                 .andExpect(content().string(containsString("100,000 AMD")))
                 .andExpect(content().string(not(containsString("Add Lake excursion"))));
+    }
+
+    @Test
+    void shouldRecoverOutsideTheItineraryFragmentWhenTheSessionHasExpired() throws Exception {
+        fixture.load();
+        var tour = publish("Heritage trip", "cultural-heritage", TourLanguage.EN);
+        var page = Jsoup.parse(mvc.perform(get(RESULTS).session(completeQuestionnaire()).cookie(ENGLISH))
+                .andReturn().getResponse().getContentAsString());
+        var form = page.expectFirst("form[hx-post]");
+        assertThat(form.attr("hx-select")).isEqualTo("#itinerary-editor-" + tour.publicId());
+
+        String token = form.expectFirst("[name=_csrf]").val();
+        var expired = post(form.attr("hx-post"))
+                .param("revision", form.expectFirst("[name=revision]").val())
+                .param("tourPublicId", form.expectFirst("[name=tourPublicId]").val())
+                .param("partySize", "4");
+        mvc.perform(expired).andExpect(status().isForbidden());
+        mvc.perform(expired.param("_csrf", token))
+                .andExpect(redirectedUrl(ENTRY));
+        mvc.perform(expired.header("HX-Request", "true"))
+                .andExpect(status().isForbidden())
+                .andExpect(header().string("HX-Redirect", ENTRY));
+
+        // The browser may also have a current CSRF token but no longer have a questionnaire journey.
+        mvc.perform(post(form.attr("hx-post")).with(csrf()).header("HX-Request", "true")
+                        .param("revision", form.expectFirst("[name=revision]").val())
+                        .param("tourPublicId", form.expectFirst("[name=tourPublicId]").val())
+                        .param("partySize", "4"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("HX-Redirect", ENTRY));
+        assertThat(service.journeyCounts()).isEqualTo(new JourneyCounts(1, 1, 0));
     }
 
     @Test

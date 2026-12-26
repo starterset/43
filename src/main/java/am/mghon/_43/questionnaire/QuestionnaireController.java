@@ -12,6 +12,8 @@ import am.mghon._43.questionnaire.QuestionnaireEditorForms.*;
 import am.mghon._43.questionnaire.QuestionnaireEditorForms.Mapping;
 import am.mghon._43.questionnaire.QuestionnaireItinerary.SelectionForm;
 import am.mghon._43.questionnaire.QuestionnaireService.EditorError;
+import am.mghon._43.recommendation.RecommendationService.MatchReason;
+import am.mghon._43.recommendation.RecommendationService.Recommendation;
 import am.mghon._43.showcase.ServiceShowcaseService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -228,54 +230,62 @@ class QuestionnaireController {
         return renderResults(session, locale, request, response, model, form, binding.hasErrors());
     }
 
+    private static String redirectFromResults(String path, HttpServletRequest request, HttpServletResponse response) {
+        // An itinerary form selects only its own editor, which may be absent on the recovery page.
+        if ("true".equals(request.getHeader("HX-Request"))) {
+            response.setHeader("HX-Redirect", request.getContextPath() + path);
+            return null;
+        }
+        return "redirect:" + path;
+    }
+
+    private static Long selectedTemplateId(HttpServletRequest request, QuestionnaireSession.Shortlist shortlist) {
+        // Binding to a scalar UUID can silently discard a second submitted value.
+        var references = request.getParameterValues("tourPublicId");
+        if (references == null || references.length != 1) {
+            return null;
+        }
+        return shortlist.tours().stream()
+                .filter(tour -> tour.publicId().toString().equalsIgnoreCase(references[0]))
+                .map(Recommendation::templateId).findFirst().orElse(null);
+    }
+
     private String renderResults(HttpSession session, Locale locale, HttpServletRequest request, HttpServletResponse response, Model model,
                                  SelectionForm form, boolean invalid) {
         synchronized (WebUtils.getSessionMutex(session)) {
             var state = state(session);
             if (state == null) {
-                return "redirect:" + ENTRY;
+                return redirectFromResults(ENTRY, request, response);
             }
             var definition = service.definition();
             var questions = service.questions();
             if (!definition.available() || !service.isDefinitionValid(questions)) {
-                return "redirect:" + ENTRY;
+                return redirectFromResults(ENTRY, request, response);
             }
             boolean staleDefinition = state.definitionRevision != null
                     && !state.definitionRevision.equals(definition.revision());
             if (staleDefinition && form != null) {
-                if ("true".equals(request.getHeader("HX-Request"))) {
-                    response.setHeader("HX-Redirect", request.getContextPath() + RESULTS);
-                    return null;
-                }
-                return "redirect:" + RESULTS;
+                return redirectFromResults(RESULTS, request, response);
             }
             int pending = service.firstPending(questions, state, true);
             if (pending <= questions.size()) {
                 if (staleDefinition) {
                     state.reset(definition.revision());
-                    return "redirect:" + ENTRY;
+                    return redirectFromResults(ENTRY, request, response);
                 }
-                return advance(questions, pending);
+                return redirectFromResults(ENTRY + "/steps/" + pending, request, response);
             }
             if (state.opaqueId == null) {
-                return advance(questions, 1);
+                return redirectFromResults(ENTRY + "/steps/1", request, response);
             }
 
             service.lockJourney(state.opaqueId);
             var shortlist = service.shortlist(questions, state, definition.revision(), locale);
             state.definitionRevision = definition.revision();
             if (form != null && !shortlist.revision().equals(form.revision())) {
-                if ("true".equals(request.getHeader("HX-Request"))) {
-                    response.setHeader("HX-Redirect", request.getContextPath() + RESULTS);
-                    return null;
-                }
-                return "redirect:" + RESULTS;
+                return redirectFromResults(RESULTS, request, response);
             }
-            var templateIdsByPublicId = new HashMap<UUID, Long>();
-            for (var tour : shortlist.tours()) {
-                templateIdsByPublicId.put(tour.publicId(), tour.templateId());
-            }
-            Long templateId = form == null ? null : templateIdsByPublicId.get(form.tourPublicId());
+            Long templateId = form == null ? null : selectedTemplateId(request, shortlist);
             Integer partySize = form == null ? null : PartySize.parseNew(form.partySize());
             if (form != null && (invalid || partySize == null || templateId == null
                     || !itinerary.update(state, shortlist, templateId, form, partySize))) {
@@ -292,12 +302,12 @@ class QuestionnaireController {
                 }
             }
             var covers = catalog.resolveCovers(shortlist.tours().stream()
-                    .map(tour -> tour.templateId()).toList());
+                    .map(Recommendation::templateId).toList());
             var tours = shortlist.tours().stream().map(tour -> {
                 var preview = itinerary.preview(state, shortlist, tour);
                 var base = tour.indicativePrice().orElse(null);
                 return new TourCard(tour.publicId(), tour.title(),
-                        tour.reasons().stream().map(reason -> reason.label()).toList(),
+                        tour.reasons().stream().map(MatchReason::label).toList(),
                         base instanceof CatalogPricing.Price price ? price.amd() : null, preview,
                         covers.get(tour.templateId()));
             }).toList();

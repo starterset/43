@@ -16,7 +16,12 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.access.AccessDeniedHandlerImpl;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
+import org.springframework.security.web.csrf.MissingCsrfTokenException;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.util.StringUtils;
 
 import java.util.Arrays;
 
@@ -35,6 +40,24 @@ class StaffSecurity {
                     .map(account -> Arrays.stream(roles).anyMatch(account.roles()::contains))
                     .orElse(false);
             return new AuthorizationDecision(allowed);
+        };
+    }
+
+    private static AccessDeniedHandler handleExpiredQuestionnaire() {
+        var questionnaire = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/questionnaire/**");
+        var denied = new AccessDeniedHandlerImpl();
+        return (request, response, exception) -> {
+            // An expired session loses the expected token before MVC can redirect the stale form.
+            if (exception instanceof MissingCsrfTokenException && questionnaire.matches(request)
+                    && StringUtils.hasText(request.getParameter("_csrf"))) {
+                String entry = request.getContextPath() + "/questionnaire";
+                if (!"true".equals(request.getHeader("HX-Request"))) {
+                    response.sendRedirect(entry);
+                    return;
+                }
+                response.setHeader("HX-Redirect", entry);
+            }
+            denied.handle(request, response, exception);
         };
     }
 
@@ -92,6 +115,7 @@ class StaffSecurity {
                         .requestMatchers("/staff/agent/**").access(staffAccess(accounts, StaffRole.AGENT))
                         .requestMatchers("/staff", "/staff/").access(staffAccess(accounts, StaffRole.values()))
                         .anyRequest().denyAll())
+                .exceptionHandling(errors -> errors.accessDeniedHandler(handleExpiredQuestionnaire()))
                 .formLogin(login -> login.loginPage("/staff/login").defaultSuccessUrl("/staff"))
                 .logout(logout -> logout.logoutUrl("/staff/logout").logoutSuccessUrl("/")
                         .invalidateHttpSession(true))
