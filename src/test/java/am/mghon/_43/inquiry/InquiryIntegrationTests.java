@@ -2005,9 +2005,9 @@ class InquiryIntegrationTests {
             when(turnstile.verify("challenge")).thenReturn(true);
 
             // Editor edits a question (definition stays available, bumps revision)
-            long paceId = jdbc.sql("SELECT id FROM questionnaire_question WHERE question_key = 'traveler-pace'")
-                    .query(Long.class).single();
-            String pacePath = "/staff/editor/questionnaire/questions/" + paceId;
+            UUID pacePublicId = jdbc.sql("SELECT public_id FROM questionnaire_question WHERE question_key = 'traveler-pace'")
+                    .query(UUID.class).single();
+            String pacePath = "/staff/editor/questionnaire/questions/" + pacePublicId;
             String paceRev = extractRevision(mvc.perform(get(pacePath).with(user(editorLogin))
                             .cookie(new Cookie("language", "en")))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());

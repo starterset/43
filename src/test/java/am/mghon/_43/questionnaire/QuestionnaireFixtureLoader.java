@@ -82,26 +82,26 @@ public final class QuestionnaireFixtureLoader {
             resolvedTags.put(tag.code(), tags.findById(id).orElseThrow());
         }
         for (var question : fixture.questions()) {
-            questionnaire.saveQuestion(0, question.form(false, null));
-            long questionId = questions.findByKey(question.key()).orElseThrow().id();
+            questionnaire.saveQuestion(null, question.form(false, null));
+            var questionPublicId = questions.findByKey(question.key()).orElseThrow().publicId();
             for (var option : question.options()) {
                 Tag pace = question.category() == QuestionnaireQuestion.Category.PACE
                         ? resolvedTags.get(option.key()) : null;
-                questionnaire.saveOption(questionId, 0, option.form(pace));
-                long optionId = questions.findById(questionId).orElseThrow().options().stream()
-                        .filter(saved -> saved.key().equals(option.key())).findFirst().orElseThrow().id();
+                questionnaire.saveOption(questionPublicId, null, option.form(pace));
+                var optionPublicId = questions.findByPublicId(questionPublicId).orElseThrow().options().stream()
+                        .filter(saved -> saved.key().equals(option.key())).findFirst().orElseThrow().publicId();
                 for (var mapping : option.mappings()) {
-                    questionnaire.saveMapping(questionId, optionId, 0, new QuestionnaireEditorForms.Mapping(
-                            resolvedTags.get(mapping.tag()).id(), mapping.weight(), false, null));
+                    questionnaire.saveMapping(questionPublicId, optionPublicId, null, new QuestionnaireEditorForms.Mapping(
+                            resolvedTags.get(mapping.tag()).publicId(), mapping.weight(), false, null));
                 }
             }
-            var saved = questionnaire.questionForm(questionId);
-            questionnaire.saveQuestion(questionId, question.form(question.active(), saved.revision()));
+            var saved = questionnaire.questionForm(questionPublicId);
+            questionnaire.saveQuestion(questionPublicId, question.form(question.active(), saved.revision()));
         }
         for (var weight : fixture.weights()) {
-            long tagId = resolvedTags.get(weight.tag()).id();
-            questionnaire.saveWeight(tagId, new QuestionnaireEditorForms.Weight(
-                    weight.weight(), questionnaire.weightForm(tagId).revision()));
+            var tagPublicId = resolvedTags.get(weight.tag()).publicId();
+            questionnaire.saveWeight(tagPublicId, new QuestionnaireEditorForms.Weight(
+                    weight.weight(), questionnaire.weightForm(tagPublicId).revision()));
         }
         questionnaire.reopenDefinition(questionnaire.editorDefinitionStatus().revision());
     }

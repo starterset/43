@@ -22,6 +22,9 @@ public interface TagRepository extends JpaRepository<Tag, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Tag> findForUpdateById(long id);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Tag> findForUpdateByPublicId(UUID publicId);
+
     @Query("select t.id from TourTemplate t join t.tags tag where tag.id = :tagId order by t.id")
     List<Long> findReferencingTemplateIds(@Param("tagId") long tagId);
 

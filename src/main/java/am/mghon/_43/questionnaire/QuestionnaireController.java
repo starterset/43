@@ -91,6 +91,22 @@ class QuestionnaireController {
         response.setHeader("Cache-Control", "no-store");
     }
 
+    private static UUID publicId(String reference) {
+        try {
+            var publicId = UUID.fromString(reference);
+            if (!publicId.toString().equalsIgnoreCase(reference)) {
+                throw EditorError.missing();
+            }
+            return publicId;
+        } catch (IllegalArgumentException error) {
+            throw EditorError.missing();
+        }
+    }
+
+    private static UUID optionalPublicId(String reference) {
+        return "new".equals(reference) ? null : publicId(reference);
+    }
+
     @GetMapping("/")
     String home(@RequestParam(name = "interest", required = false) String interest,
                 HttpSession session, Locale locale, Model model) {
@@ -321,34 +337,39 @@ class QuestionnaireController {
     }
 
     @GetMapping(QUESTIONS)
-    String editQuestion(@PathVariable long id, HttpServletRequest request, Model model) {
-        model.addAttribute("form", service.questionForm(id));
-        return editorForm("question", id, request, model);
+    String editQuestion(@PathVariable String id, HttpServletRequest request, Model model) {
+        var questionPublicId = optionalPublicId(id);
+        model.addAttribute("form", service.questionForm(questionPublicId));
+        return editorForm("question", questionPublicId == null, request, model);
     }
 
     @PostMapping(QUESTIONS)
-    String saveQuestion(@PathVariable long id,
+    String saveQuestion(@PathVariable String id,
                         @Valid @ModelAttribute("form") Question form, BindingResult binding,
                         HttpServletRequest request, HttpServletResponse response, Model model) {
-        return saveEditorForm("question", id, binding, request, response, model,
-                () -> service.saveQuestion(id, form));
+        var questionPublicId = optionalPublicId(id);
+        return saveEditorForm("question", questionPublicId == null, binding, request, response, model,
+                () -> service.saveQuestion(questionPublicId, form));
     }
 
     @GetMapping(DELETE_QUESTION)
-    String confirmDeleteQuestion(@PathVariable long id, Locale locale, Model model) {
-        var preview = service.questionDeletePreview(id, TourLanguage.fromLocale(locale));
-        return deleteConfirmationPage(EDITOR + "/questions/" + id + "/delete",
-                EDITOR + "/questions/" + id, "editor.delete.item.question", preview.title(),
+    String confirmDeleteQuestion(@PathVariable String id, Locale locale, Model model) {
+        var questionPublicId = publicId(id);
+        var preview = service.questionDeletePreview(questionPublicId, TourLanguage.fromLocale(locale));
+        String questionPath = EDITOR + "/questions/" + questionPublicId;
+        return deleteConfirmationPage(questionPath + "/delete",
+                questionPath, "editor.delete.item.question", preview.title(),
                 "editor.delete.question", true, preview.revision(), model);
     }
 
     @PostMapping(DELETE_QUESTION)
-    String deleteQuestion(@PathVariable long id,
+    String deleteQuestion(@PathVariable String id,
                           @Valid @ModelAttribute("form") DeleteConfirmationForm form, BindingResult binding,
                           Locale locale, HttpServletResponse response, Model model) {
+        var questionPublicId = publicId(id);
         if (!binding.hasErrors()) {
             try {
-                service.deleteQuestion(id, form.revision());
+                service.deleteQuestion(questionPublicId, form.revision());
                 return "redirect:" + EDITOR;
             } catch (EditorError error) {
                 if ("missing".equals(error.getMessage())) {
@@ -359,44 +380,52 @@ class QuestionnaireController {
         } else {
             applyStaleDeleteError(response, model);
         }
-        return confirmDeleteQuestion(id, locale, model);
+        return confirmDeleteQuestion(questionPublicId.toString(), locale, model);
     }
 
     @GetMapping(OPTIONS)
-    String editOption(@PathVariable long questionId, @PathVariable long id, Locale locale,
+    String editOption(@PathVariable String questionId, @PathVariable String id, Locale locale,
                       HttpServletRequest request, Model model) {
-        model.addAttribute("form", service.optionForm(questionId, id));
-        model.addAttribute("regionQuestion", service.isRegionQuestion(questionId));
+        var questionPublicId = publicId(questionId);
+        var optionPublicId = optionalPublicId(id);
+        model.addAttribute("form", service.optionForm(questionPublicId, optionPublicId));
+        model.addAttribute("regionQuestion", service.isRegionQuestion(questionPublicId));
         tagFields(locale, model);
-        return editorForm("option", id, request, model);
+        return editorForm("option", optionPublicId == null, request, model);
     }
 
     @PostMapping(OPTIONS)
-    String saveOption(@PathVariable long questionId, @PathVariable long id,
+    String saveOption(@PathVariable String questionId, @PathVariable String id,
                       @Valid @ModelAttribute("form") Option form, BindingResult binding, Locale locale,
                       HttpServletRequest request, HttpServletResponse response, Model model) {
-        model.addAttribute("regionQuestion", service.isRegionQuestion(questionId));
+        var questionPublicId = publicId(questionId);
+        var optionPublicId = optionalPublicId(id);
+        model.addAttribute("regionQuestion", service.isRegionQuestion(questionPublicId));
         tagFields(locale, model);
-        return saveEditorForm("option", id, binding, request, response, model,
-                () -> service.saveOption(questionId, id, form));
+        return saveEditorForm("option", optionPublicId == null, binding, request, response, model,
+                () -> service.saveOption(questionPublicId, optionPublicId, form));
     }
 
     @GetMapping(DELETE_OPTION)
-    String confirmDeleteOption(@PathVariable long questionId, @PathVariable long id, Locale locale, Model model) {
-        var preview = service.optionDeletePreview(questionId, id, TourLanguage.fromLocale(locale));
-        String optionPath = EDITOR + "/questions/" + questionId + "/options/" + id;
+    String confirmDeleteOption(@PathVariable String questionId, @PathVariable String id, Locale locale, Model model) {
+        var questionPublicId = publicId(questionId);
+        var optionPublicId = publicId(id);
+        var preview = service.optionDeletePreview(questionPublicId, optionPublicId, TourLanguage.fromLocale(locale));
+        String optionPath = EDITOR + "/questions/" + questionPublicId + "/options/" + optionPublicId;
         return deleteConfirmationPage(optionPath + "/delete", optionPath,
                 "editor.delete.item.option", preview.title(), "editor.delete.option",
                 true, preview.revision(), model);
     }
 
     @PostMapping(DELETE_OPTION)
-    String deleteOption(@PathVariable long questionId, @PathVariable long id,
+    String deleteOption(@PathVariable String questionId, @PathVariable String id,
                         @Valid @ModelAttribute("form") DeleteConfirmationForm form, BindingResult binding,
                         Locale locale, HttpServletResponse response, Model model) {
+        var questionPublicId = publicId(questionId);
+        var optionPublicId = publicId(id);
         if (!binding.hasErrors()) {
             try {
-                service.deleteOption(questionId, id, form.revision());
+                service.deleteOption(questionPublicId, optionPublicId, form.revision());
                 return "redirect:" + EDITOR;
             } catch (EditorError error) {
                 if ("missing".equals(error.getMessage())) {
@@ -407,7 +436,7 @@ class QuestionnaireController {
         } else {
             applyStaleDeleteError(response, model);
         }
-        return confirmDeleteOption(questionId, id, locale, model);
+        return confirmDeleteOption(questionPublicId.toString(), optionPublicId.toString(), locale, model);
     }
 
     @GetMapping(DELETE_DEFINITION)
@@ -457,34 +486,42 @@ class QuestionnaireController {
     }
 
     @GetMapping(MAPPINGS)
-    String editMapping(@PathVariable long questionId, @PathVariable long optionId, @PathVariable long id,
+    String editMapping(@PathVariable String questionId, @PathVariable String optionId, @PathVariable String id,
                        Locale locale, HttpServletRequest request, Model model) {
-        model.addAttribute("form", service.mappingForm(questionId, optionId, id));
+        var questionPublicId = publicId(questionId);
+        var optionPublicId = publicId(optionId);
+        var mappingPublicId = optionalPublicId(id);
+        model.addAttribute("form", service.mappingForm(questionPublicId, optionPublicId, mappingPublicId));
         tagFields(locale, model);
-        return editorForm("mapping", id, request, model);
+        return editorForm("mapping", mappingPublicId == null, request, model);
     }
 
     @PostMapping(MAPPINGS)
-    String saveMapping(@PathVariable long questionId, @PathVariable long optionId, @PathVariable long id,
+    String saveMapping(@PathVariable String questionId, @PathVariable String optionId, @PathVariable String id,
                        @Valid @ModelAttribute("form") Mapping form, BindingResult binding, Locale locale,
                        HttpServletRequest request, HttpServletResponse response, Model model) {
+        var questionPublicId = publicId(questionId);
+        var optionPublicId = publicId(optionId);
+        var mappingPublicId = optionalPublicId(id);
         tagFields(locale, model);
-        return saveEditorForm("mapping", id, binding, request, response, model,
-                () -> service.saveMapping(questionId, optionId, id, form));
+        return saveEditorForm("mapping", mappingPublicId == null, binding, request, response, model,
+                () -> service.saveMapping(questionPublicId, optionPublicId, mappingPublicId, form));
     }
 
     @GetMapping(WEIGHTS)
-    String editWeight(@PathVariable long id, HttpServletRequest request, Model model) {
-        model.addAttribute("form", service.weightForm(id));
-        return editorForm("weight", id, request, model);
+    String editWeight(@PathVariable String id, HttpServletRequest request, Model model) {
+        var tagPublicId = publicId(id);
+        model.addAttribute("form", service.weightForm(tagPublicId));
+        return editorForm("weight", false, request, model);
     }
 
     @PostMapping(WEIGHTS)
-    String saveWeight(@PathVariable long id,
+    String saveWeight(@PathVariable String id,
                       @Valid @ModelAttribute("form") Weight form, BindingResult binding,
                       HttpServletRequest request, HttpServletResponse response, Model model) {
-        return saveEditorForm("weight", id, binding, request, response, model,
-                () -> service.saveWeight(id, form));
+        var tagPublicId = publicId(id);
+        return saveEditorForm("weight", false, binding, request, response, model,
+                () -> service.saveWeight(tagPublicId, form));
     }
 
     private void applyDeleteError(EditorError error, HttpServletResponse response, Model model) {
@@ -525,7 +562,7 @@ class QuestionnaireController {
         model.addAttribute("language", TourLanguage.fromLocale(locale));
     }
 
-    private String saveEditorForm(String kind, long id, BindingResult binding, HttpServletRequest request,
+    private String saveEditorForm(String kind, boolean creating, BindingResult binding, HttpServletRequest request,
                                   HttpServletResponse response, Model model, Runnable save) {
         if (!binding.hasErrors()) {
             try {
@@ -543,15 +580,15 @@ class QuestionnaireController {
                 }
             }
         }
-        return editorForm(kind, id, request, model);
+        return editorForm(kind, creating, request, model);
     }
 
-    private String editorForm(String kind, long id, HttpServletRequest request, Model model) {
+    private String editorForm(String kind, boolean creating, HttpServletRequest request, Model model) {
         String path = request.getRequestURI().substring(request.getContextPath().length());
         model.addAttribute("kind", kind);
-        model.addAttribute("creating", id == 0);
+        model.addAttribute("creating", creating);
         model.addAttribute("path", path);
-        if (id > 0 && ("question".equals(kind) || "option".equals(kind))) {
+        if (!creating && ("question".equals(kind) || "option".equals(kind))) {
             model.addAttribute("deletePath", path + "/delete");
         }
         model.addAttribute("categories", QuestionnaireQuestion.Category.values());

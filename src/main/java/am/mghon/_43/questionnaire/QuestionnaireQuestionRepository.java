@@ -25,6 +25,9 @@ public interface QuestionnaireQuestionRepository extends JpaRepository<Questionn
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<QuestionnaireQuestion> findForUpdateById(long id);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<QuestionnaireQuestion> findForUpdateByPublicId(UUID publicId);
+
     @EntityGraph(attributePaths = {"options.mappings", "options.targetRegion",
             "options.targetCountry.region", "options.targetSubregion.country.region"})
     List<QuestionnaireQuestion> findAllByOrderByDisplayOrderAscIdAsc();

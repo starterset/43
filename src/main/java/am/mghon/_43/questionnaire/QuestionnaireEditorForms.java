@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.UUID;
 
 final class QuestionnaireEditorForms {
     private static final String REQUIRED = "{editor.questionnaire.validation.required}";
@@ -55,7 +56,7 @@ final class QuestionnaireEditorForms {
         }
     }
 
-    record Mapping(@PositiveOrZero(message = REQUIRED) Long tagId,
+    record Mapping(@NotNull(message = REQUIRED) UUID tagId,
                    @PositiveOrZero(message = NONNEGATIVE) @Digits(integer = 131072, fraction = 16383, message = RANGE)
                    BigDecimal weight, Boolean remove, String revision) {
         Mapping {

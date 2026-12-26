@@ -83,13 +83,13 @@ class QuestionnaireService {
         return new QuestionnaireTagKey(category, tag.code());
     }
 
-    private static QuestionnaireOption option(QuestionnaireQuestion question, long id) {
-        return question.options().stream().filter(candidate -> candidate.id() == id).findFirst()
+    private static QuestionnaireOption option(QuestionnaireQuestion question, UUID publicId) {
+        return question.options().stream().filter(candidate -> candidate.publicId().equals(publicId)).findFirst()
                 .orElseThrow(EditorError::missing);
     }
 
-    private static QuestionnaireProfileMapping mapping(QuestionnaireOption option, long id) {
-        return option.mappings().stream().filter(candidate -> candidate.id() == id).findFirst()
+    private static QuestionnaireProfileMapping mapping(QuestionnaireOption option, UUID publicId) {
+        return option.mappings().stream().filter(candidate -> candidate.publicId().equals(publicId)).findFirst()
                 .orElseThrow(EditorError::missing);
     }
 
@@ -366,11 +366,11 @@ class QuestionnaireService {
     }
 
     @Transactional(readOnly = true)
-    Question questionForm(long id) {
-        if (id == 0) {
+    Question questionForm(UUID publicId) {
+        if (publicId == null) {
             return new Question("", null, null, 0, false, false, "", "", "", null);
         }
-        return questionForm(questions.findById(id).orElseThrow(EditorError::missing));
+        return questionForm(questions.findByPublicId(publicId).orElseThrow(EditorError::missing));
     }
 
     List<DestinationEditorService.SubregionChoice> editorSubregions() {
@@ -378,9 +378,9 @@ class QuestionnaireService {
     }
 
     @Transactional
-    void saveQuestion(long id, Question form) {
+    void saveQuestion(UUID publicId, Question form) {
         var definition = lockDefinition();
-        var current = id == 0 ? null : lockQuestion(id);
+        var current = publicId == null ? null : lockQuestion(publicId);
         if (current != null) {
             requireRevision(form.revision(), questionForm(current).revision());
         }
@@ -418,17 +418,17 @@ class QuestionnaireService {
     }
 
     @Transactional(readOnly = true)
-    boolean isRegionQuestion(long id) {
-        return questions.findById(id).orElseThrow(EditorError::missing).isRegionChoice();
+    boolean isRegionQuestion(UUID publicId) {
+        return questions.findByPublicId(publicId).orElseThrow(EditorError::missing).isRegionChoice();
     }
 
     @Transactional(readOnly = true)
-    Option optionForm(long questionId, long id) {
-        var question = questions.findById(questionId).orElseThrow(EditorError::missing);
-        if (id == 0) {
+    Option optionForm(UUID questionPublicId, UUID publicId) {
+        var question = questions.findByPublicId(questionPublicId).orElseThrow(EditorError::missing);
+        if (publicId == null) {
             return new Option("", 0, true, "", "", "", "", null);
         }
-        return optionForm(option(question, id));
+        return optionForm(option(question, publicId));
     }
 
     private Option optionForm(QuestionnaireOption option) {
@@ -441,10 +441,10 @@ class QuestionnaireService {
     }
 
     @Transactional
-    void saveOption(long questionId, long id, Option form) {
+    void saveOption(UUID questionPublicId, UUID publicId, Option form) {
         var definition = lockDefinition();
-        var question = lockQuestion(questionId);
-        var current = id == 0 ? null : option(question, id);
+        var question = lockQuestion(questionPublicId);
+        var current = publicId == null ? null : option(question, publicId);
         if (current != null) {
             requireRevision(form.revision(), optionForm(current).revision());
         }
@@ -504,22 +504,23 @@ class QuestionnaireService {
     }
 
     @Transactional(readOnly = true)
-    Mapping mappingForm(long questionId, long optionId, long id) {
-        var option = option(questions.findById(questionId).orElseThrow(EditorError::missing), optionId);
-        if (id == 0) {
+    Mapping mappingForm(UUID questionPublicId, UUID optionPublicId, UUID publicId) {
+        var question = questions.findByPublicId(questionPublicId).orElseThrow(EditorError::missing);
+        var option = option(question, optionPublicId);
+        if (publicId == null) {
             return new Mapping(null, null, false, null);
         }
-        var mapping = mapping(option, id);
+        var mapping = mapping(option, publicId);
         var tag = tags.findByCodeIn(List.of(mapping.tagKey().key())).getFirst();
-        return new Mapping(tag.id(), mapping.weight(), false, mappingRevision(mapping));
+        return new Mapping(tag.publicId(), mapping.weight(), false, mappingRevision(mapping));
     }
 
     @Transactional
-    void saveMapping(long questionId, long optionId, long id, Mapping form) {
+    void saveMapping(UUID questionPublicId, UUID optionPublicId, UUID publicId, Mapping form) {
         var definition = lockDefinition();
-        var question = lockQuestion(questionId);
-        var option = option(question, optionId);
-        var current = id == 0 ? null : mapping(option, id);
+        var question = lockQuestion(questionPublicId);
+        var option = option(question, optionPublicId);
+        var current = publicId == null ? null : mapping(option, publicId);
         if (current != null) {
             requireRevision(form.revision(), mappingRevision(current));
         }
@@ -545,32 +546,32 @@ class QuestionnaireService {
     }
 
     @Transactional(readOnly = true)
-    DeletePreview optionDeletePreview(long questionId, long optionId, TourLanguage language) {
-        var question = questions.findById(questionId).orElseThrow(EditorError::missing);
-        var current = option(question, optionId);
+    DeletePreview optionDeletePreview(UUID questionPublicId, UUID optionPublicId, TourLanguage language) {
+        var question = questions.findByPublicId(questionPublicId).orElseThrow(EditorError::missing);
+        var current = option(question, optionPublicId);
         return new DeletePreview(current.label(language), optionDeleteRevision(question, current));
     }
 
     @Transactional
-    void deleteOption(long questionId, long optionId, String submittedRevision) {
+    void deleteOption(UUID questionPublicId, UUID optionPublicId, String submittedRevision) {
         var definition = lockDefinition();
-        var question = lockQuestion(questionId);
-        var current = option(question, optionId);
+        var question = lockQuestion(questionPublicId);
+        var current = option(question, optionPublicId);
         requireRevision(submittedRevision, optionDeleteRevision(question, current));
         question.removeOption(current);
         syncDefinition(definition);
     }
 
     @Transactional(readOnly = true)
-    DeletePreview questionDeletePreview(long questionId, TourLanguage language) {
-        var question = questions.findById(questionId).orElseThrow(EditorError::missing);
+    DeletePreview questionDeletePreview(UUID publicId, TourLanguage language) {
+        var question = questions.findByPublicId(publicId).orElseThrow(EditorError::missing);
         return new DeletePreview(question.prompt(language), questionDeleteRevision(question));
     }
 
     @Transactional
-    void deleteQuestion(long questionId, String submittedRevision) {
+    void deleteQuestion(UUID publicId, String submittedRevision) {
         var definition = lockDefinition();
-        var question = lockQuestion(questionId);
+        var question = lockQuestion(publicId);
         requireRevision(submittedRevision, questionDeleteRevision(question));
         questions.delete(question);
         syncDefinition(definition);
@@ -610,8 +611,8 @@ class QuestionnaireService {
         definition.bumpRevision();
     }
 
-    Weight weightForm(long tagId) {
-        return weightForm(selectedTag(tagId));
+    Weight weightForm(UUID tagPublicId) {
+        return weightForm(selectedTag(tagPublicId));
     }
 
     private Weight weightForm(Tag tag) {
@@ -620,18 +621,18 @@ class QuestionnaireService {
     }
 
     @Transactional
-    void saveWeight(long tagId, Weight form) {
+    void saveWeight(UUID tagPublicId, Weight form) {
         // The tag exists even when the scoring weight has never been configured.
-        var tag = tags.findForUpdateById(tagId).orElseThrow(EditorError::missing);
+        var tag = tags.findForUpdateByPublicId(tagPublicId).orElseThrow(EditorError::missing);
         requireRevision(form.revision(), weightForm(tag).revision());
         weights.save(new QuestionnaireScoringWeight(tagKey(tag), form.weight()));
     }
 
-    private Tag selectedTag(Long id) {
-        if (id == null) {
+    private Tag selectedTag(UUID publicId) {
+        if (publicId == null) {
             throw new EditorError("tag");
         }
-        return tags.findById(id).orElseThrow(() -> new EditorError("tag"));
+        return tags.findByPublicId(publicId).orElseThrow(() -> new EditorError("tag"));
     }
 
     private QuestionnaireDefinition lockDefinition() {
@@ -647,8 +648,8 @@ class QuestionnaireService {
         definition.bumpRevision();
     }
 
-    private QuestionnaireQuestion lockQuestion(long id) {
-        return questions.findForUpdateById(id).orElseThrow(EditorError::missing);
+    private QuestionnaireQuestion lockQuestion(UUID publicId) {
+        return questions.findForUpdateByPublicId(publicId).orElseThrow(EditorError::missing);
     }
 
     static final class EditorError extends RuntimeException {

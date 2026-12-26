@@ -227,7 +227,7 @@ class CatalogEditorControllerTests {
                 root + "/blog", root + "/blog/new", root + "/blog/" + blogPublicId + "/translations/EN",
                 root + "/pages", root + "/pages/about/translations/EN", root + "/pages/contacts/translations/RU",
                 root + "/destinations", root + "/destinations/new",
-                root + "/questionnaire", root + "/questionnaire/questions/0")) {
+                root + "/questionnaire", root + "/questionnaire/questions/new")) {
             mvc.perform(get(path).with(user("both")).cookie(new Cookie("language", language)))
                     .andExpect(status().isOk())
                     .andExpect(content().string(containsString("<html lang=\"" + language + "\"")))

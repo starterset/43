@@ -228,13 +228,13 @@ class FreshDatabaseSmokeTests {
             String answerType = answerTypes.get(index);
             int number = index + 1;
             boolean choice = !"DATE_OR_MONTH".equals(answerType);
-            mvc.perform(rebuildQuestion(EDITOR + "/questions/0", key, category,
+            mvc.perform(rebuildQuestion(EDITOR + "/questions/new", key, category,
                             answerType, number, false, choice))
                     .andExpect(redirectedUrl(EDITOR));
-            String path = EDITOR + "/questions/" + questions.findByKey(key).orElseThrow().id();
+            String path = EDITOR + "/questions/" + questions.findByKey(key).orElseThrow().publicId();
             if (choice) {
                 boolean geographic = "REGION".equals(category);
-                var option = editorPost(path + "/options/0").param("key", geographic ? "armenia" : tagCodes.get(index))
+                var option = editorPost(path + "/options/new").param("key", geographic ? "armenia" : tagCodes.get(index))
                         .param("order", "10").param("active", "true")
                         .param("hy", "Տարբերակ").param("en", "Option").param("ru", "Вариант");
                 if (geographic) {
@@ -244,9 +244,9 @@ class FreshDatabaseSmokeTests {
             }
             if (index < tagCodes.size()) {
                 var tag = tags.findByCodeIn(Set.of(tagCodes.get(index))).getFirst();
-                long optionId = questions.findByKey(key).orElseThrow().options().getFirst().id();
-                mvc.perform(editorPost(path + "/options/" + optionId + "/mappings/0")
-                                .param("tagId", tag.id().toString()).param("weight", "1"))
+                var optionPublicId = questions.findByKey(key).orElseThrow().options().getFirst().publicId();
+                mvc.perform(editorPost(path + "/options/" + optionPublicId + "/mappings/new")
+                                .param("tagId", tag.publicId().toString()).param("weight", "1"))
                         .andExpect(redirectedUrl(EDITOR));
             }
             mvc.perform(rebuildQuestion(path, key, category, answerType, number, true, choice)
@@ -254,7 +254,7 @@ class FreshDatabaseSmokeTests {
                     .andExpect(redirectedUrl(EDITOR));
         }
         for (var tag : tags.findByCodeIn(tagCodes)) {
-            String path = EDITOR + "/weights/" + tag.id();
+            String path = EDITOR + "/weights/" + tag.publicId();
             mvc.perform(editorPost(path).param("weight", "2").param("revision", editorRevision(path)))
                     .andExpect(redirectedUrl(EDITOR));
         }

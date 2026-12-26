@@ -100,7 +100,7 @@
                         th:field="*{tagId}">
                     <option th:text="#{editor.choose}" value=""></option>
                     <option th:each="tag : ${tags}" th:text="${tag.label(language) + ' (' + tag.code() + ')'}"
-                            th:value="${tag.id()}"></option>
+                            th:value="${tag.publicId()}"></option>
                 </select>
                 <th:block th:replace="~{editor/layout :: fieldError('tagId')}"></th:block>
             </div>

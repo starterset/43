@@ -362,8 +362,8 @@ class QuestionnairePersistenceTests {
         var option = interests.options().getFirst();
         long optionId = option.id();
         assertThat(option.mappings()).isNotEmpty();
-        var optionPreview = service.optionDeletePreview(interests.id(), optionId, TourLanguage.EN);
-        service.deleteOption(interests.id(), optionId, optionPreview.revision());
+        var optionPreview = service.optionDeletePreview(interests.publicId(), option.publicId(), TourLanguage.EN);
+        service.deleteOption(interests.publicId(), option.publicId(), optionPreview.revision());
         entities.flush();
         entities.clear();
         assertThat(questions.findByKey("traveler-interests").orElseThrow().options())
@@ -375,8 +375,8 @@ class QuestionnairePersistenceTests {
         // Question delete cascades its options and mappings and marks definition unavailable (<6 active)
         var pace = questions.findByKey("traveler-pace").orElseThrow();
         long paceId = pace.id();
-        var questionPreview = service.questionDeletePreview(paceId, TourLanguage.EN);
-        service.deleteQuestion(paceId, questionPreview.revision());
+        var questionPreview = service.questionDeletePreview(pace.publicId(), TourLanguage.EN);
+        service.deleteQuestion(pace.publicId(), questionPreview.revision());
         entities.flush();
         entities.clear();
         assertThat(questions.findByKey("traveler-pace")).isEmpty();

@@ -106,7 +106,7 @@ class QuestionnaireControllerTests {
     }
 
     private static String editorQuestionPath(QuestionnaireQuestion question) {
-        return "/staff/editor/questionnaire/questions/" + question.id();
+        return "/staff/editor/questionnaire/questions/" + question.publicId();
     }
 
     private static MockHttpServletRequestBuilder editorPost(String path) {
@@ -1051,7 +1051,7 @@ class QuestionnaireControllerTests {
         var regionQuestion = questions.findByKey("traveler-region").orElseThrow();
         var loriOption = regionQuestion.options().stream()
                 .filter(option -> "lori-region".equals(option.key())).findFirst().orElseThrow();
-        String optionPath = editorQuestionPath(regionQuestion) + "/options/" + loriOption.id();
+        String optionPath = editorQuestionPath(regionQuestion) + "/options/" + loriOption.publicId();
         mvc.perform(editorPost(optionPath)
                         .param("key", loriOption.key())
                         .param("order", Integer.toString(loriOption.displayOrder()))
@@ -1093,18 +1093,134 @@ class QuestionnaireControllerTests {
         accounts.save(StaffAccountFixtures.agent());
         String path = "/staff/editor/questionnaire";
         mvc.perform(get(path)).andExpect(status().is3xxRedirection());
-        mvc.perform(post(path + "/questions/0").with(csrf())).andExpect(status().is3xxRedirection());
+        mvc.perform(post(path + "/questions/new").with(csrf())).andExpect(status().is3xxRedirection());
         mvc.perform(get(path).with(user("agent"))).andExpect(status().isForbidden());
-        mvc.perform(post(path + "/questions/0").with(user("editor"))).andExpect(status().isForbidden());
-        mvc.perform(post(path + "/questions/0").with(user("agent")).with(csrf())).andExpect(status().isForbidden());
+        mvc.perform(post(path + "/questions/new").with(user("editor"))).andExpect(status().isForbidden());
+        mvc.perform(post(path + "/questions/new").with(user("agent")).with(csrf())).andExpect(status().isForbidden());
         for (String login : List.of("editor", "both")) {
             mvc.perform(get(path).with(user(login))).andExpect(status().isOk());
-            mvc.perform(post(path + "/questions/0").with(user(login)).with(csrf())
+            mvc.perform(post(path + "/questions/new").with(user(login)).with(csrf())
                             .param("key", "draft-" + login).param("category", "INTEREST")
                             .param("answerType", "SINGLE_CHOICE").param("order", "99")
                             .param("hy", "HY").param("en", "EN").param("ru", "RU"))
                     .andExpect(redirectedUrl(path));
         }
+    }
+
+    @Test
+    void shouldResolveQuestionnaireEditorQuestionsByPublicUuidAndRetireNumericPaths() throws Exception {
+        fixture.load();
+        accounts.save(StaffAccountFixtures.editor());
+        var question = questions.findByKey("traveler-interests").orElseThrow();
+        String base = "/staff/editor/questionnaire/questions/";
+
+        mvc.perform(get(base + question.publicId()).with(user("editor")).cookie(ENGLISH))
+                .andExpect(status().isOk());
+        mvc.perform(get(base + question.id()).with(user("editor")).cookie(ENGLISH))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void shouldRenderQuestionnaireEditorLinksAndTagSelectorsWithPublicUuids() throws Exception {
+        fixture.load();
+        accounts.save(StaffAccountFixtures.editor());
+        var question = questions.findByKey("traveler-interests").orElseThrow();
+        var option = question.options().getFirst();
+        var mapping = option.mappings().iterator().next();
+        var tag = tags.findByCodeIn(Set.of(mapping.tagKey().key())).getFirst();
+        String questionPath = editorQuestionPath(question);
+        String optionPath = questionPath + "/options/" + option.publicId();
+        String mappingPath = optionPath + "/mappings/" + mapping.publicId();
+
+        var editorHtml = mvc.perform(get("/staff/editor/questionnaire").with(user("editor")).cookie(ENGLISH))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var links = Jsoup.parse(editorHtml).select("a[href]").eachAttr("href");
+        assertThat(links).contains(questionPath, questionPath + "/options/new", optionPath, mappingPath,
+                "/staff/editor/questionnaire/weights/" + tag.publicId());
+        assertThat(links).doesNotContain("/staff/editor/questionnaire/questions/" + question.id(),
+                questionPath + "/options/" + option.id(),
+                optionPath + "/mappings/" + mapping.id(),
+                "/staff/editor/questionnaire/weights/" + tag.id());
+
+        var mappingHtml = mvc.perform(get(mappingPath).with(user("editor")).cookie(ENGLISH))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var tagValues = Jsoup.parse(mappingHtml).select("select[name=tagId] option").eachAttr("value");
+        assertThat(tagValues).contains(tag.publicId().toString()).doesNotContain(Long.toString(tag.id()));
+    }
+
+    @Test
+    void shouldRejectNumericAndWrongParentEditorReferencesWithoutWriting() throws Exception {
+        fixture.load();
+        accounts.save(StaffAccountFixtures.editor());
+        accounts.save(StaffAccountFixtures.agent());
+        var question = questions.findByKey("traveler-interests").orElseThrow();
+        var option = question.options().getFirst();
+        var mapping = option.mappings().iterator().next();
+        var otherQuestion = questions.findByKey("traveler-pace").orElseThrow();
+        var otherOption = otherQuestion.options().getFirst();
+        var otherMapping = otherOption.mappings().iterator().next();
+        var tag = tags.findByCodeIn(Set.of(mapping.tagKey().key())).getFirst();
+        String questionPath = editorQuestionPath(question);
+        String optionPath = questionPath + "/options/" + option.publicId();
+        String mappingPath = optionPath + "/mappings";
+        long questionsBefore = questions.count();
+        long optionsBefore = entities.createQuery("select count(o) from QuestionnaireOption o", Long.class)
+                .getSingleResult();
+        long mappingsBefore = entities.createQuery("select count(m) from QuestionnaireProfileMapping m", Long.class)
+                .getSingleResult();
+        long weightsBefore = entities.createQuery("select count(w) from QuestionnaireScoringWeight w", Long.class)
+                .getSingleResult();
+        long definitionRevisionBefore = service.definition().revision();
+
+        mvc.perform(get(questionPath)).andExpect(status().is3xxRedirection());
+        mvc.perform(get(questionPath).with(user("agent"))).andExpect(status().isForbidden());
+        mvc.perform(post(questionPath).with(user("agent")).with(csrf()).param("key", question.key()))
+                .andExpect(status().isForbidden());
+        mvc.perform(get(questionPath).with(user("editor")).cookie(ENGLISH)).andExpect(status().isOk());
+
+        mvc.perform(get("/staff/editor/questionnaire/questions/" + question.id())
+                        .with(user("editor")).cookie(ENGLISH))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/staff/editor/questionnaire/questions/" + UUID.randomUUID())
+                        .with(user("editor")).cookie(ENGLISH))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(questionPath + "/options/" + option.id()).with(user("editor")).cookie(ENGLISH))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(questionPath + "/options/" + otherOption.publicId())
+                        .with(user("editor")).cookie(ENGLISH))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(mappingPath + "/" + mapping.id()).with(user("editor")).cookie(ENGLISH))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(mappingPath + "/" + otherMapping.publicId()).with(user("editor")).cookie(ENGLISH))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/staff/editor/questionnaire/weights/" + tag.id())
+                        .with(user("editor")).cookie(ENGLISH))
+                .andExpect(status().isNotFound());
+
+        mvc.perform(editorPost("/staff/editor/questionnaire/questions/" + question.id())
+                        .param("key", question.key()).param("category", question.category().name())
+                        .param("answerType", question.answerType().name()).param("order", "0")
+                        .param("active", "true").param("required", "false")
+                        .param("hy", "Հարց").param("en", "Question").param("ru", "Вопрос"))
+                .andExpect(status().isNotFound());
+        mvc.perform(optionPost(questionPath + "/options/" + otherOption.publicId()))
+                .andExpect(status().isNotFound());
+        mvc.perform(editorPost(mappingPath + "/" + otherMapping.publicId())
+                        .param("tagId", tag.publicId().toString()).param("weight", "1"))
+                .andExpect(status().isNotFound());
+        mvc.perform(editorPost(mappingPath + "/new")
+                        .param("tagId", Long.toString(tag.id())).param("weight", "1"))
+                .andExpect(status().isOk());
+
+        assertThat(questions.count()).isEqualTo(questionsBefore);
+        assertThat(entities.createQuery("select count(o) from QuestionnaireOption o", Long.class).getSingleResult())
+                .isEqualTo(optionsBefore);
+        assertThat(entities.createQuery("select count(m) from QuestionnaireProfileMapping m", Long.class).getSingleResult())
+                .isEqualTo(mappingsBefore);
+        assertThat(entities.createQuery("select count(w) from QuestionnaireScoringWeight w", Long.class).getSingleResult())
+                .isEqualTo(weightsBefore);
+        assertThat(service.definition().revision()).isEqualTo(definitionRevisionBefore);
+        assertThat(service.definition().available()).isTrue();
     }
 
     @Test
@@ -1114,7 +1230,7 @@ class QuestionnaireControllerTests {
         var region = regions.saveAndFlush(new Region(UUID.randomUUID().toString(),
                 new DestinationNames("Կովկաս", "Caucasus", "Кавказ"), 10, null));
         var question = questions.findByKey("traveler-region").orElseThrow();
-        String path = editorQuestionPath(question) + "/options/0";
+        String path = editorQuestionPath(question) + "/options/new";
 
         mvc.perform(optionPost(path).param("target", "region:" + region.id()))
                 .andExpect(status().isOk())
@@ -1141,10 +1257,10 @@ class QuestionnaireControllerTests {
         var relaxed = tags.findByCodeIn(Set.of("relaxed")).getFirst();
         var unmapped = tags.save(new Tag("editor-fixture"));
         String options = editorQuestionPath(interests) + "/options";
-        String mappings = options + "/" + interests.options().getFirst().id() + "/mappings";
-        String regionOption = editorQuestionPath(region) + "/options/0";
+        String mappings = options + "/" + interests.options().getFirst().publicId() + "/mappings";
+        String regionOption = editorQuestionPath(region) + "/options/new";
         var noPreference = region.options().stream().filter(o -> "no-preference".equals(o.key())).findFirst().orElseThrow();
-        String noPrefPath = editorQuestionPath(region) + "/options/" + noPreference.id();
+        String noPrefPath = editorQuestionPath(region) + "/options/" + noPreference.publicId();
 
         mvc.perform(get(regionOption).with(user("editor")).cookie(ENGLISH))
                 .andExpect(status().isOk())
@@ -1155,11 +1271,11 @@ class QuestionnaireControllerTests {
                 .andExpect(content().string(not(containsString("value=\"country:" + armenia.id() + "\""))))
                 .andExpect(content().string(not(containsString("value=\"subregion:" + loriSub.id() + "\""))));
 
-        mvc.perform(editorPost(options + "/0").param("key", "test-option").param("order", "42").param("active", "true")
+        mvc.perform(editorPost(options + "/new").param("key", "test-option").param("order", "42").param("active", "true")
                         .param("hy", " ").param("en", "Test").param("ru", "Test"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Complete this field with a valid value.")));
-        mvc.perform(optionPost(options + "/0").param("target", "country:" + armenia.id()))
+        mvc.perform(optionPost(options + "/new").param("target", "country:" + armenia.id()))
                 .andExpect(content().string(containsString("Only the designated single-choice region question")));
         mvc.perform(optionPost(regionOption).param("target", "region:9999999"))
                 .andExpect(content().string(containsString("Each choice needs a region")));
@@ -1177,15 +1293,15 @@ class QuestionnaireControllerTests {
                         .param("target", "region:" + regionEntity.publicId()))
                 .andExpect(redirectedUrl("/staff/editor/questionnaire"));
 
-        mvc.perform(editorPost(noPrefPath + "/mappings/0").param("tagId", relaxed.id().toString()).param("weight", "1"))
+        mvc.perform(editorPost(noPrefPath + "/mappings/new").param("tagId", relaxed.publicId().toString()).param("weight", "1"))
                 .andExpect(content().string(containsString("Only the designated single-choice region question")));
-        mvc.perform(editorPost(mappings + "/0").param("tagId", "9999999"))
+        mvc.perform(editorPost(mappings + "/new").param("tagId", UUID.randomUUID().toString()))
                 .andExpect(content().string(containsString("Choose an existing tag.")));
-        mvc.perform(editorPost(mappings + "/0").param("tagId", unmapped.id().toString()).param("weight", "-1"))
+        mvc.perform(editorPost(mappings + "/new").param("tagId", unmapped.publicId().toString()).param("weight", "-1"))
                 .andExpect(content().string(containsString("Enter a weight of zero or more.")));
-        mvc.perform(editorPost(mappings + "/0").param("tagId", unmapped.id().toString()).param("weight", "1e150000"))
+        mvc.perform(editorPost(mappings + "/new").param("tagId", unmapped.publicId().toString()).param("weight", "1e150000"))
                 .andExpect(content().string(containsString("Use a weight within the supported decimal range.")));
-        mvc.perform(editorPost(mappings + "/0").param("tagId", unmapped.id().toString()))
+        mvc.perform(editorPost(mappings + "/new").param("tagId", unmapped.publicId().toString()))
                 .andExpect(redirectedUrl("/staff/editor/questionnaire"));
         entities.flush();
         entities.clear();
@@ -1195,8 +1311,8 @@ class QuestionnaireControllerTests {
 
         var saved = questions.findByKey("traveler-interests").orElseThrow().options().getFirst().mappings().stream()
                 .filter(mapping -> mapping.tagKey().key().equals(unmapped.code())).findFirst().orElseThrow();
-        String mappingPath = mappings + "/" + saved.id();
-        mvc.perform(editorPost(mappingPath).param("tagId", unmapped.id().toString())
+        String mappingPath = mappings + "/" + saved.publicId();
+        mvc.perform(editorPost(mappingPath).param("tagId", unmapped.publicId().toString())
                         .param("weight", "0.5").param("revision", editorRevision(mappingPath)))
                 .andExpect(redirectedUrl("/staff/editor/questionnaire"));
         entities.flush();
@@ -1217,7 +1333,7 @@ class QuestionnaireControllerTests {
         assertThat(recommendations.recommend(profile, Locale.ENGLISH, null, null))
                 .extracting(RecommendationService.Recommendation::templateId).containsExactly(heritage.id(), nature.id());
 
-        String path = "/staff/editor/questionnaire/weights/" + tag.id();
+        String path = "/staff/editor/questionnaire/weights/" + tag.publicId();
         String firstRevision = editorRevision(path);
         String secondRevision = editorRevision(path);
         mvc.perform(editorPost(path).param("weight", "2").param("revision", firstRevision))
@@ -1228,7 +1344,7 @@ class QuestionnaireControllerTests {
                 .andExpect(status().isConflict())
                 .andExpect(content().string(containsString("Reload the page before trying again.")))
                 .andExpect(content().string(containsString("value=\"0.25\"")));
-        assertThat(service.weightForm(tag.id()).weight()).isEqualByComparingTo("2");
+        assertThat(service.weightForm(tag.publicId()).weight()).isEqualByComparingTo("2");
         assertThat(recommendations.recommend(profile, Locale.ENGLISH, null, null))
                 .extracting(RecommendationService.Recommendation::templateId).containsExactly(nature.id(), heritage.id());
     }
@@ -1240,7 +1356,7 @@ class QuestionnaireControllerTests {
         var question = questions.findByKey("traveler-interests").orElseThrow();
         String path = editorQuestionPath(question);
         var option = question.options().getFirst();
-        String optionPath = path + "/options/" + option.id();
+        String optionPath = path + "/options/" + option.publicId();
 
         mvc.perform(editorPost(path).param("key", question.key()).param("category", "INTEREST")
                         .param("answerType", "MULTIPLE_CHOICE").param("order", "10").param("active", "true")
@@ -1267,7 +1383,7 @@ class QuestionnaireControllerTests {
 
     private void addRegionOption(String optionKey, Subregion subregion, int order) {
         var regionQuestion = questions.findByKey("traveler-region").orElseThrow();
-        service.saveOption(regionQuestion.id(), 0, new QuestionnaireEditorForms.Option(
+        service.saveOption(regionQuestion.publicId(), null, new QuestionnaireEditorForms.Option(
                 optionKey, order, true, subregion.names().in(TourLanguage.HY), subregion.names().in(TourLanguage.EN),
                 subregion.names().in(TourLanguage.RU), "subregion:" + subregion.publicId(), null));
     }
@@ -1275,7 +1391,7 @@ class QuestionnaireControllerTests {
     @Test
     void shouldRequireOptionsBeforeActivatingARequiredChoiceQuestion() throws Exception {
         accounts.save(StaffAccountFixtures.editor());
-        String newQuestion = "/staff/editor/questionnaire/questions/0";
+        String newQuestion = "/staff/editor/questionnaire/questions/new";
         mvc.perform(requiredChoice(newQuestion).param("active", "true"))
                 .andExpect(content().string(containsString("Add an answer option before activating")));
         assertThat(questions.findByKey("required-choice")).isEmpty();
@@ -1286,7 +1402,7 @@ class QuestionnaireControllerTests {
                 .andExpect(content().string(containsString("Add an answer option before activating")));
         assertThat(questions.findByKey("required-choice").orElseThrow().active()).isFalse();
 
-        mvc.perform(optionPost(path + "/options/0")).andExpect(redirectedUrl("/staff/editor/questionnaire"));
+        mvc.perform(optionPost(path + "/options/new")).andExpect(redirectedUrl("/staff/editor/questionnaire"));
         mvc.perform(requiredChoice(path).param("active", "true").param("revision", editorRevision(path)))
                 .andExpect(redirectedUrl("/staff/editor/questionnaire"));
         assertThat(questions.findByKey("required-choice").orElseThrow().active()).isTrue();
@@ -1300,7 +1416,7 @@ class QuestionnaireControllerTests {
         var interests = questions.findByKey("traveler-interests").orElseThrow();
         var option = interests.options().getFirst();
         String questionDelete = editorQuestionPath(interests) + "/delete";
-        String optionDelete = editorQuestionPath(interests) + "/options/" + option.id() + "/delete";
+        String optionDelete = editorQuestionPath(interests) + "/options/" + option.publicId() + "/delete";
         String defDelete = "/staff/editor/questionnaire/delete";
         String reopenPath = "/staff/editor/questionnaire/reopen";
 
@@ -1332,7 +1448,7 @@ class QuestionnaireControllerTests {
         var interests = questions.findByKey("traveler-interests").orElseThrow();
         var firstOption = interests.options().getFirst();
         long firstOptionId = firstOption.id();
-        String optionDelete = editorQuestionPath(interests) + "/options/" + firstOptionId + "/delete";
+        String optionDelete = editorQuestionPath(interests) + "/options/" + firstOption.publicId() + "/delete";
         String staleOptionRev = editorRevision(optionDelete);
 
         // Option delete removes its mappings

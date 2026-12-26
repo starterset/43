@@ -173,15 +173,15 @@ class QuestionnaireConcurrencyTests {
         withRestoredQuestionnaireDefinition(() -> {
             var pace = questions.findByKey("traveler-pace").orElseThrow();
             long paceId = pace.id();
-            var editForm = service.questionForm(paceId);
-            String deleteRev = service.questionDeletePreview(paceId, TourLanguage.EN).revision();
+            var editForm = service.questionForm(pace.publicId());
+            String deleteRev = service.questionDeletePreview(pace.publicId(), TourLanguage.EN).revision();
             var start = new CyclicBarrier(2);
 
             try (var executor = Executors.newFixedThreadPool(2)) {
                 var editCall = executor.submit(() -> {
                     start.await(5, TimeUnit.SECONDS);
                     try {
-                        service.saveQuestion(paceId, new QuestionnaireEditorForms.Question(
+                        service.saveQuestion(pace.publicId(), new QuestionnaireEditorForms.Question(
                                 editForm.key(), editForm.category(), editForm.answerType(), editForm.order(),
                                 editForm.active(), editForm.required(),
                                 "Թարմացված", "Updated prompt", "Обновлённый", editForm.revision()));
@@ -193,7 +193,7 @@ class QuestionnaireConcurrencyTests {
                 var deleteCall = executor.submit(() -> {
                     start.await(5, TimeUnit.SECONDS);
                     try {
-                        service.deleteQuestion(paceId, deleteRev);
+                        service.deleteQuestion(pace.publicId(), deleteRev);
                         return "DELETED";
                     } catch (QuestionnaireService.EditorError error) {
                         return error.getMessage();
@@ -220,9 +220,9 @@ class QuestionnaireConcurrencyTests {
         withRestoredQuestionnaireDefinition(() -> {
             var interests = questions.findByKey("traveler-interests").orElseThrow();
             var firstOption = interests.options().getFirst();
-            long questionId = interests.id();
-            long optionId = firstOption.id();
-            var optionForm = service.optionForm(questionId, optionId);
+            UUID questionPublicId = interests.publicId();
+            UUID optionPublicId = firstOption.publicId();
+            var optionForm = service.optionForm(questionPublicId, optionPublicId);
             String defDeleteRev = service.definitionDeletePreview().revision();
             var start = new CyclicBarrier(2);
 
@@ -230,7 +230,7 @@ class QuestionnaireConcurrencyTests {
                 var optionEditCall = executor.submit(() -> {
                     start.await(5, TimeUnit.SECONDS);
                     try {
-                        service.saveOption(questionId, optionId, new QuestionnaireEditorForms.Option(
+                        service.saveOption(questionPublicId, optionPublicId, new QuestionnaireEditorForms.Option(
                                 optionForm.key(), optionForm.order(), optionForm.active(),
                                 "Թարմացված տարբերակ", "Updated option", "Обновлённый вариант",
                                 optionForm.target(), optionForm.revision()));
