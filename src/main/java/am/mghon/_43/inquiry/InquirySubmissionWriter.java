@@ -52,12 +52,13 @@ class InquirySubmissionWriter {
         UUID completionId = null;
         if (key.assisted()) {
             var currentSession = session.get();
-            var context = assisted.context(currentSession, key, form.tourTemplateId());
+            var context = assisted.context(currentSession, key, form.tourPublicId());
             UUID expectedPublicId = context.tour() == null ? null : context.tour().publicId();
             if (!Objects.equals(form.tourPublicId(), expectedPublicId)) {
                 throw new InquiryService.Rejected("inquiry.error.tour");
             }
-            snapshot = resolveDestination(fields, key.templateId(), locale);
+            Long templateId = context.tour() == null ? null : context.tour().templateId();
+            snapshot = resolveDestination(fields, templateId, locale);
             snapshot = assisted.prepare(currentSession, context, key, form, snapshot);
             completionId = context.result().completionId();
         } else if (!form.selectedOptionKeys().isEmpty()) {

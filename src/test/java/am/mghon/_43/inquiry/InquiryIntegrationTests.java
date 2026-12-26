@@ -647,7 +647,7 @@ class InquiryIntegrationTests {
         String freshAssistedKey = formValue(refreshedAssisted, "submissionKey");
         assertThat(freshAssistedKey).isNotEqualTo(assistedExpiredKey);
         assertThat(keys.read(freshAssistedKey).assisted()).isTrue();
-        assertThat(keys.read(freshAssistedKey).templateId()).isEqualTo(tour);
+        assertThat(keys.read(freshAssistedKey).tourPublicId()).isEqualTo(UUID.fromString(tourPublicId(tour)));
 
         // Tampered token cannot forge assisted context on refresh.
         mvc.perform(post("/callback").with(csrf()).session(session).param("lang", "en")
@@ -693,7 +693,7 @@ class InquiryIntegrationTests {
         assertThat(page.select("main h1").text()).isEqualTo(title);
         assertThat(form.select("input[name=submissionKey]").attr("value")).isEqualTo(initial.submissionKey());
         assertThat(keys.read(initial.submissionKey()).assisted()).isTrue();
-        assertThat(keys.read(initial.submissionKey()).templateId()).isEqualTo(tour);
+        assertThat(keys.read(initial.submissionKey()).tourPublicId()).isEqualTo(UUID.fromString(tourPublicId(tour)));
         assertThat(form.select("input[name=questionnaire]").attr("value")).isEqualTo("true");
         assertThat(form.select("#destination option[selected]").attr("value")).isEqualTo(initial.destination());
         assertThat(form.select("#travelerName").attr("value")).isEqualTo("Ani");
@@ -1436,7 +1436,8 @@ class InquiryIntegrationTests {
                 .andExpect(status().isBadRequest());
         mvc.perform(serviceRequest(keys.issue(UUID.randomUUID(), null), selected, "en"))
                 .andExpect(status().isBadRequest());
-        mvc.perform(serviceRequest(keys.issue(UUID.randomUUID(), 1L), selected, "en").param("tourTemplateId", "1"))
+        mvc.perform(serviceRequest(keys.issue(UUID.randomUUID(), UUID.randomUUID()), selected, "en")
+                        .param("tourTemplateId", "1"))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(turnstile, showcase);
         assertThat(count("inquiry")).isZero();
@@ -1775,8 +1776,8 @@ class InquiryIntegrationTests {
 
         var row = storedSnapshots().getFirst();
         var snapshot = service.detail(row.inquiryId()).orElseThrow().snapshot();
-        assertThat(row.version()).isEqualTo(5);
         assertThat(snapshot.tour().title()).isEqualTo("Heritage route");
+        assertThat(snapshot.tour().publicId()).isEqualTo(UUID.fromString(tourPublicId(tour)));
         assertThat(snapshot.rankedResults()).extracting(RankedResult::templateId).containsExactlyElementsOf(rankedIds);
         assertThat(snapshot.rankedResults().stream().filter(result -> result.templateId() == tour)
                 .findFirst().orElseThrow().reasons())
@@ -1902,7 +1903,10 @@ class InquiryIntegrationTests {
         mvc.perform(assistedRequest(key, null, "2027-05").session(session).param("optionKeys", "lake"))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(turnstile);
-        mvc.perform(assistedRequest(key, null, "2027-05").session(session)).andExpect(status().isSeeOther());
+        String confirmation = mvc.perform(assistedRequest(key, null, "2027-05").session(session))
+                .andExpect(status().isSeeOther()).andReturn().getResponse().getRedirectedUrl();
+        mvc.perform(assistedRequest(key, null, "2027-05"))
+                .andExpect(status().isSeeOther()).andExpect(redirectedUrl(confirmation));
 
         var row = storedSnapshots().getFirst();
         assertThat(row.version()).isEqualTo(5);
@@ -1916,6 +1920,41 @@ class InquiryIntegrationTests {
         assertThat(snapshot.adjustedEstimate()).isNull();
         assertThat(attributedCompletion()).isEqualTo(displayed.completionId());
         assertThat(entityManager.createQuery("select count(n) from LeadNotification n", Long.class).getSingleResult()).isOne();
+    }
+
+    @Test
+    void shouldSignPublicTourUuidAndUseNoTourReferenceForZeroMatches() throws Exception {
+        fixture.loadIfEmpty();
+        long tour = heritageTour();
+        var matchedSession = displayResults("cultural-heritage", "2027-05");
+        var matchedResult = QuestionnaireSession.displayedResult(matchedSession);
+        String publicId = tourPublicId(tour);
+        String matchedPage = mvc.perform(get("/callback").session(matchedSession)
+                        .cookie(new Cookie("language", "en")).param("questionnaire", "true")
+                        .param("revision", matchedResult.shortlist().revision().toString())
+                        .param("tourPublicId", publicId)
+                        .param("selectionRevision", matchedResult.selection(tour).revision()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String matchedKey = formValue(matchedPage, "submissionKey");
+        String[] matchedPayload = matchedKey.substring(0, matchedKey.lastIndexOf('~')).split("~", -1);
+
+        assertThat(matchedPayload).hasSize(5);
+        assertThat(matchedPayload[4]).isEqualTo(publicId);
+        assertThat(matchedPage).contains("name=\"tourPublicId\" value=\"" + publicId + "\"")
+                .doesNotContain("name=\"tourTemplateId\"");
+
+        var zeroMatchSession = displayResults("local-cuisine", "2027-05");
+        var zeroMatchResult = QuestionnaireSession.displayedResult(zeroMatchSession);
+        String zeroMatchPage = mvc.perform(get("/callback").session(zeroMatchSession)
+                        .cookie(new Cookie("language", "en")).param("questionnaire", "true")
+                        .param("revision", zeroMatchResult.shortlist().revision().toString()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String zeroMatchKey = formValue(zeroMatchPage, "submissionKey");
+        String[] zeroMatchPayload = zeroMatchKey.substring(0, zeroMatchKey.lastIndexOf('~')).split("~", -1);
+
+        assertThat(zeroMatchPayload).hasSize(5);
+        assertThat(zeroMatchPayload[4]).isEmpty();
+        assertThat(zeroMatchPage).doesNotContain("name=\"tourTemplateId\"");
     }
 
     @Test
@@ -2070,10 +2109,14 @@ class InquiryIntegrationTests {
             verifyNoInteractions(turnstile);
 
             // Committed replay resolves FIRST even after the definition is cleared
-            mvc.perform(assistedRequest(committedKey, tour, "2027-05").session(committedSession)
+            mvc.perform(assistedRequest(committedKey, tour, "2027-05")
                             .param("itineraryReview", reviewToken))
                     .andExpect(status().isSeeOther())
                     .andExpect(redirectedUrl(confirmationUrl));
+            mvc.perform(assistedRequest(committedKey, null, "2027-05", packageDestination())
+                            .param("tourPublicId", UUID.randomUUID().toString())
+                            .param("itineraryReview", reviewToken))
+                    .andExpect(status().isConflict());
             mvc.perform(assistedRequest(committedKey, tour, "2027-05").session(committedSession)
                             .param("itineraryReview", reviewToken).param("travelerName", "Different Name"))
                     .andExpect(status().isConflict());

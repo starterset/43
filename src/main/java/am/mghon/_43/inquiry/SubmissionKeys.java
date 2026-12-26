@@ -38,17 +38,20 @@ class SubmissionKeys {
         return issue(null, null, CURRENT_NOTICE_VERSION);
     }
 
-    String issue(UUID shortlistRevision, Long tourTemplateId) {
-        return issue(shortlistRevision, tourTemplateId, CURRENT_NOTICE_VERSION);
+    String issue(UUID shortlistRevision, UUID tourPublicId) {
+        return issue(shortlistRevision, tourPublicId, CURRENT_NOTICE_VERSION);
     }
 
-    String issue(UUID shortlistRevision, Long tourTemplateId, int noticeVersion) {
+    String issue(UUID shortlistRevision, UUID tourPublicId, int noticeVersion) {
         if (secret.length < 32) {
             throw new InquiryService.Rejected("inquiry.error.unavailable");
         }
+        if (shortlistRevision == null && tourPublicId != null) {
+            throw new IllegalArgumentException("An assisted tour reference requires a shortlist revision");
+        }
         String payload = UUID.randomUUID() + "~" + clock.instant() + "~" + noticeVersion;
         if (shortlistRevision != null) {
-            payload += "~" + shortlistRevision + "~" + (tourTemplateId == null ? 0 : tourTemplateId);
+            payload += "~" + shortlistRevision + "~" + (tourPublicId == null ? "" : tourPublicId);
         }
         return payload + "~" + signature(payload);
     }
@@ -89,9 +92,9 @@ class SubmissionKeys {
             }
             Instant expiresAt = issuedAt.plus(LIFETIME);
             UUID shortlistRevision = parts.length == 6 ? UUID.fromString(parts[3]) : null;
-            long templateId = parts.length == 6 ? Long.parseLong(parts[4]) : 0;
+            UUID tourPublicId = parts.length == 6 && !parts[4].isEmpty() ? UUID.fromString(parts[4]) : null;
             return Optional.of(new Key(UUID.fromString(parts[0]), noticeVersion, expiresAt, shortlistRevision,
-                    templateId == 0 ? null : templateId));
+                    tourPublicId));
         } catch (IllegalArgumentException | DateTimeParseException badToken) {
             return Optional.empty();
         }
@@ -111,7 +114,7 @@ class SubmissionKeys {
         }
     }
 
-    record Key(UUID submissionUuid, int noticeVersion, Instant expiresAt, UUID shortlistRevision, Long templateId) {
+    record Key(UUID submissionUuid, int noticeVersion, Instant expiresAt, UUID shortlistRevision, UUID tourPublicId) {
         boolean assisted() {
             return shortlistRevision != null;
         }

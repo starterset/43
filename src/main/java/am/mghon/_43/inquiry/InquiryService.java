@@ -89,9 +89,17 @@ class InquiryService {
         Detail stored = committed.detail(json);
         var storedService = stored.snapshot().service();
         UUID storedServicePublicId = storedService == null ? null : storedService.publicId();
+        var storedTour = stored.snapshot().tour();
+        UUID storedTourPublicId = storedTour == null ? null : storedTour.publicId();
+        Long submittedTourTemplateId = form.tourTemplateId();
+        if (key.assisted()) {
+            boolean samePublicReference = Objects.equals(key.tourPublicId(), form.tourPublicId())
+                    && Objects.equals(storedTourPublicId, form.tourPublicId());
+            submittedTourTemplateId = samePublicReference && storedTour != null ? storedTour.templateId() : null;
+        }
         if (!stored.travelerName().equals(name) || stored.contactMethod() != method
                 || !stored.contactValue().equals(contact) || stored.noticeVersion() != key.noticeVersion()
-                || !Objects.equals(stored.tourTemplateId(), form.tourTemplateId())
+                || !Objects.equals(stored.tourTemplateId(), submittedTourTemplateId)
                 || !Objects.equals(storedServicePublicId, form.serviceId())
                 || !stored.snapshot().submittedFields().equals(submittedFields)
                 || !stored.snapshot().selectedOptionKeys().equals(form.selectedOptionKeys())) {

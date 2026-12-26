@@ -37,7 +37,7 @@ public class CatalogService {
     }
 
     private static PublishedTour publishedTour(TourTranslation tour) {
-        return new PublishedTour(tour.template().id(), tour.language(), tour.title());
+        return new PublishedTour(tour.template().id(), tour.template().publicId(), tour.language(), tour.title());
     }
 
     List<TourCard> list(Locale locale) {
@@ -318,7 +318,10 @@ public class CatalogService {
         }
     }
 
-    public record PublishedTour(long templateId, TourLanguage language, String title) {
+    public record PublishedTour(long templateId, UUID publicId, TourLanguage language, String title) {
+        public PublishedTour(long templateId, TourLanguage language, String title) {
+            this(templateId, null, language, title);
+        }
     }
 
     public record PublicTour(long templateId, UUID publicId, TourLanguage language, String title) {

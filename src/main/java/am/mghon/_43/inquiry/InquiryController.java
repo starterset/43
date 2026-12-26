@@ -209,14 +209,15 @@ class InquiryController {
         }
         if (key.assisted()) {
             if (!validateAssistedContext) {
-                return new TourReference(key.templateId(), publicId);
+                return new TourReference(null, publicId);
             }
-            var context = assisted.context(request.getSession(false), key, key.templateId());
+            var context = assisted.context(request.getSession(false), key, publicId);
             UUID expectedPublicId = context.tour() == null ? null : context.tour().publicId();
             if (!Objects.equals(publicId, expectedPublicId)) {
                 throw new InquiryService.Rejected("inquiry.error.tour");
             }
-            return new TourReference(key.templateId(), expectedPublicId);
+            Long templateId = context.tour() == null ? null : context.tour().templateId();
+            return new TourReference(templateId, expectedPublicId);
         }
         if (publicId == null) {
             return new TourReference(null, null);
@@ -359,20 +360,20 @@ class InquiryController {
                 if (tourTemplateId != null) {
                     throw new ResponseStatusException(HttpStatus.NOT_FOUND);
                 }
-                TourReference tourReference;
+                UUID selectedTourPublicId;
                 try {
-                    tourReference = publicTourReference(parseTourPublicId(tourPublicId), locale);
+                    selectedTourPublicId = parseTourPublicId(tourPublicId);
                 } catch (InquiryService.Rejected invalidTour) {
                     throw new ResponseStatusException(HttpStatus.NOT_FOUND);
                 }
-                Long templateId = tourReference.templateId();
-                var context = assisted.open(request.getSession(false), templateId, revision, selectionRevision);
+                var context = assisted.open(request.getSession(false), selectedTourPublicId, revision, selectionRevision);
+                Long templateId = context.tour() == null ? null : context.tour().templateId();
                 var shortlist = context.result().shortlist();
                 var destinationOptions = catalog.destinationOptions(templateId, locale);
-                var form = InquiryForm.empty(keys.issue(shortlist.revision(), templateId), templateId,
+                var form = InquiryForm.empty(keys.issue(shortlist.revision(), selectedTourPublicId), templateId,
                                 shortlist.date(), shortlist.date(), shortlist.month(),
                                 templateId == null ? null : context.result().selection(templateId))
-                        .withTour(tourReference.templateId(), tourReference.publicId())
+                        .withTour(templateId, selectedTourPublicId)
                         .withDestination(destinationOptions.prefilledKey());
                 model.addAttribute("inquiryForm", form);
                 renderAssisted(model, context);
@@ -524,8 +525,8 @@ class InquiryController {
                 }
                 var prevKey = previous.get();
                 var tourReference = submittedTourReference(request, prevKey);
-                var context = assisted.context(request.getSession(false), prevKey, prevKey.templateId());
-                String freshKey = keys.issue(prevKey.shortlistRevision(), prevKey.templateId());
+                var context = assisted.context(request.getSession(false), prevKey, prevKey.tourPublicId());
+                String freshKey = keys.issue(prevKey.shortlistRevision(), prevKey.tourPublicId());
                 var form = formFromRequest(freshKey, tourReference.templateId(), tourReference.publicId(), null,
                         request, keepConsent, false);
                 model.addAttribute("inquiryForm", form);
@@ -663,7 +664,7 @@ class InquiryController {
     private String redisplayForm(Model model, SubmissionKeys.Key key, InquiryForm form, Locale locale,
                                  HttpServletRequest request) {
         if (key.assisted()) {
-            var context = assisted.context(request.getSession(false), key, key.templateId());
+            var context = assisted.context(request.getSession(false), key, key.tourPublicId());
             renderAssisted(model, context);
             Integer partySize = form == null ? null : PartySize.parseNew(form.partySize());
             if (context.tour() != null && partySize != null
@@ -802,7 +803,7 @@ class InquiryController {
             tourPublicId = null;
         }
         if (assistedFlow) {
-            tourPublicId = catalog.publicId(previous.get().templateId()).orElse(null);
+            tourPublicId = previous.get().tourPublicId();
         }
         boolean keepConsent = previous.isPresent()
                 && previous.get().noticeVersion() == SubmissionKeys.CURRENT_NOTICE_VERSION

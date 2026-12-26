@@ -73,37 +73,38 @@ class AssistedInquiry {
                 Objects.toString(shortlist.month(), null), weights);
     }
 
-    Context open(HttpSession session, Long templateId, UUID revision, String selectionRevision) {
-        var context = context(session, templateId, revision);
-        if (templateId != null && !context.result().selection(templateId).revision().equals(selectionRevision)) {
+    Context open(HttpSession session, UUID tourPublicId, UUID revision, String selectionRevision) {
+        var context = context(session, tourPublicId, revision);
+        if (context.tour() != null
+                && !context.result().selection(context.tour().templateId()).revision().equals(selectionRevision)) {
             throw new InquiryService.Rejected("inquiry.error.shortlist");
         }
         return context;
     }
 
-    private Context context(HttpSession session, Long templateId, UUID revision) {
+    private Context context(HttpSession session, UUID tourPublicId, UUID revision) {
         var result = requireDisplayedResult(session);
         if (!result.shortlist().revision().equals(revision)) {
             throw new InquiryService.Rejected("inquiry.error.shortlist");
         }
-        return context(result, templateId);
+        return context(result, tourPublicId);
     }
 
-    private Context context(DisplayedResult result, Long templateId) {
+    private Context context(DisplayedResult result, UUID tourPublicId) {
         var shortlist = result.shortlist();
-        if (templateId == null && shortlist.tours().isEmpty()) {
+        if (tourPublicId == null && shortlist.tours().isEmpty()) {
             return new Context(result, null, List.of());
         }
-        var tour = shortlist.tours().stream().filter(candidate -> Objects.equals(candidate.templateId(), templateId))
+        var tour = shortlist.tours().stream().filter(candidate -> candidate.publicId().equals(tourPublicId))
                 .findFirst().orElseThrow(() -> new InquiryService.Rejected("inquiry.error.tour"));
         return new Context(result, tour, shortlist.options().get(tour.templateId()));
     }
 
-    Context context(HttpSession session, SubmissionKeys.Key key, Long templateId) {
-        if (!Objects.equals(key.templateId(), templateId)) {
+    Context context(HttpSession session, SubmissionKeys.Key key, UUID tourPublicId) {
+        if (!Objects.equals(key.tourPublicId(), tourPublicId)) {
             throw new InquiryService.Rejected("inquiry.error.tour");
         }
-        return context(session, templateId, key.shortlistRevision());
+        return context(session, tourPublicId, key.shortlistRevision());
     }
 
     InquirySnapshot prepare(HttpSession session, Context context, SubmissionKeys.Key key,
@@ -137,7 +138,7 @@ class AssistedInquiry {
         var customization = customize(context, form.selectedOptionKeys(), fields.partySize());
         var snapshot = new InquirySnapshot(fields.destination(), fields.destinationKey(), fields.destinationPublicId(),
                 fields.partySize(), fields.startDate(), fields.endDate(), fields.preferredMonth(),
-                new PublishedTour(tour.templateId(), tour.language(), tour.title()), base,
+                new PublishedTour(tour.templateId(), tour.publicId(), tour.language(), tour.title()), base,
                 profile, ranked, TourItinerary.readableText(customization.itineraryHtml()),
                 customization.choices(), customization.estimate(), null);
         requireReview(session, context, key, form, snapshot, customization.itineraryHtml());
