@@ -13,7 +13,7 @@ import java.util.UUID;
 
 record InquiryForm(
         @NotBlank(message = "{inquiry.error.refresh}") String submissionKey,
-        @NotBlank(message = "{inquiry.error.destination}") @Size(max = 200, message = "{inquiry.destination.invalid}")
+        @NotBlank(message = "{inquiry.error.destination}") @Size(max = MAX_DESTINATION_LENGTH, message = "{inquiry.destination.invalid}")
         String destination,
         @NotBlank(message = "{inquiry.error.name}") @Size(max = 200, message = "{inquiry.error.name}")
         String travelerName,
@@ -35,6 +35,7 @@ record InquiryForm(
         String itineraryReview,
         UUID tourPublicId
 ) {
+    private static final int MAX_DESTINATION_LENGTH = 200;
     static final String TELEGRAM_USERNAME = "USERNAME";
     static final String TELEGRAM_PHONE = "PHONE";
 
@@ -49,7 +50,7 @@ record InquiryForm(
     }
 
     static String recognizedDestination(String raw) {
-        if (raw == null) {
+        if (raw == null || raw.length() > MAX_DESTINATION_LENGTH) {
             return null;
         }
         String reference = raw.strip();
