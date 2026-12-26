@@ -167,6 +167,42 @@ class InlineMediaEditorTests {
     }
 
     @Test
+    void shouldConfirmReplacementAfterAcknowledgingDisplayedReview() throws Exception {
+        Fixture fixture = createPublishedFixture();
+        long imageId = fixture.imageIds().getFirst();
+        var originalImage = media.articleBodyImages(fixture.articleId(), TourLanguage.EN).getFirst();
+        UUID publicImageId = originalImage.publicId();
+        String oldDigest = originalImage.sourceDigest();
+        Map<Long, String> pendingCaptions = pendingCaptions(fixture.imageIds());
+
+        var preview = mvc.perform(replacementRequest(fixture, imageId, revision(fixture.english()), Color.BLUE,
+                        "preview", null, pendingCaptions, Map.of(), session))
+                .andExpect(status().isOk()).andReturn();
+        var previewPage = Jsoup.parse(preview.getResponse().getContentAsString());
+        String confirmation = previewPage.select("input[name=bodyReplacementConfirmation]").val();
+        Map<TourLanguage, ReviewInput> review = Map.of(
+                TourLanguage.EN, new ReviewInput(
+                        previewPage.select("input[name='bodyReplacementReview[EN].altText']").val(),
+                        previewPage.select("input[name='bodyReplacementReview[EN].caption']").val(), true),
+                TourLanguage.HY, new ReviewInput(
+                        previewPage.select("input[name='bodyReplacementReview[HY].altText']").val(),
+                        previewPage.select("input[name='bodyReplacementReview[HY].caption']").val(), true));
+
+        var confirmed = mvc.perform(replacementRequest(fixture, imageId, revision(fixture.english()), Color.BLUE,
+                        "confirm", confirmation, pendingCaptions, review, session))
+                .andExpect(status().isOk()).andReturn();
+        assertThat(Jsoup.parse(confirmed.getResponse().getContentAsString()).text())
+                .contains("The photograph was replaced");
+
+        var replacedImage = media.articleBodyImages(fixture.articleId(), TourLanguage.EN).getFirst();
+        assertThat(replacedImage.imageId()).isEqualTo(imageId);
+        assertThat(replacedImage.publicId()).isEqualTo(publicImageId);
+        assertThat(replacedImage.sourceDigest()).isNotEqualTo(oldDigest);
+        assertThat(replacedImage.altText()).isEqualTo(review.get(TourLanguage.EN).altText());
+        assertThat(replacedImage.caption()).isEqualTo(review.get(TourLanguage.EN).caption());
+    }
+
+    @Test
     void shouldReviewAndConfirmReplacementWithoutChangingImageIdentityOrPendingCaptions() throws Exception {
         Fixture fixture = createPublishedFixture();
         long imageId = fixture.imageIds().getFirst();

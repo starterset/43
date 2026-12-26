@@ -70,7 +70,7 @@ public class InlineImageService {
                 form.bodyReplacementReview());
         String contextRevision = replacementContextRevision(owner, ownerId, publicId, publishedFields);
         var reviewed = languages.stream().map(language -> List.of(language.language(), language.altText(),
-                language.caption(), language.acknowledged())).toList();
+                language.caption())).toList();
         try {
             Review review = confirmations.reviewInline(form.bodyReplacementFile(),
                     form.bodyReplacementConfirmation(), editor, ownerId, revision,
