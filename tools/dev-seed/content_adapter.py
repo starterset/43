@@ -5,15 +5,15 @@ import re
 from html.parser import HTMLParser
 from pathlib import Path
 
-from catalog_adapter import (EDITOR_ROOT, LANGUAGES, CatalogAdapterError,
+from catalog_adapter import (EDITOR_ROOT, LANGUAGES, UUID4_PATTERN, CatalogAdapterError,
                              _get_page, _id_from_path, _links, _read_form, _submit)
 from form_parser import parse_forms
 
 SERVICE_ROOT = f"{EDITOR_ROOT}/services"
 BLOG_ROOT = f"{EDITOR_ROOT}/blog"
 PAGES_ROOT = f"{EDITOR_ROOT}/pages"
-SERVICE_PATTERN = re.compile(r"^/staff/editor/services/(\d+)$")
-BLOG_PATTERN = re.compile(r"^/staff/editor/blog/(\d+)$")
+SERVICE_PATTERN = re.compile(rf"^{SERVICE_ROOT}/({UUID4_PATTERN})$")
+BLOG_PATTERN = re.compile(rf"^{BLOG_ROOT}/({UUID4_PATTERN})$")
 SERVICE_COPY_FIELDS = ("title", "summary", "description", "callToAction")
 ARTICLE_COPY_FIELDS = ("title", "summary", "body")
 PAGE_COPY_FIELDS = {
@@ -132,7 +132,7 @@ def _read_translation(client, path: str) -> dict:
     return {"path": path, "fields": _snapshot(response.text()), "status": view.status or "NEW"}
 
 
-def _read_service_detail(client, service_id: int, service_key: str) -> dict:
+def _read_service_detail(client, service_id: str, service_key: str) -> dict:
     path = f"{SERVICE_ROOT}/{service_id}"
     response, _, _ = _read_form(client, path, path)
     translations = {
@@ -152,7 +152,7 @@ def _read_services(client) -> list[dict]:
     return result
 
 
-def _read_article_detail(client, article_id: int) -> dict:
+def _read_article_detail(client, article_id: str) -> dict:
     path = f"{BLOG_ROOT}/{article_id}"
     response, _, _ = _read_form(client, path, path)
     shared = _snapshot(response.text())

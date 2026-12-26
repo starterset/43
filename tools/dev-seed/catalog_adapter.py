@@ -10,12 +10,14 @@ from http_client import HttpClientError
 
 LANGUAGES = ("HY", "EN", "RU")
 EDITOR_ROOT = "/staff/editor"
+UUID4_PATTERN = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}"
 ID_PATTERNS = {
-    "tag": re.compile(r"^/staff/editor/tags/(\d+)$"),
-    "region": re.compile(r"^/staff/editor/destinations/(\d+)$"),
-    "country": re.compile(r"^/staff/editor/destinations/(\d+)/countries/(\d+)$"),
-    "subregion": re.compile(r"^/staff/editor/destinations/(\d+)/countries/(\d+)/subregions/(\d+)$"),
-    "tour": re.compile(r"^/staff/editor/tours/(\d+)$"),
+    "tag": re.compile(rf"^{EDITOR_ROOT}/tags/({UUID4_PATTERN})$"),
+    "region": re.compile(rf"^{EDITOR_ROOT}/destinations/({UUID4_PATTERN})$"),
+    "country": re.compile(rf"^{EDITOR_ROOT}/destinations/({UUID4_PATTERN})/countries/({UUID4_PATTERN})$"),
+    "subregion": re.compile(
+        rf"^{EDITOR_ROOT}/destinations/({UUID4_PATTERN})/countries/({UUID4_PATTERN})/subregions/({UUID4_PATTERN})$"),
+    "tour": re.compile(rf"^{EDITOR_ROOT}/tours/({UUID4_PATTERN})$"),
 }
 
 
@@ -232,11 +234,11 @@ def _single_link(client, markup: str, pattern: re.Pattern, description: str) -> 
     return matches[0][0]
 
 
-def _id_from_path(path: str, pattern: re.Pattern, group: int = 1) -> int:
+def _id_from_path(path: str, pattern: re.Pattern, group: int = 1) -> str:
     match = pattern.fullmatch(path)
     if not match:
         raise CatalogAdapterError("The editor returned an unexpected catalog location.")
-    return int(match.group(group))
+    return match.group(group)
 
 
 def _read_tags(client) -> list[dict]:
@@ -262,11 +264,11 @@ def _read_destination(client, path: str, kind: str, parent: dict | None = None) 
     item["id"] = _id_from_path(path, pattern, id_group)
     if kind == "country":
         match = pattern.fullmatch(path)
-        item["region_id"] = int(match.group(1))
+        item["region_id"] = match.group(1)
     elif kind == "subregion":
         match = pattern.fullmatch(path)
-        item["region_id"] = int(match.group(1))
-        item["country_id"] = int(match.group(2))
+        item["region_id"] = match.group(1)
+        item["country_id"] = match.group(2)
     return item
 
 
@@ -278,14 +280,14 @@ def _read_destinations(client) -> list[dict]:
         region = _read_destination(client, region_path, "region")
         result.append(region)
         region_page = _get_page(client, region_path)
-        country_pattern = re.compile(re.escape(region_path) + r"/countries/(\d+)$")
+        country_pattern = re.compile(re.escape(region_path) + rf"/countries/({UUID4_PATTERN})$")
         countries = _links(client, region_page.text(), country_pattern)
         for country_path, _ in countries:
             country = _read_destination(client, country_path, "country", region)
             country["region_id"] = region["id"]
             result.append(country)
             country_page = _get_page(client, country_path)
-            subregion_pattern = re.compile(re.escape(country_path) + r"/subregions/(\d+)$")
+            subregion_pattern = re.compile(re.escape(country_path) + rf"/subregions/({UUID4_PATTERN})$")
             for subregion_path, _ in _links(client, country_page.text(), subregion_pattern):
                 subregion = _read_destination(client, subregion_path, "subregion", country)
                 subregion["region_id"] = region["id"]
@@ -294,7 +296,7 @@ def _read_destinations(client) -> list[dict]:
     return result
 
 
-def _read_translation(client, tour_id: int, language: str) -> dict:
+def _read_translation(client, tour_id: str, language: str) -> dict:
     path = f"{EDITOR_ROOT}/tours/{tour_id}/translations/{language}"
     response, form, view = _read_form(client, path, path)
     values = _form_values(form)
@@ -302,7 +304,7 @@ def _read_translation(client, tour_id: int, language: str) -> dict:
     return {"path": path, "title": values.get("title", ""), "status": status}
 
 
-def _read_rates(client, tour_id: int) -> list[dict]:
+def _read_rates(client, tour_id: str) -> list[dict]:
     path = f"{EDITOR_ROOT}/tours/{tour_id}/rates"
     response = _get_page(client, path)
     values = _view(response.text()).dd_values
@@ -317,10 +319,10 @@ def _read_rates(client, tour_id: int) -> list[dict]:
     return rates
 
 
-def _read_options(client, tour_id: int) -> list[dict]:
+def _read_options(client, tour_id: str) -> list[dict]:
     path = f"{EDITOR_ROOT}/tours/{tour_id}/options"
     listing = _get_page(client, path)
-    pattern = re.compile(re.escape(path) + r"/(\d+)$")
+    pattern = re.compile(re.escape(path) + rf"/({UUID4_PATTERN})$")
     result = []
     for option_path, _ in _links(client, listing.text(), pattern):
         response, form, view = _read_form(client, option_path, option_path)
@@ -440,9 +442,15 @@ def _collisions(fixture: dict, inventory: dict) -> list[dict]:
             collisions.append({"blocking": True, "description": f"tag code {tag['code']}"})
 
     destination_matches = _destination_map(fixture, inventory)
-    for kind, item, _ in _destination_items(fixture):
+    for kind, item, parent in _destination_items(fixture):
         same_name = [destination for destination in inventory["destinations"]
-                     if destination["names"]["HY"] == item["names"]["HY"]]
+                     if destination["kind"] == kind
+                     and destination["names"]["HY"] == item["names"]["HY"]]
+        if parent:
+            parent_record = destination_matches.get(parent["key"])
+            parent_id_field = "region_id" if kind == "country" else "country_id"
+            same_name = [destination for destination in same_name
+                         if parent_record and destination.get(parent_id_field) == parent_record["id"]]
         current = destination_matches.get(item["key"])
         if same_name and (current is None or len(same_name) > 1):
             collisions.append({"blocking": True, "description": f"destination identity {item['key']} ({kind})"})
@@ -527,13 +535,13 @@ def _create_pattern(kind: str, parent_path: str | None = None) -> re.Pattern:
     if kind == "region":
         return ID_PATTERNS["region"]
     if kind == "country":
-        return re.compile(re.escape(parent_path or "") + r"/countries/(\d+)$")
+        return re.compile(re.escape(parent_path or "") + rf"/countries/({UUID4_PATTERN})$")
     if kind == "subregion":
-        return re.compile(re.escape(parent_path or "") + r"/subregions/(\d+)$")
+        return re.compile(re.escape(parent_path or "") + rf"/subregions/({UUID4_PATTERN})$")
     return ID_PATTERNS["tour"]
 
 
-def _apply_tags(client, fixture: dict, inventory: dict) -> dict[str, int]:
+def _apply_tags(client, fixture: dict, inventory: dict) -> dict[str, str]:
     result = {}
     actual = _tag_map(inventory)
     listing = _get_page(client, f"{EDITOR_ROOT}/tags")
@@ -577,7 +585,7 @@ def _apply_destinations(client, fixture: dict, inventory: dict) -> dict[str, dic
                 response = _submit(client, country_new, _names_fields(country, country["displayOrder"]),
                                    create_pattern=expected, multipart=True)
                 path = client.path(response.url)
-                existing_country = {"id": int(expected.fullmatch(path).group(1)), "path": path,
+                existing_country = {"id": _id_from_path(path, expected), "path": path,
                                     "names": country["names"], "kind": "country", "region_id": existing["id"]}
                 result[country["key"]] = existing_country
             country_page = _get_page(client, existing_country["path"])
@@ -591,21 +599,21 @@ def _apply_destinations(client, fixture: dict, inventory: dict) -> dict[str, dic
                     response = _submit(client, subregion_new, _names_fields(subregion, subregion["displayOrder"]),
                                        create_pattern=expected, multipart=True)
                     path = client.path(response.url)
-                    existing_subregion = {"id": int(expected.fullmatch(path).group(1)), "path": path,
+                    existing_subregion = {"id": _id_from_path(path, expected), "path": path,
                                           "names": subregion["names"], "kind": "subregion",
                                           "country_id": existing_country["id"], "region_id": existing["id"]}
                     result[subregion["key"]] = existing_subregion
     return result
 
 
-def _tour_tag_codes(tour: dict, tags: dict[str, int]) -> list[int]:
+def _tour_tag_codes(tour: dict, tags: dict[str, str]) -> list[str]:
     missing = [code for code in tour["tags"] if code not in tags]
     if missing:
         raise CatalogAdapterError("A required catalog tag is unavailable for a tour fixture.")
     return [tags[code] for code in tour["tags"]]
 
 
-def _create_tour(client, fixture_tour: dict, tag_ids: dict[str, int]) -> dict:
+def _create_tour(client, fixture_tour: dict, tag_ids: dict[str, str]) -> dict:
     listing = _get_page(client, f"{EDITOR_ROOT}/tours")
     new_path = _single_link(client, listing.text(), re.compile(r"^/staff/editor/tours/new$"), "new tour")
     fields = [("pace", fixture_tour["pace"])]
@@ -627,11 +635,11 @@ def _translation_copy(fixture: dict, tour: dict, language: str) -> dict:
     return values
 
 
-def _translation_state(client, tour_id: int, language: str) -> dict:
+def _translation_state(client, tour_id: str, language: str) -> dict:
     return _read_translation(client, tour_id, language)
 
 
-def _save_translation(client, fixture: dict, tour: dict, tour_id: int, language: str) -> dict:
+def _save_translation(client, fixture: dict, tour: dict, tour_id: str, language: str) -> dict:
     path = f"{EDITOR_ROOT}/tours/{tour_id}/translations/{language}"
     response, form, view = _read_form(client, path, path)
     current_title = _form_values(form).get("title", "")
@@ -643,7 +651,7 @@ def _save_translation(client, fixture: dict, tour: dict, tour_id: int, language:
     return _translation_state(client, tour_id, language)
 
 
-def _transition_translation(client, tour_id: int, language: str, action: str) -> dict:
+def _transition_translation(client, tour_id: str, language: str, action: str) -> dict:
     path = f"{EDITOR_ROOT}/tours/{tour_id}/translations/{language}"
     action_path = f"{path}/{action}"
     response = _get_page(client, path)
@@ -663,7 +671,7 @@ def _transition_translation(client, tour_id: int, language: str, action: str) ->
     return result
 
 
-def _assign_tour(client, tour_id: int, countries: list[int], subregions: list[int]) -> None:
+def _assign_tour(client, tour_id: str, countries: list[str], subregions: list[str]) -> None:
     path = f"{EDITOR_ROOT}/tours/{tour_id}/countries"
     response, form, view = _read_form(client, path, path)
     current_countries = view.checked.get("countryIds", set())
@@ -677,7 +685,7 @@ def _assign_tour(client, tour_id: int, countries: list[int], subregions: list[in
     _submit(client, path, fields, action_path=path)
 
 
-def _apply_rates(client, tour_id: int, rates: list[dict]) -> None:
+def _apply_rates(client, tour_id: str, rates: list[dict]) -> None:
     path = f"{EDITOR_ROOT}/tours/{tour_id}/rates"
     for rate in rates:
         actual = {_rate_key(item) for item in _read_rates(client, tour_id)}
@@ -694,7 +702,7 @@ def _option_form_values(option: dict) -> list[tuple[str, str]]:
     ] + [("deltaAmd", str(option["deltaAmd"]))]
 
 
-def _apply_options(client, tour_id: int, options: list[dict]) -> None:
+def _apply_options(client, tour_id: str, options: list[dict]) -> None:
     listing_path = f"{EDITOR_ROOT}/tours/{tour_id}/options"
     for desired in options:
         existing = next((option for option in _read_options(client, tour_id)

@@ -6,15 +6,15 @@ from decimal import Decimal, InvalidOperation
 from html.parser import HTMLParser
 from pathlib import Path
 
-from catalog_adapter import (EDITOR_ROOT, CatalogAdapterError, _destination_map,
+from catalog_adapter import (EDITOR_ROOT, UUID4_PATTERN, CatalogAdapterError, _destination_map,
                              _get_page, _id_from_path, _links, _read_form, _submit, _view)
 from form_parser import parse_forms
 
 LANGUAGES = ("HY", "EN", "RU")
 ROOT = f"{EDITOR_ROOT}/questionnaire"
 QUESTIONS = f"{ROOT}/questions"
-QUESTION_PATTERN = re.compile(re.escape(QUESTIONS) + r"/([1-9]\d*)$")
-WEIGHT_PATTERN = re.compile(re.escape(ROOT) + r"/weights/([1-9]\d*)$")
+QUESTION_PATTERN = re.compile(re.escape(QUESTIONS) + rf"/({UUID4_PATTERN})$")
+WEIGHT_PATTERN = re.compile(re.escape(ROOT) + rf"/weights/({UUID4_PATTERN})$")
 AVAILABLE_TEXT = {
     "Հարցաշարի կարգավիճակը՝ հասանելի է ճանապարհորդներին։",
     "Questionnaire status: available to travelers.",
@@ -247,11 +247,11 @@ def _read_editor_form(client, path: str):
     return response, form, values, choices
 
 
-def _id_map(catalog_inventory: dict) -> dict[int, str]:
+def _id_map(catalog_inventory: dict) -> dict[str, str]:
     return {item["id"]: item["code"] for item in catalog_inventory.get("tags", [])}
 
 
-def _read_question_detail(client, path: str, question_id: int, listing_markup: str,
+def _read_question_detail(client, path: str, question_id: str, listing_markup: str,
                           catalog_inventory: dict) -> dict:
     _, _, values, _ = _read_editor_form(client, path)
     question = {
@@ -267,7 +267,7 @@ def _read_question_detail(client, path: str, question_id: int, listing_markup: s
         "options": [],
     }
     tag_codes = _id_map(catalog_inventory)
-    option_pattern = re.compile(re.escape(path) + r"/options/([1-9]\d*)$")
+    option_pattern = re.compile(re.escape(path) + rf"/options/({UUID4_PATTERN})$")
     for option_path, _ in _links(client, listing_markup, option_pattern):
         option_id = _id_from_path(option_path, option_pattern)
         _, _, option_values, _ = _read_editor_form(client, option_path)
@@ -281,14 +281,11 @@ def _read_question_detail(client, path: str, question_id: int, listing_markup: s
             "target": option_values.get("target", ""),
             "mappings": [],
         }
-        mapping_pattern = re.compile(re.escape(option_path) + r"/mappings/([1-9]\d*)$")
+        mapping_pattern = re.compile(re.escape(option_path) + rf"/mappings/({UUID4_PATTERN})$")
         for mapping_path, _ in _links(client, listing_markup, mapping_pattern):
             mapping_id = _id_from_path(mapping_path, mapping_pattern)
             _, _, mapping_values, _ = _read_editor_form(client, mapping_path)
-            try:
-                tag_id = int(mapping_values.get("tagId", ""))
-            except ValueError:
-                tag_id = -1
+            tag_id = mapping_values.get("tagId", "")
             option["mappings"].append({
                 "id": mapping_id,
                 "path": mapping_path,
@@ -502,7 +499,7 @@ def _question_fields(question: dict, active: bool | None = None, required: bool 
 
 
 def _save_question(client, current: dict | None, desired: dict, active: bool, required: bool) -> None:
-    path = current["path"] if current else f"{QUESTIONS}/0"
+    path = current["path"] if current else f"{QUESTIONS}/new"
     _, _, _, choices = _read_editor_form(client, path)
     _require_choice(choices, "category", desired["category"])
     _require_choice(choices, "answerType", desired["answerType"])
@@ -533,7 +530,7 @@ def _option_fields(option: dict, target_value: str, region_question: bool) -> li
 
 def _save_option(client, current: dict | None, question: dict, desired: dict, target_value: str,
                  region_question: bool) -> None:
-    option_id = current["id"] if current else 0
+    option_id = current["id"] if current else "new"
     path = f"{question['path']}/options/{option_id}"
     _, _, _, choices = _read_editor_form(client, path)
     if region_question and target_value:
@@ -561,7 +558,7 @@ def _ensure_mappings(client, question: dict, option: dict, desired_option: dict,
         if tag["category"] != category:
             raise QuestionnaireAdapterError("A questionnaire mapping tag has a different scoring category.")
         current = actual.get(desired["tagCode"])
-        mapping_id = current["id"] if current else 0
+        mapping_id = current["id"] if current else "new"
         path = f"{option['path']}/mappings/{mapping_id}"
         if current and _matches_decimal(current["weight"], desired["weight"]):
             continue

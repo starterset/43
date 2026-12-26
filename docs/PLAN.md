@@ -143,9 +143,18 @@ evidence.
   configuration also returned 403 with scripts enabled. Live Turnstile success and an end-to-end script-disabled
   callback with the stock verifier remain unverified.
 - The #43 browser journey remains unverified for the environment limitations recorded above. The development seeder
-  also rejects an editor create redirect because it still matches numeric paths.
+  redirect gap was resolved and verified in Issue #44 below.
 - Browser coverage remains incomplete for dedicated cover workflows and for media replacement and reordering across
   all owner types.
+
+### Issue #44 verification evidence
+
+On 2026-12-26, the development seeder was exercised against a fresh PostgreSQL 17.12 database with Flyway V1 using
+JDK 25.0.4. The verified working tree based on `fd4f4d5` passed `check` and the read-only `plan` before writes; `apply`
+created 5 services, 7 blog articles, 6 questionnaire questions, 17 options, 14 mappings and 11 weights. A subsequent
+plan reported all fixtures seeded with no identity conflicts, and a repeat `apply` completed with zero creations or
+updates. `PYTHONPATH=tools/dev-seed python3 -m unittest test_uuid_redirects` passed all five tests, and
+`bash ./gradlew testClasses test check` passed.
 
 Keep the external identifier milestone pending and S1 blocked until the remaining acceptance gaps are resolved.
 The integrated media release evidence remains tracked in [#19](https://github.com/starterset/43/issues/19).
