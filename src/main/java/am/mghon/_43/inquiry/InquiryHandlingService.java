@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -43,35 +44,35 @@ class InquiryHandlingService {
     }
 
     @Transactional(readOnly = true)
-    Detail detail(long id, String login) {
+    Detail detail(UUID publicId, String login) {
         long staffId = staff.findEnabledAgent(login).orElseThrow(() -> new Rejected(Result.FORBIDDEN)).id();
-        var row = workflow.findById(id).orElseThrow(() -> new Rejected(Result.MISSING));
-        var inquiry = inquiries.detail(id).orElseThrow(() -> new Rejected(Result.MISSING));
+        var row = workflow.findByPublicId(publicId).orElseThrow(() -> new Rejected(Result.MISSING));
+        var inquiry = inquiries.detail(publicId).orElseThrow(() -> new Rejected(Result.MISSING));
         return new Detail(inquiry, row.status(), row.status() == InquiryStatus.QUEUED && row.unassigned(),
                 row.assignedTo(staffId) ? row.status().nextStatuses() : List.of(), row.assigneeLogin());
     }
 
     @Transactional
-    Result claim(long id, String login) {
+    Result claim(UUID publicId, String login) {
         StaffAccount actor = staff.lockEnabledAgent(login).orElse(null);
-        if (actor != null && workflow.claim(id, InquiryStatus.QUEUED, InquiryStatus.CLAIMED, actor) == 1) {
+        if (actor != null && workflow.claim(publicId, InquiryStatus.QUEUED, InquiryStatus.CLAIMED, actor) == 1) {
             return Result.SUCCESS;
         }
-        return classify(id, actor, false);
+        return classify(publicId, actor, false);
     }
 
     @Transactional
-    Result transition(long id, String login, InquiryStatus from, InquiryStatus to) {
+    Result transition(UUID publicId, String login, InquiryStatus from, InquiryStatus to) {
         StaffAccount actor = staff.lockEnabledAgent(login).orElse(null);
         if (actor != null && from.nextStatuses().contains(to)
-                && workflow.transition(id, from, to, actor.id(), to.closed() ? clock.instant() : null) == 1) {
+                && workflow.transition(publicId, from, to, actor.id(), to.closed() ? clock.instant() : null) == 1) {
             return Result.SUCCESS;
         }
-        return classify(id, actor, true);
+        return classify(publicId, actor, true);
     }
 
-    private Result classify(long id, StaffAccount actor, boolean requiresAssignee) {
-        var row = workflow.findById(id).orElse(null);
+    private Result classify(UUID publicId, StaffAccount actor, boolean requiresAssignee) {
+        var row = workflow.findByPublicId(publicId).orElse(null);
         if (row == null) {
             return Result.MISSING;
         }
@@ -85,7 +86,8 @@ class InquiryHandlingService {
         SUCCESS, MISSING, FORBIDDEN, CONFLICT
     }
 
-    record QueueEntry(long id, String trip, int partySize, String startDate, String endDate, String preferredMonth,
+    record QueueEntry(UUID publicId, String trip, int partySize, String startDate, String endDate,
+                      String preferredMonth,
                       InquiryStatus status, String assignee, Instant submittedAt) {
         private static QueueEntry from(InquiryWorkflow row, InquiryService.Detail detail) {
             var snapshot = detail.snapshot();
@@ -93,7 +95,7 @@ class InquiryHandlingService {
             if (snapshot.service() != null) {
                 trip = snapshot.service().title();
             }
-            return new QueueEntry(row.id(), trip, snapshot.partySize(), snapshot.startDate(), snapshot.endDate(),
+            return new QueueEntry(row.publicId(), trip, snapshot.partySize(), snapshot.startDate(), snapshot.endDate(),
                     snapshot.preferredMonth(), row.status(), row.assigneeLogin(), detail.consentedAt());
         }
     }

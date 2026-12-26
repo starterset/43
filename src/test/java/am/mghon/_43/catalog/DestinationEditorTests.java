@@ -653,6 +653,8 @@ class DestinationEditorTests {
                 INSERT INTO inquiry (public_id, submission_uuid, traveler_name)
                 VALUES (gen_random_uuid(), :uuid, 'Historical Traveler') RETURNING id
                 """).param("uuid", UUID.randomUUID()).query(Long.class).single();
+        UUID inquiryPublicId = jdbc.sql("SELECT public_id FROM inquiry WHERE id = :id")
+                .param("id", inquiryId).query(UUID.class).single();
         jdbc.sql("""
                         INSERT INTO inquiry_snapshot (inquiry_id, schema_version, payload)
                         VALUES (:id, 5, CAST(:payload AS jsonb))
@@ -676,7 +678,8 @@ class DestinationEditorTests {
                         .with(user("editor").roles("EDITOR")).with(csrf()))
                 .andExpect(redirectedUrl(DESTINATIONS));
 
-        mvc.perform(get("/staff/agent/inquiries/" + inquiryId).param("lang", "en").with(user("agent").roles("AGENT")))
+        mvc.perform(get("/staff/agent/inquiries/" + inquiryPublicId).param("lang", "en")
+                        .with(user("agent").roles("AGENT")))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Historical Traveler")))
                 .andExpect(content().string(containsString("Past Country")));

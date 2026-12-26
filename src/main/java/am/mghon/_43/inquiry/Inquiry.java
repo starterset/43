@@ -88,7 +88,7 @@ public class Inquiry {
 
     InquiryService.Detail detail(JsonMapper json) {
         var snapshot = InquirySnapshot.decode(schemaVersion, snapshotJson, json);
-        return new InquiryService.Detail(id, travelerName, contactMethod, contactValue, consentedAt,
+        return new InquiryService.Detail(publicId, id, travelerName, contactMethod, contactValue, consentedAt,
                 noticeVersion, tourTemplateId, serviceId, schemaVersion, snapshot);
     }
 }

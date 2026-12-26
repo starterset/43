@@ -112,6 +112,10 @@ class InquiryService {
         return details.findById(id).map(inquiry -> inquiry.detail(json));
     }
 
+    Optional<Detail> detail(UUID publicId) {
+        return details.findByPublicId(publicId).map(inquiry -> inquiry.detail(json));
+    }
+
     List<Detail> details(Collection<Long> ids) {
         return details.findByIdIn(ids).stream().map(inquiry -> inquiry.detail(json)).toList();
     }
@@ -133,7 +137,7 @@ class InquiryService {
     record Confirmation(long inquiryId, UUID submissionUuid) {
     }
 
-    record Detail(long id, String travelerName, ContactMethod contactMethod, String contactValue,
+    record Detail(UUID publicId, long id, String travelerName, ContactMethod contactMethod, String contactValue,
                   Instant consentedAt, int noticeVersion, Long tourTemplateId, Long serviceId, int schemaVersion,
                   InquirySnapshot snapshot) {
     }

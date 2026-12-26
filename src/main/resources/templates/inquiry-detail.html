@@ -2,7 +2,8 @@
 <html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(#{inquiry.detail.title})}"></head>
 <body class="design-body surface-alabaster">
-<th:block th:replace="~{layout :: header(${'/staff/agent/inquiries/' + inquiry.id}, 'inquiry-detail')}"></th:block>
+<th:block
+        th:replace="~{layout :: header(${'/staff/agent/inquiries/' + inquiry.publicId}, 'inquiry-detail')}"></th:block>
 <main class="design-container staff-main staff-detail space-y-6" hx-history="false"
       hx-on::after-settle="if (event.detail.target.id === 'inquiry-detail') {
           this.querySelector('[data-workflow-feedback]')?.focus();
@@ -37,14 +38,14 @@
         </dl>
         <div class="editor-actions" hx-select="#inquiry-detail" hx-swap="outerHTML"
              hx-target="#inquiry-detail" th:if="${workflow.claimable or !workflow.nextStatuses.isEmpty()}">
-            <form method="post" th:action="@{/staff/agent/inquiries/{id}/claim(id=${inquiry.id})}"
-                  th:attr="hx-post=@{/staff/agent/inquiries/{id}/claim(id=${inquiry.id})}"
+            <form method="post" th:action="@{/staff/agent/inquiries/{id}/claim(id=${inquiry.publicId})}"
+                  th:attr="hx-post=@{/staff/agent/inquiries/{id}/claim(id=${inquiry.publicId})}"
                   th:if="${workflow.claimable}">
                 <button class="button-ember w-full sm:w-auto" th:text="#{inquiry.action.claim}"
                         type="submit"></button>
             </form>
-            <form method="post" th:action="@{/staff/agent/inquiries/{id}/transition(id=${inquiry.id})}"
-                  th:attr="hx-post=@{/staff/agent/inquiries/{id}/transition(id=${inquiry.id})}"
+            <form method="post" th:action="@{/staff/agent/inquiries/{id}/transition(id=${inquiry.publicId})}"
+                  th:attr="hx-post=@{/staff/agent/inquiries/{id}/transition(id=${inquiry.publicId})}"
                   th:each="next : ${workflow.nextStatuses}">
                 <input name="from" th:value="${workflow.status.name()}" type="hidden">
                 <input name="to" th:value="${next.name()}" type="hidden">
@@ -103,15 +104,13 @@
              th:if="${(inquiry.schemaVersion == 2 or inquiry.schemaVersion == 3 or inquiry.schemaVersion == 5) and snapshot.tour != null}"
              th:with="tour=${snapshot.tour}, estimate=${snapshot.estimate}">
         <h2 class="display-heading text-subheading" th:text="#{inquiry.tour}"></h2>
-        <p class="font-semibold" th:text="|${tour.title} (#${tour.templateId}, ${tour.language})|"></p>
+        <p class="font-semibold" th:text="|${tour.title} (${tour.language})|"></p>
         <dl>
             <dt class="font-semibold" th:text="#{catalog.price.title}"></dt>
             <dd th:if="${estimate.kind.name() == 'PRICE'}" th:text="#{catalog.price.amount(${estimate.amd})}"></dd>
             <dd class="editor-status" th:if="${estimate.kind.name() == 'REQUEST_QUOTE'}"
                 th:text="#{inquiry.estimate.manualQuote}"></dd>
             <dd th:text="#{${'inquiry.estimate.' + estimate.basis.name()}}"></dd>
-            <dd th:if="${estimate.rateId != null}"
-                th:text="#{inquiry.estimate.rate(${estimate.rateId.toString()})}"></dd>
         </dl>
     </section>
     <section class="design-card surface-white space-y-4"
@@ -156,7 +155,7 @@
             <ol class="list-decimal space-y-4 pl-6" th:unless="${snapshot.rankedResults.isEmpty()}">
                 <li th:each="result : ${snapshot.rankedResults}">
                     <h3 class="font-semibold"
-                        th:text="|${result.title} (#${result.templateId}, ${result.language})|"></h3>
+                        th:text="|${result.title} (${result.language})|"></h3>
                     <ul class="list-disc pl-6" th:aria-label="#{questionnaire.results.reasons}">
                         <li th:each="reason : ${result.reasons}" th:text="${reason.text}"></li>
                     </ul>

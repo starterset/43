@@ -10,7 +10,7 @@
     <ul class="space-y-3" th:unless="${inquiries.isEmpty()}">
         <li class="staff-queue-row design-card surface-white" th:each="inquiry : ${inquiries}">
             <a class="staff-link design-focus font-semibold"
-               th:href="@{/staff/agent/inquiries/{id}(id=${inquiry.id})}" th:text="${inquiry.trip}"></a>
+               th:href="@{/staff/agent/inquiries/{id}(id=${inquiry.publicId})}" th:text="${inquiry.trip}"></a>
             <dl class="staff-queue-facts grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
                 <div>
                     <dt class="font-semibold" th:text="#{inquiry.partySize}"></dt>

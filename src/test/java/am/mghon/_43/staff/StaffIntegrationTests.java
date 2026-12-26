@@ -455,6 +455,8 @@ class StaffIntegrationTests {
                 INSERT INTO inquiry (public_id, submission_uuid, traveler_name)
                 VALUES (gen_random_uuid(), :uuid, 'Historical Traveler') RETURNING id
                 """).param("uuid", UUID.randomUUID()).query(Long.class).single();
+        UUID historicalInquiryPublicId = jdbc.sql("SELECT public_id FROM inquiry WHERE id = :id")
+                .param("id", historicalInquiryId).query(UUID.class).single();
         jdbc.sql("INSERT INTO inquiry_contact (inquiry_id, method, contact_value) VALUES (:id, 'EMAIL', 'hist@example.com')")
                 .param("id", historicalInquiryId).update();
         jdbc.sql("INSERT INTO inquiry_consent (inquiry_id, consented_at, notice_version) VALUES (:id, now(), 1)")
@@ -481,7 +483,7 @@ class StaffIntegrationTests {
         mvc.perform(post(goneRegionDelete).session(session).with(csrf()).param("revision", goneRegionRev.group(1)))
                 .andExpect(status().is3xxRedirection());
 
-        mvc.perform(get("/staff/agent/inquiries/" + historicalInquiryId).session(session).param("lang", "en"))
+        mvc.perform(get("/staff/agent/inquiries/" + historicalInquiryPublicId).session(session).param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Historical Traveler")))
                 .andExpect(content().string(containsString("Vanished Country")));

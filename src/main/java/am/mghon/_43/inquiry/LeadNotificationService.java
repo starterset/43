@@ -19,9 +19,11 @@ class LeadNotificationService {
             Duration.ofMinutes(1), Duration.ofMinutes(5), Duration.ofMinutes(30), Duration.ofHours(2));
 
     private final LeadNotificationRepository repository;
+    private final InquiryWorkflowRepository inquiries;
 
-    LeadNotificationService(LeadNotificationRepository repository) {
+    LeadNotificationService(LeadNotificationRepository repository, InquiryWorkflowRepository inquiries) {
         this.repository = repository;
+        this.inquiries = inquiries;
     }
 
     @Transactional
@@ -31,7 +33,8 @@ class LeadNotificationService {
                     long id = notification.inquiryId();
                     UUID token = UUID.randomUUID();
                     int updated = repository.claim(id, PENDING, IN_FLIGHT, now, token, now.plus(LEASE_DURATION));
-                    return updated == 1 ? Optional.of(new Lease(id, token)) : Optional.empty();
+                    return updated == 1 ? inquiries.findById(id)
+                            .map(inquiry -> new Lease(id, inquiry.publicId(), token)) : Optional.empty();
                 });
     }
 
@@ -66,6 +69,6 @@ class LeadNotificationService {
         return updated == 1 && terminal;
     }
 
-    record Lease(long inquiryId, UUID token) {
+    record Lease(long inquiryId, UUID inquiryPublicId, UUID token) {
     }
 }

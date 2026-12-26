@@ -59,6 +59,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @MockMedia
 class ApplicationTests {
+    private static final String UNKNOWN_INQUIRY_PUBLIC_ID = "00000000-0000-4000-8000-000000000001";
+
     @Autowired
     private MockMvc mvc;
 
@@ -378,7 +380,8 @@ class ApplicationTests {
     @Test
     void shouldRenderNotFoundCopyWhenTheAgentControllerCannotFindTheInquiry() throws Exception {
         when(staffAccounts.findByLogin("agent")).thenReturn(Optional.of(StaffAccountFixtures.agent()));
-        mvc.perform(post("/staff/agent/inquiries/1/claim").with(user("agent").roles("AGENT"))
+        mvc.perform(post("/staff/agent/inquiries/" + UNKNOWN_INQUIRY_PUBLIC_ID + "/claim")
+                        .with(user("agent").roles("AGENT"))
                         .with(csrf()).cookie(new Cookie("language", "en")))
                 .andExpect(status().isNotFound())
                 .andExpect(model().attribute("status", 404))
@@ -388,7 +391,8 @@ class ApplicationTests {
     @Test
     void shouldRenderGenericCopyWhenTheAgentControllerRejectsAnInvalidForm() throws Exception {
         when(staffAccounts.findByLogin("agent")).thenReturn(Optional.of(StaffAccountFixtures.agent()));
-        mvc.perform(post("/staff/agent/inquiries/1/transition").with(user("agent").roles("AGENT"))
+        mvc.perform(post("/staff/agent/inquiries/" + UNKNOWN_INQUIRY_PUBLIC_ID + "/transition")
+                        .with(user("agent").roles("AGENT"))
                         .with(csrf()).cookie(new Cookie("language", "en")))
                 .andExpect(status().isBadRequest())
                 .andExpect(model().attribute("status", 400))

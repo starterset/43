@@ -48,18 +48,18 @@ public interface InquiryWorkflowRepository extends Repository<InquiryWorkflow, L
     @Modifying(clearAutomatically = true)
     @Query("""
             update InquiryWorkflow i set i.status = :claimed, i.assignee = :staff
-            where i.id = :id and i.status = :queued and i.assignee is null
+            where i.publicId = :publicId and i.status = :queued and i.assignee is null
             """)
-    int claim(@Param("id") long id, @Param("queued") InquiryStatus queued,
+    int claim(@Param("publicId") UUID publicId, @Param("queued") InquiryStatus queued,
               @Param("claimed") InquiryStatus claimed, @Param("staff") StaffAccount staff);
 
     @Modifying(clearAutomatically = true)
     @Query("""
             update InquiryWorkflow i set i.status = :to, i.closedAt = :closedAt
-            where i.id = :id and i.status = :from and i.assignee.id = :staffId and i.closedAt is null
+            where i.publicId = :publicId and i.status = :from and i.assignee.id = :staffId and i.closedAt is null
               and exists (select a.id from StaffAccount a where a.id = :staffId and a.enabled = true)
             """)
-    int transition(@Param("id") long id, @Param("from") InquiryStatus from, @Param("to") InquiryStatus to,
+    int transition(@Param("publicId") UUID publicId, @Param("from") InquiryStatus from, @Param("to") InquiryStatus to,
                    @Param("staffId") long staffId, @Param("closedAt") Instant closedAt);
 
     @Modifying

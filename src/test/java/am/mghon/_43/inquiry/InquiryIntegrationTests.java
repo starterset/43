@@ -176,6 +176,14 @@ class InquiryIntegrationTests {
         return field.val();
     }
 
+    private UUID publicInquiryId(long id) {
+        return workflow.findById(id).orElseThrow().publicId();
+    }
+
+    private String agentDetailPath(long id) {
+        return "/staff/agent/inquiries/" + publicInquiryId(id);
+    }
+
     @BeforeEach
     void resetDatabaseAndClock() {
         new TransactionTemplate(transactions).executeWithoutResult(transaction ->
@@ -323,18 +331,18 @@ class InquiryIntegrationTests {
                 .andExpect(status().isSeeOther());
 
         String agent = provision("contact-display-agent", "agent");
-        mvc.perform(get("/staff/agent/inquiries/" + telegramPhoneId).with(user(agent)).param("lang", "en"))
+        mvc.perform(get(agentDetailPath(telegramPhoneId)).with(user(agent)).param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Telegram phone number")))
                 .andExpect(content().string(containsString("+37499123456")))
                 .andExpect(content().string(not(containsString("forged_username"))));
-        mvc.perform(get("/staff/agent/inquiries/" + telegramPhoneId).with(user(agent)).param("lang", "hy"))
+        mvc.perform(get(agentDetailPath(telegramPhoneId)).with(user(agent)).param("lang", "hy"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Telegram-ի հեռախոսահամար")));
-        mvc.perform(get("/staff/agent/inquiries/" + telegramPhoneId).with(user(agent)).param("lang", "ru"))
+        mvc.perform(get(agentDetailPath(telegramPhoneId)).with(user(agent)).param("lang", "ru"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Номер телефона в Telegram")));
-        mvc.perform(get("/staff/agent/inquiries/" + telegramUserId).with(user(agent)).param("lang", "en"))
+        mvc.perform(get(agentDetailPath(telegramUserId)).with(user(agent)).param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Telegram username")))
                 .andExpect(content().string(containsString("ani_travel")));
@@ -937,10 +945,10 @@ class InquiryIntegrationTests {
             assertTourUnavailable(detail, language);
         }
         assertThat(storedSnapshots()).isEqualTo(originalSnapshots);
-        mvc.perform(get("/staff/agent/inquiries/{id}", legacyInquiryId).with(user(agent)).param("lang", "en"))
+        mvc.perform(get(agentDetailPath(legacyInquiryId)).with(user(agent)).param("lang", "en"))
                 .andExpect(status().isOk()).andExpect(content().string(containsString("Destination to discuss")))
                 .andExpect(content().string(not(containsString("Estimated package price"))));
-        mvc.perform(get("/staff/agent/inquiries/{id}", originalSnapshots.getLast().inquiryId())
+        mvc.perform(get(agentDetailPath(originalSnapshots.getLast().inquiryId()))
                         .with(user(agent)).param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Lori forest walk")))
@@ -1061,7 +1069,7 @@ class InquiryIntegrationTests {
             assertThat(estimate.has("amd")).isFalse();
             assertThat(estimate.has("rateId")).isFalse();
         }
-        mvc.perform(get("/staff/agent/inquiries/{id}", row.inquiryId)
+        mvc.perform(get(agentDetailPath(row.inquiryId))
                         .with(user(provision("agent-" + basis + kind, "agent"))).param("lang", "en"))
                 .andExpect(content().string(containsString("Spring hike")))
                 .andExpect(content().string(containsString(priced ? "180,000 AMD" : "Manual quote required")));
@@ -1104,8 +1112,12 @@ class InquiryIntegrationTests {
         assertThat(directPackage.snapshot().estimate()).isEqualTo(new Estimate(Kind.PRICE, 120000L, 88L, Basis.DATE));
         assertThat(renderSnapshot(general, agent)).contains("Destination to discuss", "2027-05")
                 .doesNotContain("Estimated package price", "Questionnaire profile");
-        assertThat(renderSnapshot(packageInquiry, agent)).contains("Archived package", "120,000 AMD", "2027-06-01")
+        String renderedPackage = renderSnapshot(packageInquiry, agent);
+        assertThat(renderedPackage).contains("Archived package", "120,000 AMD", "2027-06-01")
                 .doesNotContain("Questionnaire profile", "Ranked tour matches", "Adjusted estimate");
+        assertThat(Jsoup.parse(renderedPackage).select("p.font-semibold").eachText())
+                .contains("Archived package (EN)").doesNotContain("Archived package (#999, EN)");
+        assertThat(renderedPackage).doesNotContain("Rate #88");
     }
 
     private static URI renderedLink(String html, String path) {
@@ -1154,11 +1166,15 @@ class InquiryIntegrationTests {
         var selectedSnapshot = service.detail(selectedTour).orElseThrow().snapshot();
         assertThat(selectedSnapshot.service()).isNull();
         assertThat(selectedSnapshot.selectedOptionKeys()).containsExactlyInAnyOrder("museum", "picnic");
-        assertThat(renderSnapshot(selectedTour, agent))
+        String renderedSelectedTour = renderSnapshot(selectedTour, agent);
+        assertThat(renderedSelectedTour)
                 .contains("Archived heritage tour", "Cultural heritage", "Historic sites",
                         "Day 1: Museum visit &lt;img src=x onerror=alert(1)&gt;",
                         "Picnic lunch", "120,000 AMD", "118,000 AMD", "59,000 AMD")
                 .doesNotContain("<img src=x");
+        assertThat(Jsoup.parse(renderedSelectedTour).select("p.font-semibold, h3.font-semibold").eachText())
+                .contains("Archived heritage tour (EN)").doesNotContain("Archived heritage tour (#999, EN)");
+        assertThat(renderedSelectedTour).doesNotContain("Rate #88");
 
         var referralSnapshot = service.detail(referral).orElseThrow().snapshot();
         assertThat(referralSnapshot.service()).isNull();
@@ -2260,7 +2276,7 @@ class InquiryIntegrationTests {
     }
 
     private String renderSnapshot(long id, String agent) throws Exception {
-        return mvc.perform(get("/staff/agent/inquiries/{id}", id).with(user(agent)).param("lang", "en"))
+        return mvc.perform(get(agentDetailPath(id)).with(user(agent)).param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
     }
 
@@ -2295,7 +2311,7 @@ class InquiryIntegrationTests {
         String location = mvc.perform(packageRequest(key, tour, "en").param("preferredMonth", "2027-05"))
                 .andExpect(status().isSeeOther()).andReturn().getResponse().getRedirectedUrl();
         var row = entityManager.createQuery("select s from SnapshotRow s", SnapshotRow.class).getSingleResult();
-        String detail = "/staff/agent/inquiries/" + row.inquiryId;
+        String detail = agentDetailPath(row.inquiryId);
         String agent = provision("frozen-package-agent", "agent");
         var originalDetail = mvc.perform(get(detail).with(user(agent)).param("lang", "en"))
                 .andExpect(content().string(containsString("Spring hike")))
@@ -2525,7 +2541,7 @@ class InquiryIntegrationTests {
         verify(mail).send(message.capture());
         assertThat(message.getValue().getTo()).containsExactly("inbox@example.com");
         assertThat(message.getValue().getText())
-                .contains("https://tours.example.com/staff/agent/inquiries/" + confirmation.inquiryId())
+                .contains("https://tours.example.com" + agentDetailPath(confirmation.inquiryId()))
                 .doesNotContain("Destination to discuss", "a@example.com");
         assertThat(state()).isEqualTo("sent");
     }
@@ -2585,9 +2601,21 @@ class InquiryIntegrationTests {
                 .andExpect(content().string(containsString("Start a new request")));
         verify(turnstile, times(1)).verify("challenge");
         long id = jdbc.sql("SELECT id FROM inquiry").query(Long.class).single();
-        String detail = "/staff/agent/inquiries/" + id;
+        String numericDetail = "/staff/agent/inquiries/" + id;
+        String detail = agentDetailPath(id);
         String agent = provision("callback-agent", "agent");
         String editor = provision("callback-editor", "editor");
+        mvc.perform(get("/staff/agent/inquiries").with(user(agent)))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("href=\"" + detail + "\"")))
+                .andExpect(content().string(not(containsString(numericDetail))));
+        mvc.perform(get(numericDetail).with(user(agent))).andExpect(status().isNotFound());
+        mvc.perform(post(numericDetail + "/claim").with(user(agent)).with(csrf()))
+                .andExpect(status().isNotFound());
+        mvc.perform(post(numericDetail + "/transition").with(user(agent)).with(csrf())
+                        .param("from", "CLAIMED").param("to", "CONTACTED"))
+                .andExpect(status().isNotFound());
+        assertThat(workflow.findById(id).orElseThrow().status()).isEqualTo(QUEUED);
         var login = (MockHttpSession) mvc.perform(get(detail)).andExpect(redirectedUrl("/staff/login"))
                 .andReturn().getRequest().getSession(false);
         mvc.perform(post("/staff/login").with(csrf()).session(login)
@@ -2661,13 +2689,13 @@ class InquiryIntegrationTests {
         long id = submitInquiry();
         advanceTo(id, agent, from);
 
-        assertThat(handling.transition(id, agent, from, to)).isEqualTo(SUCCESS);
+        assertThat(handling.transition(publicInquiryId(id), agent, from, to)).isEqualTo(SUCCESS);
         var updated = workflow.findById(id).orElseThrow();
         assertThat(updated.status()).isEqualTo(to);
         assertThat(updated.closedAt()).isEqualTo(to.closed() ? NOW : null);
 
         when(clock.instant()).thenReturn(NOW.plusSeconds(1));
-        assertThat(handling.transition(id, agent, from, to)).isEqualTo(CONFLICT);
+        assertThat(handling.transition(publicInquiryId(id), agent, from, to)).isEqualTo(CONFLICT);
         assertThat(workflow.findById(id).orElseThrow().closedAt()).isEqualTo(updated.closedAt());
     }
 
@@ -2686,7 +2714,7 @@ class InquiryIntegrationTests {
                 if (allowed.contains(to)) {
                     continue;
                 }
-                assertThat(handling.transition(id, agent, from, to))
+                assertThat(handling.transition(publicInquiryId(id), agent, from, to))
                         .as("%s to %s", from, to).isEqualTo(from == QUEUED ? FORBIDDEN : CONFLICT);
                 var unchanged = workflow.findById(id).orElseThrow();
                 assertThat(unchanged.status()).isEqualTo(from);
@@ -2704,21 +2732,21 @@ class InquiryIntegrationTests {
         String disabled = provision("disabled-agent", "agent");
         accounts.disable(disabled);
         long id = submitInquiry();
-        assertThat(handling.claim(id, null)).isEqualTo(FORBIDDEN);
-        assertThat(handling.claim(id, editor)).isEqualTo(FORBIDDEN);
-        assertThat(handling.claim(id, disabled)).isEqualTo(FORBIDDEN);
-        assertThat(handling.claim(id, agent)).isEqualTo(SUCCESS);
-        assertThat(handling.transition(id, other, CLAIMED, CONTACTED)).isEqualTo(FORBIDDEN);
+        assertThat(handling.claim(publicInquiryId(id), null)).isEqualTo(FORBIDDEN);
+        assertThat(handling.claim(publicInquiryId(id), editor)).isEqualTo(FORBIDDEN);
+        assertThat(handling.claim(publicInquiryId(id), disabled)).isEqualTo(FORBIDDEN);
+        assertThat(handling.claim(publicInquiryId(id), agent)).isEqualTo(SUCCESS);
+        assertThat(handling.transition(publicInquiryId(id), other, CLAIMED, CONTACTED)).isEqualTo(FORBIDDEN);
 
         long agentId = accounts.findEnabledAgent(agent).orElseThrow().id();
         accounts.disable(agent);
-        assertThat(handling.transition(id, agent, CLAIMED, CONTACTED)).isEqualTo(FORBIDDEN);
+        assertThat(handling.transition(publicInquiryId(id), agent, CLAIMED, CONTACTED)).isEqualTo(FORBIDDEN);
         new TransactionTemplate(transactions).executeWithoutResult(transaction ->
                 assertThat(workflow.findById(id).orElseThrow().assignedTo(agentId)).isTrue());
 
         long dualId = submitInquiry();
-        assertThat(handling.claim(dualId, dual)).isEqualTo(SUCCESS);
-        assertThat(handling.transition(dualId, dual, CLAIMED, CONTACTED)).isEqualTo(SUCCESS);
+        assertThat(handling.claim(publicInquiryId(dualId), dual)).isEqualTo(SUCCESS);
+        assertThat(handling.transition(publicInquiryId(dualId), dual, CLAIMED, CONTACTED)).isEqualTo(SUCCESS);
         assertThat(handling.queue(dual)).extracting(InquiryHandlingService.QueueEntry::status)
                 .containsExactly(CLAIMED, CONTACTED);
     }
@@ -2726,6 +2754,7 @@ class InquiryIntegrationTests {
     @Test
     void shouldHaveExactlyOneWinnerWhenAgentsClaimConcurrently() throws Exception {
         long id = submitInquiry();
+        UUID publicId = publicInquiryId(id);
         int contenders = 6;
         var logins = new ArrayList<String>();
         for (int i = 0; i < contenders; i++) {
@@ -2736,7 +2765,7 @@ class InquiryIntegrationTests {
         String winner = logins.getFirst();
         try (var executor = Executors.newFixedThreadPool(contenders)) {
             var winningResult = executor.submit(() -> new TransactionTemplate(transactions).execute(transaction -> {
-                var result = handling.claim(id, winner);
+                var result = handling.claim(publicId, winner);
                 assertThat(result).isEqualTo(SUCCESS);
                 winnerUpdated.countDown();
                 try {
@@ -2751,7 +2780,7 @@ class InquiryIntegrationTests {
             try {
                 assertThat(winnerUpdated.await(10, TimeUnit.SECONDS)).isTrue();
                 for (String login : logins.subList(1, contenders)) {
-                    competingResults.add(executor.submit(() -> handling.claim(id, login)));
+                    competingResults.add(executor.submit(() -> handling.claim(publicId, login)));
                 }
                 assertThat(awaitDatabaseLockWaiters(contenders - 1))
                         .as("competing transactions waiting for the uncommitted claim in PostgreSQL")
@@ -2803,7 +2832,7 @@ class InquiryIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("There are no open inquiries.")));
         long id = submitInquiry();
-        String path = queue + "/" + id;
+        String path = agentDetailPath(id);
         String transition = path + "/transition";
 
         mvc.perform(get(queue)).andExpect(redirectedUrl("/staff/login"));
@@ -2938,8 +2967,8 @@ class InquiryIntegrationTests {
 
         fixClockAt(NOW.plus(Duration.ofDays(365)));
         retentionWorker.cleanUp();
-        assertThat(handling.queue(agent)).extracting(InquiryHandlingService.QueueEntry::id)
-                .containsExactlyElementsOf(ids.subList(0, 3));
+        assertThat(handling.queue(agent)).extracting(InquiryHandlingService.QueueEntry::publicId)
+                .containsExactlyElementsOf(ids.subList(0, 3).stream().map(this::publicInquiryId).toList());
         assertThat(handling.queue(agent)).extracting(InquiryHandlingService.QueueEntry::status)
                 .containsExactly(QUEUED, CLAIMED, CONTACTED);
         for (long id : ids.subList(0, 3)) {
@@ -3359,7 +3388,7 @@ class InquiryIntegrationTests {
 
         String agent = provision("v5-frozen-label-agent", "agent");
         for (String lang : List.of("hy", "en", "ru")) {
-            mvc.perform(get("/staff/agent/inquiries/{id}", stored.inquiryId()).with(user(agent)).param("lang", lang))
+            mvc.perform(get(agentDetailPath(stored.inquiryId())).with(user(agent)).param("lang", lang))
                     .andExpect(status().isOk())
                     .andExpect(content().string(containsString("Armenia")))
                     .andExpect(content().string(not(containsString("Renamed country"))));
@@ -3522,15 +3551,16 @@ class InquiryIntegrationTests {
         if (status == QUEUED) {
             return;
         }
-        assertThat(handling.claim(id, agent)).isEqualTo(SUCCESS);
+        UUID publicId = publicInquiryId(id);
+        assertThat(handling.claim(publicId, agent)).isEqualTo(SUCCESS);
         if (status == DECLINED) {
-            assertThat(handling.transition(id, agent, CLAIMED, DECLINED)).isEqualTo(SUCCESS);
+            assertThat(handling.transition(publicId, agent, CLAIMED, DECLINED)).isEqualTo(SUCCESS);
         }
         if (status == CONTACTED || status == BOOKED) {
-            assertThat(handling.transition(id, agent, CLAIMED, CONTACTED)).isEqualTo(SUCCESS);
+            assertThat(handling.transition(publicId, agent, CLAIMED, CONTACTED)).isEqualTo(SUCCESS);
         }
         if (status == BOOKED) {
-            assertThat(handling.transition(id, agent, CONTACTED, BOOKED)).isEqualTo(SUCCESS);
+            assertThat(handling.transition(publicId, agent, CONTACTED, BOOKED)).isEqualTo(SUCCESS);
         }
     }
 

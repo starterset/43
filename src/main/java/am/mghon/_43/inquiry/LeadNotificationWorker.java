@@ -14,6 +14,7 @@ import org.springframework.stereotype.Component;
 import java.time.Clock;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
 @Component
 class LeadNotificationWorker {
@@ -48,7 +49,7 @@ class LeadNotificationWorker {
 
     private void deliver(LeadNotificationService.Lease lease) {
         try {
-            send(lease.inquiryId());
+            send(lease.inquiryPublicId());
         } catch (MailException failure) {
             alert(notifications.recordFailure(lease, clock.instant()));
             return;
@@ -56,12 +57,12 @@ class LeadNotificationWorker {
         notifications.markSent(lease, clock.instant());
     }
 
-    private void send(long id) {
+    private void send(UUID inquiryPublicId) {
         JavaMailSender sender = mail.getIfAvailable();
         if (sender == null || from.isBlank() || inbox.isBlank() || baseUrl.isBlank()) {
             throw new MailSendException("Lead Notification SMTP settings are incomplete");
         }
-        String link = baseUrl + InquiryAgentController.DETAIL_PATH + id;
+        String link = baseUrl + InquiryAgentController.DETAIL_PATH + inquiryPublicId;
         var message = new SimpleMailMessage();
         message.setFrom(from);
         message.setTo(inbox);
