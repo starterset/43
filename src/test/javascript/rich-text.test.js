@@ -56,3 +56,51 @@ test("syncs rich-text caption previews using public UUID fields", () => {
     assert.equal(runCaptionInput(`inlineCaptions[${publicId}]`, publicId, "Updated caption"), "Updated caption");
     assert.equal(runCaptionInput("inlineCaptions[42]", "42", "Must not sync"), "Original");
 });
+
+function runGallerySwap(editorReady) {
+    const listeners = new Map();
+    const button = {hidden: true};
+    const source = {hidden: editorReady};
+    const field = {
+        querySelector: selector => selector === "[data-rich-text-source]" ? source : null
+    };
+    const form = {parentElement: {querySelectorAll: () => []}};
+    const gallery = {
+        id: "inline-gallery",
+        querySelector: selector => selector === "input[name=revision]" ? {value: "2"} : null,
+        querySelectorAll: selector => selector === "[data-inline-image-insert]" ? [button] : [],
+        closest: selector => selector === "form" ? form : null
+    };
+    const document = {
+        currentScript: {src: "https://example.test/assets/rich-text.js"},
+        readyState: "complete",
+        querySelector: () => null,
+        querySelectorAll: selector => selector === "[data-rich-text-field]" ? [field] : [],
+        getElementById: () => null,
+        addEventListener(type, listener) {
+            const registered = listeners.get(type) ?? [];
+            registered.push(listener);
+            listeners.set(type, registered);
+        }
+    };
+
+    vm.runInNewContext(script, {
+        document,
+        window: {},
+        Node: {TEXT_NODE: 3},
+        Element: class {
+        },
+        HTMLInputElement: FakeInput,
+        HTMLFormElement: class {
+        }
+    });
+    for (const listener of listeners.get("htmx:afterSwap") ?? []) {
+        listener({detail: {elt: gallery, xhr: {status: 200}}});
+    }
+    return button.hidden;
+}
+
+test("reveals new inline image insertion controls after gallery swaps in visual mode", () => {
+    assert.equal(runGallerySwap(true), false);
+    assert.equal(runGallerySwap(false), true);
+});

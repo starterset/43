@@ -272,6 +272,17 @@
         return null;
     }
 
+    function revealInlineImageInsertButtons(root) {
+        const editorReady = Array.from(document.querySelectorAll("[data-rich-text-field]"))
+            .some((container) => container.querySelector("[data-rich-text-source]")?.hidden === true);
+        if (!editorReady) {
+            return;
+        }
+        root.querySelectorAll("[data-inline-image-insert]").forEach((button) => {
+            button.hidden = false;
+        });
+    }
+
     function insertGalleryImage(button) {
         const state = currentEditorState();
         if (!state) {
@@ -668,9 +679,7 @@
         });
         shell.hidden = false;
         textarea.hidden = true;
-        document.querySelectorAll("[data-inline-image-insert]").forEach((button) => {
-            button.hidden = false;
-        });
+        revealInlineImageInsertButtons(document);
         if (sourceHelp) {
             sourceHelp.hidden = true;
         }
@@ -807,12 +816,15 @@
 
     document.addEventListener("htmx:afterSwap", (event) => {
         const {elt, xhr} = event.detail;
-        if (elt.id === "inline-gallery" && (xhr.status < 400 || xhr.status === 503)) {
-            const revision = elt.querySelector("input[name=revision]").value;
-            elt.closest("form").parentElement.querySelectorAll("[data-gallery-transition-revision]")
-                .forEach((field) => {
-                    field.value = revision;
-                });
+        if (elt.id === "inline-gallery") {
+            revealInlineImageInsertButtons(elt);
+            if (xhr.status < 400 || xhr.status === 503) {
+                const revision = elt.querySelector("input[name=revision]").value;
+                elt.closest("form").parentElement.querySelectorAll("[data-gallery-transition-revision]")
+                    .forEach((field) => {
+                        field.value = revision;
+                    });
+            }
         }
         syncGalleryCaptions();
     });
