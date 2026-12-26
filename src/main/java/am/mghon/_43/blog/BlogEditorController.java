@@ -245,7 +245,7 @@ class BlogEditorController {
     }
 
     @PostMapping(TRANSLATION_PATH + "/media/{imageId}/replace")
-    String replaceBodyImage(@PathVariable UUID publicId, @PathVariable TourLanguage language, @PathVariable long imageId,
+    String replaceBodyImage(@PathVariable UUID publicId, @PathVariable TourLanguage language, @PathVariable UUID imageId,
                             @Valid @ModelAttribute("form") Translation form, BindingResult binding,
                             @Valid @ModelAttribute("bodyReplacement") BodyReplacementForm replacement,
                             BindingResult replacementBinding, Principal principal, HttpSession session,
@@ -287,7 +287,7 @@ class BlogEditorController {
                             preview.contextRevision(), preview.review().approved(), replacement.bodyReplacementReview());
                     String savedRevision = editor.translationPreview(id, language).revision();
                     String savedBodyRevision = inlineImages.bodyRevision(MediaService.CoverOwner.ARTICLE, id);
-                    var changes = new LinkedHashMap<Long, InlineCaptionConflicts.CaptionChange>();
+                    var changes = new LinkedHashMap<UUID, InlineCaptionConflicts.CaptionChange>();
                     var previous = result.commit().previous().get(language);
                     var reviewed = result.commit().reviewed().get(language);
                     if (previous != null && reviewed != null) {
@@ -384,7 +384,7 @@ class BlogEditorController {
     }
 
     @PostMapping(TRANSLATION_PATH + "/gallery/{imageId}/{action}")
-    String manageGallery(@PathVariable UUID publicId, @PathVariable TourLanguage language, @PathVariable long imageId,
+    String manageGallery(@PathVariable UUID publicId, @PathVariable TourLanguage language, @PathVariable UUID imageId,
                          @PathVariable GalleryAction action, @ModelAttribute("form") Translation form,
                          BindingResult binding, @RequestParam(required = false) String galleryConfirmation,
                          @RequestParam(required = false) String inlineImageAlt,

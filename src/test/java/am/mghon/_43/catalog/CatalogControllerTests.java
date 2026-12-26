@@ -672,9 +672,11 @@ class CatalogControllerTests {
                 "Summit viewpoint", "At the summit");
         long itineraryImage = media.addBodyImage(MediaService.CoverOwner.TOUR, id, TourLanguage.EN, inlineImage("b".repeat(64)),
                 "Forest trail", null);
+        UUID signaturePublicId = media.bodyImages(MediaService.CoverOwner.TOUR, id, TourLanguage.EN).get(0).publicId();
+        UUID itineraryPublicId = media.bodyImages(MediaService.CoverOwner.TOUR, id, TourLanguage.EN).get(1).publicId();
         translation.changeCopy(translation.title(), translation.summary(), translation.whomItSuits(),
-                "<p>Views from the ridge.</p><p>[image:" + signatureImage + "]</p>",
-                "<p>Follow the trail.</p><p>[image:" + itineraryImage + "]</p>");
+                "<p>Views from the ridge.</p><p>[image:" + signaturePublicId + "]</p>",
+                "<p>Follow the trail.</p><p>[image:" + itineraryPublicId + "]</p>");
 
         String html = mvc.perform(get(tourPath(id)).param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();

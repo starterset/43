@@ -35,14 +35,14 @@ final class BlogEditorForms {
 
     record Translation(String title, String summary, String body,
                        @NotBlank(message = "{editor.validation.required}") String revision,
-                       Map<Long, String> inlineAltTexts, Map<Long, String> inlineCaptions,
-                       Map<Long, String> captionConflictChoices) {
+                       Map<UUID, String> inlineAltTexts, Map<UUID, String> inlineCaptions,
+                       Map<UUID, String> captionConflictChoices) {
         Translation(String title, String summary, String body, String revision) {
             this(title, summary, body, revision, Map.of(), Map.of(), Map.of());
         }
 
         Translation(String title, String summary, String body, String revision,
-                    Map<Long, String> inlineAltTexts, Map<Long, String> inlineCaptions) {
+                    Map<UUID, String> inlineAltTexts, Map<UUID, String> inlineCaptions) {
             this(title, summary, body, revision, inlineAltTexts, inlineCaptions, Map.of());
         }
 

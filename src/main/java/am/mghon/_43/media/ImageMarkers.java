@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
 import static am.mghon._43.catalog.CatalogEditException.Code.INVALID_VALUE;
 
 public final class ImageMarkers {
-    private static final Pattern MARKER = Pattern.compile("\\[image:([1-9][0-9]*)]");
+    private static final Pattern MARKER = Pattern.compile("\\[image:([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})]");
     private static final Pattern CANDIDATE = Pattern.compile("\\[\\s*i\\s*m\\s*a\\s*g\\s*e\\b",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CHARACTER_CLASS);
 
@@ -22,8 +22,8 @@ public final class ImageMarkers {
     public static Parsed parse(String sanitizedHtml, String field) {
         var body = Jsoup.parseBodyFragment(sanitizedHtml == null ? "" : sanitizedHtml).body();
         body.ownerDocument().outputSettings().prettyPrint(false);
-        List<Long> imageIds = new ArrayList<>();
-        Set<Long> uniqueIds = new HashSet<>();
+        List<UUID> imageIds = new ArrayList<>();
+        Set<UUID> uniqueIds = new HashSet<>();
         int markerPrefixes = countCandidates(body.wholeText());
 
         for (Element paragraph : body.children()) {
@@ -38,10 +38,10 @@ public final class ImageMarkers {
             if (!marker.matches()) {
                 throw invalid(field);
             }
-            long id;
+            UUID id;
             try {
-                id = Long.parseLong(marker.group(1));
-            } catch (NumberFormatException error) {
+                id = UUID.fromString(marker.group(1));
+            } catch (IllegalArgumentException error) {
                 throw invalid(field);
             }
             if (!uniqueIds.add(id)) {
@@ -61,14 +61,24 @@ public final class ImageMarkers {
         return new Parsed(imageIds, hasVisibleText(body.wholeText()), body.html());
     }
 
-    static boolean references(String html, long imageId, boolean submitted) {
+    static boolean references(String html, UUID imageId, boolean submitted) {
         var body = Jsoup.parseBodyFragment(html == null ? "" : html).body();
-        String marker = "[image:" + imageId + "]";
         if (submitted) {
-            return body.wholeText().contains(marker);
+            Matcher markers = MARKER.matcher(body.wholeText());
+            while (markers.find()) {
+                if (UUID.fromString(markers.group(1)).equals(imageId)) {
+                    return true;
+                }
+            }
+            return false;
         }
         return body.children().stream().anyMatch(paragraph -> isMarkerParagraph(paragraph)
-                && trimWhitespace(paragraph.wholeText()).equals(marker));
+                && matchesMarker(paragraph.wholeText(), imageId));
+    }
+
+    private static boolean matchesMarker(String text, UUID imageId) {
+        Matcher marker = MARKER.matcher(trimWhitespace(text));
+        return marker.matches() && UUID.fromString(marker.group(1)).equals(imageId);
     }
 
     private static boolean isMarkerParagraph(Element element) {
@@ -94,7 +104,7 @@ public final class ImageMarkers {
     }
 
     public static void requireUniquePlacement(Map<String, Parsed> fields) {
-        Map<Long, String> placedIn = new LinkedHashMap<>();
+        Map<UUID, String> placedIn = new LinkedHashMap<>();
         fields.forEach((field, parsed) -> parsed.imageIds().forEach(imageId -> {
             String previous = placedIn.putIfAbsent(imageId, field);
             if (previous != null) {
@@ -155,7 +165,7 @@ public final class ImageMarkers {
         return new CatalogEditException(INVALID_VALUE, field);
     }
 
-    public record Parsed(List<Long> imageIds, boolean hasActualText, String html) {
+    public record Parsed(List<UUID> imageIds, boolean hasActualText, String html) {
         public Parsed {
             imageIds = List.copyOf(imageIds);
         }

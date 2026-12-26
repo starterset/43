@@ -309,7 +309,7 @@ class CatalogCoverEditorTests {
     private MediaService.VariantMetadata currentCover(String shared) throws Exception {
         String url = Jsoup.parse(editorPage(shared)).select("img[src^=/staff/editor/media/]").attr("src");
         String[] segments = url.split("/");
-        return media.preview(Long.parseLong(segments[segments.length - 2]), MediaVariantKind.DETAIL).orElseThrow();
+        return media.preview(UUID.fromString(segments[segments.length - 2]), MediaVariantKind.DETAIL).orElseThrow();
     }
 
     private void assertMissing(String url) throws Exception {

@@ -131,6 +131,8 @@ class MediaMigrationTests {
         var small = media.preview(imageId, MediaVariantKind.INLINE_SMALL).orElseThrow();
         var large = media.preview(imageId, MediaVariantKind.INLINE).orElseThrow();
         var savedImage = images.findById(imageId).orElseThrow();
+        assertThat(small.publicUrl()).contains("/" + savedImage.publicId() + "/");
+        assertThat(small.previewUrl()).contains("/" + savedImage.publicId() + "/");
         assertThat(savedImage.publicId()).isNotNull();
         assertThat(savedImage.publicId().version()).isEqualTo(4);
         assertThat(images.findByPublicId(savedImage.publicId())).isPresent()
@@ -159,7 +161,14 @@ class MediaMigrationTests {
                 .param("revision", revision(translation))).andExpect(status().is3xxRedirection());
         mvc.perform(get(small.publicUrl())).andExpect(status().isNotFound())
                 .andExpect(header().string("Cache-Control", "no-store"));
-        mvc.perform(get(small.previewUrl()).with(user("editor"))).andExpect(status().isOk());
+        mvc.perform(get(small.previewUrl()).with(user("editor"))).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "private, no-store"));
+        mvc.perform(get("/media/" + imageId + "/" + MediaVariantKind.INLINE_SMALL.path() + "/"
+                        + small.digest() + ".jpg"))
+                .andExpect(status().isNotFound()).andExpect(header().string("Cache-Control", "no-store"));
+        mvc.perform(get("/staff/editor/media/" + imageId + "/" + MediaVariantKind.INLINE_SMALL.path())
+                        .with(user("editor")))
+                .andExpect(status().isNotFound()).andExpect(header().string("Cache-Control", "no-store"));
 
         String delete = path + "/delete";
         mvc.perform(post(delete).with(user("editor")).with(csrf()).param("revision", revision(delete)))
@@ -206,7 +215,12 @@ class MediaMigrationTests {
         tx.executeWithoutResult(_ -> em.find(TourTemplate.class, fixture.tourId())
                 .assignCountries(Set.of(em.find(Country.class, fixture.countryId()))));
         for (var variant : Set.of(tourCover, countryCover)) {
+            var image = images.findById(variant.imageId()).orElseThrow();
+            assertThat(variant.publicUrl()).contains("/" + image.publicId() + "/");
             mvc.perform(get(variant.publicUrl())).andExpect(status().isOk());
+            mvc.perform(get("/media/" + variant.imageId() + "/" + variant.kind().path() + "/"
+                            + variant.digest() + ".jpg"))
+                    .andExpect(status().isNotFound()).andExpect(header().string("Cache-Control", "no-store"));
         }
     }
 

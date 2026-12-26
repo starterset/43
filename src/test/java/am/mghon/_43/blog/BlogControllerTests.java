@@ -140,8 +140,8 @@ class BlogControllerTests {
     }
 
     private MockMultipartHttpServletRequestBuilder inlineUploadRequest(String path, String revision,
-                                                                        List<MockMultipartFile> files, String action,
-                                                                        List<String> confirmations) {
+                                                                       List<MockMultipartFile> files, String action,
+                                                                       List<String> confirmations) {
         var request = multipart(path + "/inline-image").param("revision", revision)
                 .param("title", "Article title").param("summary", "Article summary")
                 .param("body", "<p>Unsaved draft text</p>").param("inlineImageAction", action);
@@ -495,11 +495,14 @@ class BlogControllerTests {
     }
 
     @Test
-    void shouldReplaceLiveBytesAndReviewedTextTogetherAndKeepTheImageId() throws Exception {
+    void shouldReplaceLiveBytesAndReviewedTextTogetherAndKeepThePublicImageReference() throws Exception {
         String shared = publishedArticleWithCover(EN, HY);
         String original = revision(shared);
         String oldUrl = publicCoverUrl(shared);
-        long imageId = Long.parseLong(oldUrl.split("/")[2]);
+        UUID publicImageId = UUID.fromString(oldUrl.split("/")[2]);
+        long imageId = entityManager.createQuery("select image.id from MediaImage image where image.publicId = :id",
+                        Long.class)
+                .setParameter("id", publicImageId).getSingleResult();
         var replacement = coverFile(true);
         LocalDate newDate = DATE.plusDays(2);
         var preview = coverPreview(shared, replacement, newDate, original);
@@ -515,7 +518,7 @@ class BlogControllerTests {
         mvc.perform(reviewedReplacement(shared, replacement, newDate, original, correctedToken))
                 .andExpect(status().is3xxRedirection());
         String newUrl = publicCoverUrl(shared);
-        assertThat(newUrl).startsWith("/media/" + imageId + "/").isNotEqualTo(oldUrl);
+        assertThat(newUrl).startsWith("/media/" + publicImageId + "/").isNotEqualTo(oldUrl);
         mvc.perform(get(oldUrl)).andExpect(status().isNotFound())
                 .andExpect(header().string("Cache-Control", "no-store"));
         mvc.perform(get(newUrl)).andExpect(status().isOk());
@@ -573,7 +576,10 @@ class BlogControllerTests {
                 .andExpect(status().is3xxRedirection());
         String revision = revision(shared);
         String url = publicCoverUrl(shared);
-        long imageId = Long.parseLong(url.split("/")[2]);
+        UUID publicImageId = UUID.fromString(url.split("/")[2]);
+        long imageId = entityManager.createQuery("select image.id from MediaImage image where image.publicId = :id",
+                        Long.class)
+                .setParameter("id", publicImageId).getSingleResult();
         assertThat(entityManager.createQuery("""
                 select text.altText from MediaTranslation text where text.id.imageId = :id and text.caption is null
                 """, String.class).setParameter("id", imageId).getResultList()).containsExactly("White cover");
@@ -592,7 +598,7 @@ class BlogControllerTests {
                 .andExpect(header().string("Cache-Control", "no-store"));
         mvc.perform(get(publicArticlePath(shared)).cookie(new Cookie("language", "en")))
                 .andExpect(status().isOk()).andExpect(content().string(containsString("Cover story")))
-                .andExpect(content().string(not(containsString("/media/" + imageId + "/"))));
+                .andExpect(content().string(not(containsString("/media/" + publicImageId + "/"))));
         assertThat(entityManager.createQuery("select payload.id from MediaVariantPayload payload where payload.imageId = :id", Long.class)
                 .setParameter("id", imageId).getResultList()).isEmpty();
         assertThat(entityManager.createQuery("select variant.id from MediaVariant variant where variant.image.id = :id", Long.class)
@@ -1621,10 +1627,10 @@ class BlogControllerTests {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         var editorPage = Jsoup.parse(confirmedResponse);
         String marker = requireNonNull(editorPage.selectFirst("code")).text();
-        assertThat(marker).matches("\\[image:[1-9][0-9]*]");
-        long imageId = Long.parseLong(marker.substring(7, marker.length() - 1));
+        assertThat(marker).matches("\\[image:[0-9a-fA-F-]{36}]");
+        UUID imagePublicId = UUID.fromString(marker.substring(7, marker.length() - 1));
         var bodyImage = media.articleBodyImages(id, EN).getFirst();
-        assertThat(bodyImage.imageId()).isEqualTo(imageId);
+        assertThat(bodyImage.publicId()).isEqualTo(imagePublicId);
         assertThat(bodyImage.altText()).isEqualTo("\u00a0");
         assertThat(bodyImage.caption()).isEqualTo("Mountain view");
         var duplicate = Jsoup.parse(mvc.perform(multipart(path + "/inline-image").file(inlineImageFile())
@@ -1662,8 +1668,8 @@ class BlogControllerTests {
 
         mvc.perform(submit(path).param("revision", revision(path)).param("title", "Article title")
                         .param("summary", "Article summary").param("body", body)
-                        .param("inlineAltTexts[" + imageId + "]", "A mountain at sunrise")
-                        .param("inlineCaptions[" + imageId + "]", "Mountain view"))
+                        .param("inlineAltTexts[" + imagePublicId + "]", "A mountain at sunrise")
+                        .param("inlineCaptions[" + imagePublicId + "]", "Mountain view"))
                 .andExpect(redirectedUrl(path));
         mvc.perform(submit(path + "/publish").param("revision", revision(path)))
                 .andExpect(redirectedUrl(path));
@@ -1675,6 +1681,7 @@ class BlogControllerTests {
         assertThat(renderedImage.attr("srcset")).contains("640w");
         assertThat(articlePage.selectFirst(".rich-text-figure figcaption").text()).isEqualTo("Mountain view");
         String imageUrl = renderedImage.attr("src");
+        assertThat(imageUrl).contains("/" + imagePublicId + "/");
         var imageResponse = mvc.perform(get(imageUrl)).andExpect(status().isOk())
                 .andExpect(content().contentType("image/jpeg"));
         String etag = imageResponse.andReturn().getResponse().getHeader("ETag");
@@ -1714,7 +1721,7 @@ class BlogControllerTests {
                     .isEqualTo(bundle.getString("editor.gallery.removePlacement"));
             Element insertImage = requireNonNull(page.selectFirst("[data-inline-image-insert]"));
             assertThat(insertImage.attr("type")).isEqualTo("button");
-            assertThat(insertImage.attr("data-image-id")).isEqualTo(Long.toString(imageId));
+            assertThat(insertImage.attr("data-image-id")).isEqualTo(media.imagePublicId(imageId).orElseThrow().toString());
             assertThat(insertImage.text()).isEqualTo(bundle.getString("editor.gallery.insertPlacement"));
             assertThat(page.select("[data-rich-text-shell][hidden]")).hasSize(1);
             Element toolbar = page.selectFirst("[role=toolbar]");
@@ -1758,22 +1765,25 @@ class BlogControllerTests {
             gallery.add(addGalleryImage(id, index));
         }
         long first = gallery.getFirst();
+        UUID firstPublicId = media.articleBodyImages(id, EN).stream()
+                .filter(image -> image.imageId() == first).findFirst().orElseThrow().publicId();
+        UUID secondPublicId = media.articleBodyImages(id, EN).get(1).publicId();
         String original = revision(path);
-        var fragment = Jsoup.parse(mvc.perform(submit(path + "/gallery/" + first + "/DOWN")
+        var fragment = Jsoup.parse(mvc.perform(submit(path + "/gallery/" + firstPublicId + "/DOWN")
                         .header("HX-Request", "true").param("revision", original)
                         .param("title", "").param("body", "<p>[IMAGE:broken]</p>")
-                        .param("inlineCaptions[" + first + "]", ""))
+                        .param("inlineCaptions[" + firstPublicId + "]", ""))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(fragment.selectFirst("textarea[name=body]")).isNull();
-        assertThat(fragment.select("code").eachText()).startsWith("[image:" + gallery.get(1) + "]",
-                "[image:" + first + "]");
-        assertThat(requireNonNull(fragment.selectFirst("#inline-caption-" + first)).val()).isEmpty();
+        assertThat(fragment.select("code").eachText()).startsWith("[image:" + secondPublicId + "]",
+                "[image:" + firstPublicId + "]");
+        assertThat(requireNonNull(fragment.selectFirst("#inline-caption-" + firstPublicId)).val()).isEmpty();
         assertThat(media.articleBodyImages(id, EN).get(1).caption()).isEqualTo("Stored caption");
         assertThat(translations.findByArticleIdAndLanguage(id, EN).orElseThrow().title()).isEqualTo("Saved title");
         String updated = requireNonNull(fragment.selectFirst("input[name=revision]")).val();
         assertThat(updated).isNotEqualTo(original);
         saveCompleteCopy(path, updated, "Explicit save");
-        mvc.perform(submit(path + "/gallery/" + first + "/UP").param("revision", updated)
+        mvc.perform(submit(path + "/gallery/" + firstPublicId + "/UP").param("revision", updated)
                         .param("title", "Unsaved stale title"))
                 .andExpect(status().isConflict())
                 .andExpect(content().string(containsString("Unsaved stale title")));
@@ -1786,8 +1796,10 @@ class BlogControllerTests {
         String sibling = translationPath(id, "RU");
         long target = addGalleryImage(id, 1);
         long other = addGalleryImage(id, 2);
-        String marker = "<p>[image:" + target + "]</p>";
-        String action = path + "/gallery/" + target;
+        UUID targetPublicId = media.imagePublicId(target).orElseThrow();
+        UUID otherPublicId = media.imagePublicId(other).orElseThrow();
+        String marker = "<p>[image:" + targetPublicId + "]</p>";
+        String action = path + "/gallery/" + targetPublicId;
         String original = revision(path);
         mvc.perform(submit(action + "/DELETE").param("revision", original)
                         .param("body", marker + "<p>[IMAGE:unfinished]</p>"))
@@ -1797,18 +1809,18 @@ class BlogControllerTests {
 
         var confirmation = Jsoup.parse(mvc.perform(submit(action + "/DELETE").param("revision", original)
                         .param("title", "Pending title")
-                        .param("inlineCaptions[" + other + "]", "Other pending caption"))
+                        .param("inlineCaptions[" + otherPublicId + "]", "Other pending caption"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         String initialToken = requireNonNull(confirmation.selectFirst("input[name=galleryConfirmation]")).val();
         assertThat(confirmation.text()).doesNotContain("discard its unsaved caption");
         var warned = Jsoup.parse(mvc.perform(submit(action + "/CONFIRM").param("revision", original)
                         .header("HX-Request", "true").param("galleryConfirmation", initialToken)
-                        .param("inlineCaptions[" + target + "]", ""))
+                        .param("inlineCaptions[" + targetPublicId + "]", ""))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(warned.text()).contains("discard its unsaved caption");
         String token = requireNonNull(warned.selectFirst("input[name=galleryConfirmation]")).val();
         mvc.perform(submit(action + "/CANCEL").param("revision", original)
-                        .param("title", "Pending title").param("inlineCaptions[" + other + "]", "Other pending caption"))
+                        .param("title", "Pending title").param("inlineCaptions[" + otherPublicId + "]", "Other pending caption"))
                 .andExpect(status().isOk()).andExpect(content().string(containsString("Pending title")))
                 .andExpect(content().string(containsString("Other pending caption")));
 
@@ -1818,21 +1830,21 @@ class BlogControllerTests {
         mvc.perform(submit(sibling).param("revision", revision(sibling)).param("body", marker))
                 .andExpect(redirectedUrl(sibling));
         mvc.perform(submit(action + "/CONFIRM").param("revision", original).param("galleryConfirmation", token)
-                        .param("inlineCaptions[" + target + "]", ""))
+                        .param("inlineCaptions[" + targetPublicId + "]", ""))
                 .andExpect(status().isConflict()).andExpect(content().string(containsString("Русский")));
         mvc.perform(submit(sibling).param("revision", revision(sibling)).param("body", ""))
                 .andExpect(redirectedUrl(sibling));
 
         var deleted = Jsoup.parse(mvc.perform(submit(action + "/CONFIRM").param("revision", original)
-                        .param("galleryConfirmation", token).param("inlineCaptions[" + target + "]", "")
-                        .param("inlineCaptions[" + other + "]", "Other pending caption"))
+                        .param("galleryConfirmation", token).param("inlineCaptions[" + targetPublicId + "]", "")
+                        .param("inlineCaptions[" + otherPublicId + "]", "Other pending caption"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-        assertThat(deleted.selectFirst("#inline-caption-" + target)).isNull();
-        assertThat(requireNonNull(deleted.selectFirst("#inline-caption-" + other)).val()).isEqualTo("Other pending caption");
+        assertThat(deleted.selectFirst("#inline-caption-" + targetPublicId)).isNull();
+        assertThat(requireNonNull(deleted.selectFirst("#inline-caption-" + otherPublicId)).val()).isEqualTo("Other pending caption");
         assertThat(deleted.text()).contains("11 of 12");
         assertThat(media.articleBodyImages(id, EN)).extracting(MediaService.BodyImage::imageId).containsExactly(other);
         mvc.perform(submit(action + "/CONFIRM").param("revision", original)
-                        .param("galleryConfirmation", token).param("inlineCaptions[" + target + "]", "Stale caption"))
+                        .param("galleryConfirmation", token).param("inlineCaptions[" + targetPublicId + "]", "Stale caption"))
                 .andExpect(status().isConflict())
                 .andExpect(content().string(containsString("Pending caption for removed image")))
                 .andExpect(content().string(containsString("Stale caption")));

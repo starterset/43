@@ -193,32 +193,35 @@ class CatalogEditorTests {
         long templateId = readyTemplate();
         long imageId = tx.execute(status -> media.addBodyImage(MediaService.CoverOwner.TOUR, templateId, EN,
                 inlineImage(), "", null));
+        UUID publicId = media.bodyImages(MediaService.CoverOwner.TOUR, templateId, EN).getFirst().publicId();
         var itineraryImage = new TranslationCopy("Forest tour", "Summary", "Travelers", "Ridge views",
-                "<p>Forest walk</p><p>[image:" + imageId + "]</p>");
+                "<p>Forest walk</p><p>[image:" + publicId + "]</p>");
         var draft = editor.saveTranslation(templateId, EN, Optional.empty(), itineraryImage);
 
         assertEditError(REQUIRED_FOR_PUBLICATION, () -> editor.publishTranslation(templateId, EN, draft), "itinerary");
 
         var duplicate = new TranslationCopy(itineraryImage.title(), itineraryImage.summary(), itineraryImage.whomItSuits(),
-                "<p>Ridge views</p><p>[image:" + imageId + "]</p>", itineraryImage.itinerary());
+                "<p>Ridge views</p><p>[image:" + publicId + "]</p>", itineraryImage.itinerary());
         assertEditError(INVALID_VALUE,
                 () -> editor.saveTranslation(templateId, EN, Optional.of(draft), duplicate),
                 "signatureExperience", "itinerary");
 
         var moved = new TranslationCopy(itineraryImage.title(), itineraryImage.summary(), itineraryImage.whomItSuits(),
-                "<p>Ridge views</p><p>[image:" + imageId + "]</p>", "<p>Forest walk</p>");
+                "<p>Ridge views</p><p>[image:" + publicId + "]</p>", "<p>Forest walk</p>");
         var english = editor.saveTranslation(templateId, EN, Optional.of(draft), moved,
-                Map.of(imageId, "A winding forest path"), Map.of());
+                Map.of(publicId, "A winding forest path"), Map.of());
         editor.publishTranslation(templateId, EN, english);
 
         var armenian = new TranslationCopy("Անտառային շրջայց", "Ամփոփում", "Ճանապարհորդներ",
-                "<p>Լեռնաշղթայի տեսարան</p><p>[image:" + imageId + "]</p>", "<p>Անտառային արահետ</p>");
+                "<p>Լեռնաշղթայի տեսարան</p><p>[image:" + publicId + "]</p>", "<p>Անտառային արահետ</p>");
         var localized = editor.saveTranslation(templateId, HY, Optional.empty(), armenian,
-                Map.of(imageId, "Անտառային արահետ"), Map.of());
+                Map.of(publicId, "Անտառային արահետ"), Map.of());
         editor.publishTranslation(templateId, HY, localized);
 
         assertThat(media.bodyImages(MediaService.CoverOwner.TOUR, templateId, EN).getFirst().altText())
                 .isEqualTo("A winding forest path");
+        assertThat(media.bodyImages(MediaService.CoverOwner.TOUR, templateId, EN).getFirst().imageId())
+                .isEqualTo(imageId);
         assertThat(media.bodyImages(MediaService.CoverOwner.TOUR, templateId, HY).getFirst().altText())
                 .isEqualTo("Անտառային արահետ");
     }
@@ -228,12 +231,13 @@ class CatalogEditorTests {
         long tourId = readyTemplate();
         long imageId = tx.execute(status -> media.addBodyImage(MediaService.CoverOwner.TOUR, tourId, EN,
                 inlineImage(), "", null));
+        UUID publicId = media.bodyImages(MediaService.CoverOwner.TOUR, tourId, EN).getFirst().publicId();
         var draft = new TranslationCopy("Tour", "Summary", "Travelers", "",
-                "<p>[image:" + imageId + "]</p>");
+                "<p>[image:" + publicId + "]</p>");
         editor.saveTranslation(tourId, HY, Optional.empty(), draft);
         String original = editor.translationRevision(tourId, Optional.empty());
 
-        var result = editor.manageGallery(tourId, EN, original, GalleryAction.DELETE, imageId, null,
+        var result = editor.manageGallery(tourId, EN, original, GalleryAction.DELETE, publicId, null,
                 Map.of(), Map.of());
 
         assertThat(result.confirmation()).isNull();

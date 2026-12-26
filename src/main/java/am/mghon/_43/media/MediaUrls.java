@@ -8,11 +8,11 @@ final class MediaUrls {
     }
 
     static String publicUrl(MediaService.VariantMetadata variant) {
-        return PUBLIC_ROOT + "/" + variant.imageId() + "/" + variant.kind().path() + "/" + variant.digest() + ".jpg";
+        return PUBLIC_ROOT + "/" + variant.publicId() + "/" + variant.kind().path() + "/" + variant.digest() + ".jpg";
     }
 
     static String previewUrl(MediaService.VariantMetadata variant) {
-        return EDITOR_ROOT + "/" + variant.imageId() + "/" + variant.kind().path();
+        return EDITOR_ROOT + "/" + variant.publicId() + "/" + variant.kind().path();
     }
 
     static String pendingPreview(String token) {

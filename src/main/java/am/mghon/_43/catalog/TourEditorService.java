@@ -211,26 +211,26 @@ public class TourEditorService {
 
     @Transactional
     void saveTranslation(long templateId, TourLanguage language, String original, TranslationCopy copy,
-                         Map<Long, String> altTexts, Map<Long, String> captions) {
+                         Map<UUID, String> altTexts, Map<UUID, String> captions) {
         saveTranslation(templateId, language, original, copy, altTexts, captions, null, Map.of());
     }
 
     @Transactional
     void saveTranslation(long templateId, TourLanguage language, String original, TranslationCopy copy,
-                         Map<Long, String> altTexts, Map<Long, String> submittedCaptions,
-                         InlineCaptionConflicts.State captionConflicts, Map<Long, String> captionChoices) {
+                         Map<UUID, String> altTexts, Map<UUID, String> submittedCaptions,
+                         InlineCaptionConflicts.State captionConflicts, Map<UUID, String> captionChoices) {
         TourTemplate template = lockTemplate(templateId);
         Optional<TourTranslation> currentTranslation = translations.findByTemplateIdAndLanguage(templateId, language);
         var current = currentTranslation.map(TranslationValues::from);
         String currentRevision = translationRevision(templateId, current);
-        Map<Long, String> captions = submittedCaptions;
+        Map<UUID, String> captions = submittedCaptions;
         if (captionConflicts == null) {
             if (!EditorRevision.matches(original, currentRevision)) {
                 throw new CatalogEditException(STALE_EDIT);
             }
         } else {
             String normalizedBodyRevision = media.bodyRevision(TOUR, templateId,
-                    inlineImages.captionOverrides(captionConflicts, language));
+                    inlineImages.captionOverrides(TOUR, templateId, captionConflicts, language));
             String normalizedRevision = translationRevision(templateId, current, normalizedBodyRevision);
             captions = inlineImages.resolveCaptionConflicts(TOUR, templateId, language, original, currentRevision,
                     normalizedBodyRevision, normalizedRevision, captionConflicts, submittedCaptions, captionChoices);
@@ -264,7 +264,7 @@ public class TourEditorService {
     @Transactional
     public TranslationValues saveTranslation(long templateId, TourLanguage language,
                                              Optional<TranslationValues> original, TranslationCopy copy,
-                                             Map<Long, String> altTexts, Map<Long, String> captions) {
+                                             Map<UUID, String> altTexts, Map<UUID, String> captions) {
         TourTemplate template = lockTemplate(templateId);
         Optional<TourTranslation> current = translations.findByTemplateIdAndLanguage(templateId, language);
         if (!current.map(TranslationValues::from).equals(original)) {
@@ -275,10 +275,10 @@ public class TourEditorService {
 
     private TranslationValues saveTranslationLocked(TourTemplate template, long templateId, TourLanguage language,
                                                     Optional<TourTranslation> current, TranslationCopy copy,
-                                                    Map<Long, String> altTexts, Map<Long, String> captions) {
+                                                    Map<UUID, String> altTexts, Map<UUID, String> captions) {
         copy = copy.sanitized();
         var placements = validateMarkers(copy);
-        var imageIds = new LinkedHashSet<Long>();
+        var imageIds = new LinkedHashSet<UUID>();
         placements.values().forEach(parsed -> imageIds.addAll(parsed.imageIds()));
         inlineImages.validateBody(TOUR, templateId, language, List.copyOf(imageIds), altTexts, captions,
                 current.map(translation -> translation.status() == PUBLISHED).orElse(false), "itinerary");
@@ -341,7 +341,7 @@ public class TourEditorService {
             throw new CatalogEditException(INVALID_TRANSITION);
         }
         var placements = validateMarkers(original.copy());
-        var imageIds = new LinkedHashSet<Long>();
+        var imageIds = new LinkedHashSet<UUID>();
         placements.values().forEach(parsed -> imageIds.addAll(parsed.imageIds()));
         inlineImages.validateBody(TOUR, templateId, language, List.copyOf(imageIds), Map.of(), Map.of(), true,
                 "itinerary");
@@ -479,8 +479,8 @@ public class TourEditorService {
 
     @Transactional
     GalleryResult manageGallery(long id, TourLanguage language, String original, GalleryAction action,
-                                long imageId, String confirmation, Map<String, String> submittedFields,
-                                Map<Long, String> captions) {
+                                UUID imageId, String confirmation, Map<String, String> submittedFields,
+                                Map<UUID, String> captions) {
         var values = lockTranslationRevision(id, language, original);
         return inlineImages.manageGallery(TOUR, id, language, action, imageId, confirmation, original,
                 submittedFields, captions, () -> translations.findByTemplateIdOrderByLanguage(id).stream()
@@ -503,7 +503,7 @@ public class TourEditorService {
 
     @Transactional
     InlineImageService.BodyReplacementResult replaceBodyImage(long id, TourLanguage language, String original,
-                                                              long imageId, String expectedContextRevision,
+                                                              UUID imageId, String expectedContextRevision,
                                                               PreparedImage prepared,
                                                               Map<TourLanguage, BodyReplacementForm.ReviewText> review) {
         lockTemplate(id);

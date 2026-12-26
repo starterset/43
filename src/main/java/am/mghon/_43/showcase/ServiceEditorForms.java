@@ -33,8 +33,8 @@ final class ServiceEditorForms {
     }
 
     record Translation(String title, String summary, String description, String callToAction,
-                       Map<Long, String> inlineAltTexts, Map<Long, String> inlineCaptions,
-                       Map<Long, String> captionConflictChoices,
+                       Map<UUID, String> inlineAltTexts, Map<UUID, String> inlineCaptions,
+                       Map<UUID, String> captionConflictChoices,
                        @NotBlank(message = "{editor.validation.required}") String revision) {
         Translation {
             inlineAltTexts = inlineAltTexts == null ? Map.of() : inlineAltTexts;
@@ -51,7 +51,7 @@ final class ServiceEditorForms {
         }
 
         Translation(String title, String summary, String description, String callToAction,
-                    Map<Long, String> inlineAltTexts, Map<Long, String> inlineCaptions, String revision) {
+                    Map<UUID, String> inlineAltTexts, Map<UUID, String> inlineCaptions, String revision) {
             this(title, summary, description, callToAction, inlineAltTexts, inlineCaptions, Map.of(), revision);
         }
     }

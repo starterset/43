@@ -13,6 +13,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.security.Principal;
 import java.util.Arrays;
 import java.util.Optional;
+import java.util.UUID;
 
 @RestController
 class MediaController {
@@ -32,10 +33,13 @@ class MediaController {
 
     private static Optional<MediaService.VariantMetadata> resolve(String id, String kind, VariantLookup lookup) {
         try {
-            long imageId = Long.parseLong(id);
+            UUID publicId = UUID.fromString(id);
+            if (!publicId.toString().equalsIgnoreCase(id)) {
+                return Optional.empty();
+            }
             return Arrays.stream(MediaVariantKind.values()).filter(value -> value.path().equals(kind)).findFirst()
-                    .flatMap(value -> lookup.find(imageId, value));
-        } catch (NumberFormatException error) {
+                    .flatMap(value -> lookup.find(publicId, value));
+        } catch (IllegalArgumentException error) {
             return Optional.empty();
         }
     }
@@ -47,8 +51,8 @@ class MediaController {
     @GetMapping(MediaUrls.PUBLIC_ROOT + "/{id}/{kind}/{digest}.jpg")
     ResponseEntity<byte[]> publicMedia(@PathVariable String id, @PathVariable String kind, @PathVariable String digest,
                                        HttpServletRequest request, HttpServletResponse response) {
-        var variant = resolve(id, kind, (imageId, variantKind) -> media.publicVariant(imageId, variantKind, digest)
-                .or(() -> inlineImages.publicVariant(imageId, variantKind, digest)));
+        var variant = resolve(id, kind, (publicId, variantKind) -> media.publicVariant(publicId, variantKind, digest)
+                .or(() -> inlineImages.publicVariant(publicId, variantKind, digest)));
         if (variant.isEmpty()) {
             return missing();
         }
@@ -113,6 +117,6 @@ class MediaController {
     }
 
     private interface VariantLookup {
-        Optional<MediaService.VariantMetadata> find(long id, MediaVariantKind kind);
+        Optional<MediaService.VariantMetadata> find(UUID publicId, MediaVariantKind kind);
     }
 }

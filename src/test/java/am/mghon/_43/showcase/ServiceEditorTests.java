@@ -290,7 +290,8 @@ class ServiceEditorTests {
         String otherTranslation = otherPath + "/translations/EN";
         long imageId = tx.execute(status -> media.addBodyImage(MediaService.CoverOwner.SERVICE, id(ownerPath), EN,
                 inlineImage(), "", null));
-        String body = "<p>Visa guidance.</p><p>[image:" + imageId + "]</p>";
+        UUID publicId = media.bodyImages(MediaService.CoverOwner.SERVICE, id(ownerPath), EN).getFirst().publicId();
+        String body = "<p>Visa guidance.</p><p>[image:" + publicId + "]</p>";
 
         mvc.perform(copy(otherTranslation, revision(otherTranslation), "description", body))
                 .andExpect(model().attribute("domainError", "editor.error.INVALID_VALUE"))
@@ -302,7 +303,7 @@ class ServiceEditorTests {
                 .andExpect(model().attribute("errorFields", List.of("description")));
 
         mvc.perform(copy(ownerTranslation, revision(ownerTranslation), "description", body)
-                        .param("inlineAltTexts[" + imageId + "]", "Visa document checklist"))
+                        .param("inlineAltTexts[" + publicId + "]", "Visa document checklist"))
                 .andExpect(redirectedUrl(ownerTranslation));
         changeStatus(ownerTranslation, "publish", "editor");
 

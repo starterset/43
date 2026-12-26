@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -17,12 +18,13 @@ class CoverResolverTests {
 
     private static CoverResolver.VariantCandidate variant(long ownerId, long imageId, MediaVariantKind kind,
                                                           int width, int height, int byteCount, int quality) {
-        return new CoverResolver.VariantCandidate(ownerId, imageId, kind, imageId + 1000,
+        UUID publicId = UUID.fromString("00000000-0000-4000-8000-%012d".formatted(imageId));
+        return new CoverResolver.VariantCandidate(ownerId, imageId, publicId, kind, imageId + 1000,
                 "digest-" + imageId, width, height, byteCount, quality, Instant.EPOCH);
     }
 
     private static String url(CoverResolver.VariantCandidate variant) {
-        return MediaUrls.PUBLIC_ROOT + "/" + variant.imageId() + "/" + variant.kind().path()
+        return MediaUrls.PUBLIC_ROOT + "/" + variant.publicId() + "/" + variant.kind().path()
                 + "/" + variant.digest() + ".jpg";
     }
 

@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 import static am.mghon._43.media.MediaVariantKind.INLINE;
 import static am.mghon._43.media.MediaVariantKind.INLINE_SMALL;
@@ -16,14 +17,15 @@ class InlineImageRendererTests {
 
     @Test
     void shouldChooseTheSmallerEqualWidthPreviewAndEscapeLocalizedText() {
-        var small = new MediaService.VariantMetadata(42, INLINE_SMALL, 10, "small-digest", 640, 400,
+        UUID publicId = UUID.fromString("6c81e592-51ba-4c54-9eb3-88e784f3e758");
+        var small = new MediaService.VariantMetadata(42, publicId, INLINE_SMALL, 10, "small-digest", 640, 400,
                 18_000, 75, Instant.EPOCH);
-        var large = new MediaService.VariantMetadata(42, INLINE, 11, "large-digest", 640, 400,
+        var large = new MediaService.VariantMetadata(42, publicId, INLINE, 11, "large-digest", 640, 400,
                 32_000, 85, Instant.EPOCH);
-        var image = new MediaService.BodyImage(42, 0, "source-digest", Instant.EPOCH,
+        var image = new MediaService.BodyImage(42, publicId, 0, "source-digest", Instant.EPOCH,
                 "A \"view\" <script>", "Snow & \"sun\" <script>alert(1)</script>", List.of(small, large));
 
-        var rendered = Jsoup.parseBodyFragment(renderer.render("<p>Story</p><p>[image:42]</p>", List.of(image)));
+        var rendered = Jsoup.parseBodyFragment(renderer.render("<p>Story</p><p>[image:" + publicId + "]</p>", List.of(image)));
         var figure = requireNonNull(rendered.selectFirst("figure"));
         var link = requireNonNull(figure.selectFirst("a"));
         var img = requireNonNull(figure.selectFirst("img"));

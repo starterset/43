@@ -105,6 +105,11 @@ class InlineMediaEditorTests {
                 .setParameter("id", articleId).getSingleResult();
     }
 
+    private UUID imagePublicId(long imageId) {
+        return entityManager.createQuery("select image.publicId from MediaImage image where image.id = :id", UUID.class)
+                .setParameter("id", imageId).getSingleResult();
+    }
+
     @BeforeEach
     void setUpEditor() {
         session = new MockHttpSession();
@@ -118,7 +123,12 @@ class InlineMediaEditorTests {
         Fixture fixture = createPublishedFixture();
         long imageId = fixture.imageIds().getFirst();
         long duplicateId = fixture.imageIds().getLast();
-        String oldDigest = media.articleBodyImages(fixture.articleId(), TourLanguage.EN).getFirst().sourceDigest();
+        var originalImage = media.articleBodyImages(fixture.articleId(), TourLanguage.EN).getFirst();
+        UUID publicImageId = originalImage.publicId();
+        String oldDigest = originalImage.sourceDigest();
+        String oldDeliveryUrl = originalImage.variants().stream()
+                .filter(variant -> variant.kind() == MediaVariantKind.INLINE_SMALL)
+                .findFirst().orElseThrow().publicUrl();
         Map<Long, String> pendingCaptions = pendingCaptions(fixture.imageIds());
 
         var duplicate = mvc.perform(replacementRequest(fixture, imageId, revision(fixture.english()), Color.GREEN,
@@ -157,7 +167,7 @@ class InlineMediaEditorTests {
                 .andExpect(status().isOk()).andReturn();
         var confirmedPage = Jsoup.parse(confirmed.getResponse().getContentAsString());
         assertThat(confirmedPage.text()).contains("The photograph was replaced");
-        assertThat(confirmedPage.select("input[name='inlineCaptions[" + imageId + "]']").val())
+        assertThat(confirmedPage.select("input[name='inlineCaptions[" + imagePublicId(imageId) + "]']").val())
                 .isEqualTo(pendingCaptions.get(imageId));
         assertThat(confirmedPage.select("[data-caption-conflict]")).hasSize(1);
 
@@ -165,16 +175,24 @@ class InlineMediaEditorTests {
         var armenianImages = media.articleBodyImages(fixture.articleId(), TourLanguage.HY);
         assertThat(englishImages).extracting(MediaService.BodyImage::imageId).contains(imageId, duplicateId);
         assertThat(englishImages.getFirst().imageId()).isEqualTo(imageId);
+        assertThat(englishImages.getFirst().publicId()).isEqualTo(publicImageId);
         assertThat(englishImages.getFirst().sourceDigest()).isNotEqualTo(oldDigest);
         assertThat(englishImages.getFirst().altText()).isEqualTo("Updated English alt");
         assertThat(englishImages.getFirst().caption()).isEqualTo("Reviewed English caption");
         assertThat(armenianImages.getFirst().imageId()).isEqualTo(imageId);
         assertThat(armenianImages.getFirst().altText()).isEqualTo("Updated Armenian alt");
         assertThat(armenianImages.getFirst().caption()).isEqualTo("Reviewed Armenian caption");
+        String newDeliveryUrl = englishImages.getFirst().variants().stream()
+                .filter(variant -> variant.kind() == MediaVariantKind.INLINE_SMALL)
+                .findFirst().orElseThrow().publicUrl();
+        assertThat(newDeliveryUrl).contains("/" + publicImageId + "/").isNotEqualTo(oldDeliveryUrl);
+        mvc.perform(get(oldDeliveryUrl)).andExpect(status().isNotFound());
+        mvc.perform(get(newDeliveryUrl)).andExpect(status().isOk());
         String savedBody = mvc.perform(get(fixture.english()).with(user(EDITOR)).session(session)
                         .locale(Locale.ENGLISH))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(savedBody).contains("[image:" + imageId + "]", "[image:" + duplicateId + "]");
+        assertThat(savedBody).contains("[image:" + imagePublicId(imageId) + "]",
+                "[image:" + imagePublicId(duplicateId) + "]");
 
         String revision = Jsoup.parse(confirmed.getResponse().getContentAsString())
                 .selectFirst("input[name=revision]").val();
@@ -230,17 +248,17 @@ class InlineMediaEditorTests {
                 .andExpect(status().isConflict()).andReturn();
         var refreshedState = captionConflicts.current(session, EDITOR, MediaService.CoverOwner.ARTICLE,
                 fixture.articleId(), TourLanguage.EN);
-        assertThat(refreshedState.conflicts().get(secondImage).choice()).as("second caption resolution")
+        assertThat(refreshedState.conflicts().get(imagePublicId(secondImage)).choice()).as("second caption resolution")
                 .isEqualTo("USE_REVIEWED");
         var stalePage = Jsoup.parse(stale.getResponse().getContentAsString());
         assertThat(stalePage.select("[data-caption-conflict]")).hasSize(2);
-        assertThat(stalePage.select("select[name='captionConflictChoices[" + firstImage + "]']").val())
+        assertThat(stalePage.select("select[name='captionConflictChoices[" + imagePublicId(firstImage) + "]']").val())
                 .isEmpty();
-        var reviewedChoice = stalePage.selectFirst("select[name='captionConflictChoices[" + secondImage + "]'] "
+        var reviewedChoice = stalePage.selectFirst("select[name='captionConflictChoices[" + imagePublicId(secondImage) + "]'] "
                 + "option[value=USE_REVIEWED]");
         assertThat(reviewedChoice).isNotNull();
         assertThat(reviewedChoice.hasAttr("selected")).isTrue();
-        assertThat(stalePage.select("input[name='inlineCaptions[" + firstImage + "]']").val())
+        assertThat(stalePage.select("input[name='inlineCaptions[" + imagePublicId(firstImage) + "]']").val())
                 .isEqualTo(pending.get(firstImage));
 
         String refreshedRevision = stalePage.selectFirst("input[name=revision]").val();
@@ -302,14 +320,16 @@ class InlineMediaEditorTests {
     private void saveImageReferences(String path, List<Long> imageIds, String title, TourLanguage language)
             throws Exception {
         String body = "<p>Article body</p>" + imageIds.stream()
-                .map(imageId -> "<p>[image:" + imageId + "]</p>").collect(java.util.stream.Collectors.joining());
+                .map(imageId -> "<p>[image:" + imagePublicId(imageId) + "]</p>")
+                .collect(java.util.stream.Collectors.joining());
         var request = submit(path).param("revision", revision(path)).param("title", title)
                 .param("summary", title + " summary").param("body", body);
         for (int index = 0; index < imageIds.size(); index++) {
             long imageId = imageIds.get(index);
+            UUID publicId = imagePublicId(imageId);
             String languageLabel = language == TourLanguage.EN ? "English" : "Armenian";
-            request.param("inlineAltTexts[" + imageId + "]", languageLabel + " alt " + (index + 1))
-                    .param("inlineCaptions[" + imageId + "]", languageLabel + " caption " + (index + 1));
+            request.param("inlineAltTexts[" + publicId + "]", languageLabel + " alt " + (index + 1))
+                    .param("inlineCaptions[" + publicId + "]", languageLabel + " caption " + (index + 1));
         }
         mvc.perform(request).andExpect(status().is3xxRedirection());
     }
@@ -335,8 +355,9 @@ class InlineMediaEditorTests {
                                                                       Map<TourLanguage, ReviewInput> review,
                                                                       MockHttpSession requestSession) throws Exception {
         String body = "<p>Article body</p>" + fixture.imageIds().stream()
-                .map(id -> "<p>[image:" + id + "]</p>").collect(java.util.stream.Collectors.joining());
-        var request = multipart(fixture.english() + "/media/" + imageId + "/replace")
+                .map(id -> "<p>[image:" + imagePublicId(id) + "]</p>")
+                .collect(java.util.stream.Collectors.joining());
+        var request = multipart(fixture.english() + "/media/" + imagePublicId(imageId) + "/replace")
                 .file(replacementFile("replacement.png", color)).param("revision", revision)
                 .param("title", "English story").param("summary", "English story summary")
                 .param("body", body).param("bodyReplacementAction", action)
@@ -344,9 +365,10 @@ class InlineMediaEditorTests {
                 .session(requestSession);
         for (int index = 0; index < fixture.imageIds().size(); index++) {
             long id = fixture.imageIds().get(index);
-            request.param("inlineAltTexts[" + id + "]", "English alt " + (index + 1));
+            UUID publicId = imagePublicId(id);
+            request.param("inlineAltTexts[" + publicId + "]", "English alt " + (index + 1));
             if (pendingCaptions.containsKey(id)) {
-                request.param("inlineCaptions[" + id + "]", pendingCaptions.get(id));
+                request.param("inlineCaptions[" + publicId + "]", pendingCaptions.get(id));
             }
         }
         if (token != null) {
@@ -377,18 +399,20 @@ class InlineMediaEditorTests {
                                                           Map<Long, String> captions, Map<Long, String> choices,
                                                           Map<Long, String> altTexts, MockHttpSession requestSession) {
         String body = "<p>Article body</p>" + fixture.imageIds().stream()
-                .map(id -> "<p>[image:" + id + "]</p>").collect(java.util.stream.Collectors.joining());
+                .map(id -> "<p>[image:" + imagePublicId(id) + "]</p>")
+                .collect(java.util.stream.Collectors.joining());
         var request = submit(fixture.english(), requestSession).param("revision", revision).param("title", title)
                 .param("summary", title + " summary").param("body", body);
         for (int index = 0; index < fixture.imageIds().size(); index++) {
             long imageId = fixture.imageIds().get(index);
-            request.param("inlineAltTexts[" + imageId + "]", altTexts != null && altTexts.containsKey(imageId)
+            UUID publicId = imagePublicId(imageId);
+            request.param("inlineAltTexts[" + publicId + "]", altTexts != null && altTexts.containsKey(imageId)
                     ? altTexts.get(imageId) : "English alt " + (index + 1));
             if (captions.containsKey(imageId)) {
-                request.param("inlineCaptions[" + imageId + "]", captions.get(imageId));
+                request.param("inlineCaptions[" + publicId + "]", captions.get(imageId));
             }
             if (choices.containsKey(imageId)) {
-                request.param("captionConflictChoices[" + imageId + "]", choices.get(imageId));
+                request.param("captionConflictChoices[" + publicId + "]", choices.get(imageId));
             }
         }
         return request;

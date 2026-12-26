@@ -106,6 +106,15 @@ public class MediaService {
                 .orElseThrow(() -> new CatalogEditException(CatalogEditException.Code.NOT_FOUND));
     }
 
+    public long requireBodyImage(CoverOwner owner, long ownerId, UUID publicId) {
+        return ownedBodyImage(owner, ownerId, publicId).map(image -> image.id)
+                .orElseThrow(() -> new CatalogEditException(CatalogEditException.Code.NOT_FOUND));
+    }
+
+    public Optional<UUID> imagePublicId(long imageId) {
+        return images.findById(imageId).map(MediaImage::publicId);
+    }
+
     @Transactional(propagation = Propagation.MANDATORY)
     public Map<TourLanguage, BodyText> replaceBodyImage(CoverOwner owner, long ownerId, long imageId,
                                                         MediaUpload.PreparedImage prepared,
@@ -245,12 +254,21 @@ public class MediaService {
                 .map(image -> bodyImage(image, language));
     }
 
+    public Optional<BodyImage> bodyImage(CoverOwner owner, long ownerId, UUID publicId, TourLanguage language) {
+        return ownedBodyImage(owner, ownerId, publicId).map(image -> bodyImage(image, language));
+    }
+
+    private Optional<MediaImage> ownedBodyImage(CoverOwner owner, long ownerId, UUID publicId) {
+        return images.findByPublicIdAndRole(publicId, MediaImage.Role.BODY)
+                .filter(image -> bodyOwner(image).filter(found -> found.equals(new BodyOwner(owner, ownerId))).isPresent());
+    }
+
     private BodyImage bodyImage(MediaImage image, TourLanguage language) {
         var localized = translations.findById(new MediaTranslation.Id(image.id, language));
         var bodyVariants = variants.findVariants(image.id).stream()
                 .filter(variant -> variant.kind() == MediaVariantKind.INLINE_SMALL
                         || variant.kind() == MediaVariantKind.INLINE).toList();
-        return new BodyImage(image.id, image.displayOrder, image.sourceSha256, image.modifiedAt,
+        return new BodyImage(image.id, image.publicId, image.displayOrder, image.sourceSha256, image.modifiedAt,
                 localized.map(text -> text.altText).orElse(""),
                 localized.map(text -> text.caption == null ? "" : text.caption).orElse(""), bodyVariants);
     }
@@ -283,6 +301,11 @@ public class MediaService {
                 .orElseThrow(() -> new CatalogEditException(CatalogEditException.Code.NOT_FOUND));
     }
 
+    public String bodyCaption(CoverOwner owner, long ownerId, UUID publicId, TourLanguage language) {
+        return bodyImage(owner, ownerId, publicId, language).map(BodyImage::caption)
+                .orElseThrow(() -> new CatalogEditException(CatalogEditException.Code.NOT_FOUND));
+    }
+
     public boolean ownsArticleBodyImage(long articleId, long imageId) {
         return ownsBodyImage(CoverOwner.ARTICLE, articleId, imageId);
     }
@@ -298,6 +321,10 @@ public class MediaService {
 
     public Optional<BodyOwner> bodyOwner(long imageId) {
         return images.findByIdAndRole(imageId, MediaImage.Role.BODY).flatMap(MediaService::bodyOwner);
+    }
+
+    public Optional<BodyOwner> bodyOwner(UUID publicId) {
+        return images.findByPublicIdAndRole(publicId, MediaImage.Role.BODY).flatMap(MediaService::bodyOwner);
     }
 
     private List<MediaImage> bodyImages(CoverOwner owner, long ownerId) {
@@ -467,23 +494,27 @@ public class MediaService {
     public record CoverText(TourLanguage language, String altText, String caption) {
     }
 
-    Optional<VariantMetadata> publicVariant(long id, MediaVariantKind kind, String digest) {
-        return variants.findPublic(id, kind, digest, MediaImage.Role.COVER, TranslationStatus.PUBLISHED);
+    Optional<VariantMetadata> publicVariant(UUID publicId, MediaVariantKind kind, String digest) {
+        return variants.findPublic(publicId, kind, digest, MediaImage.Role.COVER, TranslationStatus.PUBLISHED);
     }
 
-    Optional<VariantMetadata> publicBodyVariant(long id, MediaVariantKind kind, String digest) {
-        return variants.findPublic(id, kind, digest, MediaImage.Role.BODY, TranslationStatus.PUBLISHED);
+    Optional<VariantMetadata> publicBodyVariant(UUID publicId, MediaVariantKind kind, String digest) {
+        return variants.findPublic(publicId, kind, digest, MediaImage.Role.BODY, TranslationStatus.PUBLISHED);
     }
 
     Optional<VariantMetadata> preview(long id, MediaVariantKind kind) {
         return variants.findPreview(id, kind);
     }
 
+    Optional<VariantMetadata> preview(UUID publicId, MediaVariantKind kind) {
+        return variants.findPreview(publicId, kind);
+    }
+
     Optional<byte[]> read(VariantMetadata variant) {
         return storage.read(variant.imageId(), variant.kind(), variant.payloadId(), variant.digest());
     }
 
-    public record VariantMetadata(long imageId, MediaVariantKind kind, long payloadId, String digest,
+    public record VariantMetadata(long imageId, UUID publicId, MediaVariantKind kind, long payloadId, String digest,
                                   int width, int height, int byteCount, int quality, Instant modifiedAt) {
         public String publicUrl() {
             return MediaUrls.publicUrl(this);
@@ -497,7 +528,7 @@ public class MediaService {
     public record PublicCover(String src, int width, int height) {
     }
 
-    public record BodyImage(long imageId, int displayOrder, String sourceDigest, Instant modifiedAt,
+    public record BodyImage(long imageId, UUID publicId, int displayOrder, String sourceDigest, Instant modifiedAt,
                             String altText, String caption, List<VariantMetadata> variants) {
         public BodyImage {
             variants = List.copyOf(variants);
@@ -514,11 +545,11 @@ public class MediaService {
     private record LocalizedBodyText(String altText, String caption) {
     }
 
-    public record CoverCandidate(long ownerId, long imageId, MediaVariantKind kind, long payloadId,
+    public record CoverCandidate(long ownerId, long imageId, UUID publicId, MediaVariantKind kind, long payloadId,
                                  String digest, int width, int height, int byteCount, int quality,
                                  Instant modifiedAt) {
         PublicCover publicCover() {
-            var metadata = new VariantMetadata(imageId, kind, payloadId, digest, width, height,
+            var metadata = new VariantMetadata(imageId, publicId, kind, payloadId, digest, width, height,
                     byteCount, quality, modifiedAt);
             return new PublicCover(metadata.publicUrl(), width, height);
         }

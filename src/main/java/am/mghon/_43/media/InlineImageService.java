@@ -54,17 +54,21 @@ public class InlineImageService {
         return confirmations.previewUrl(token, editor);
     }
 
-    public BodyReplacementPreview reviewBodyReplacement(MediaService.CoverOwner owner, long ownerId, long imageId,
+    private static UploadOutcome error(int position, String filename, String messageKey, UUID duplicateImageId) {
+        return new UploadOutcome(position, filename, "error", messageKey, null, null, duplicateImageId, null);
+    }
+
+    public BodyReplacementPreview reviewBodyReplacement(MediaService.CoverOwner owner, long ownerId, UUID publicId,
                                                         BodyReplacementForm form, String editor, String revision,
                                                         Object formValues, List<GalleryField> publishedFields) {
         if ("cancel".equals(form.bodyReplacementAction())) {
             confirmations.discard(form.bodyReplacementConfirmation(), editor);
             return new BodyReplacementPreview(null, List.of(), null, null, null, 0, true);
         }
-        media.requireBodyImage(owner, ownerId, imageId);
-        List<ReplacementLanguage> languages = replacementLanguages(owner, ownerId, imageId, publishedFields,
+        long imageId = media.requireBodyImage(owner, ownerId, publicId);
+        List<ReplacementLanguage> languages = replacementLanguages(owner, ownerId, publicId, publishedFields,
                 form.bodyReplacementReview());
-        String contextRevision = replacementContextRevision(owner, ownerId, imageId, publishedFields);
+        String contextRevision = replacementContextRevision(owner, ownerId, publicId, publishedFields);
         var reviewed = languages.stream().map(language -> List.of(language.language(), language.altText(),
                 language.caption(), language.acknowledged())).toList();
         try {
@@ -79,7 +83,7 @@ public class InlineImageService {
         } catch (MediaService.DuplicateBodyImage error) {
             confirmations.discard(form.bodyReplacementConfirmation(), editor);
             return new BodyReplacementPreview(null, languages, contextRevision,
-                    "editor.blog.inline.duplicate", error.imageId(), 0, false);
+                    "editor.blog.inline.duplicate", media.imagePublicId(error.imageId()).orElse(null), 0, false);
         } catch (ImageUpload.InvalidImage error) {
             confirmations.discard(form.bodyReplacementConfirmation(), editor);
             return new BodyReplacementPreview(null, languages, contextRevision,
@@ -91,15 +95,21 @@ public class InlineImageService {
         }
     }
 
-    public ReplacementCommit replaceBodyImage(MediaService.CoverOwner owner, long ownerId, long imageId,
+    public void addArticleImage(long articleId, TourLanguage language, MediaUpload.PreparedImage prepared,
+                                String altText, String caption) {
+        media.addArticleBodyImage(articleId, language, prepared, altText, caption);
+    }
+
+    public ReplacementCommit replaceBodyImage(MediaService.CoverOwner owner, long ownerId, UUID publicId,
                                               String expectedContextRevision, MediaUpload.PreparedImage prepared,
                                               Map<TourLanguage, BodyReplacementForm.ReviewText> submittedReview,
                                               List<GalleryField> publishedFields) {
-        String currentContextRevision = replacementContextRevision(owner, ownerId, imageId, publishedFields);
+        long imageId = media.requireBodyImage(owner, ownerId, publicId);
+        String currentContextRevision = replacementContextRevision(owner, ownerId, publicId, publishedFields);
         if (!EditorRevision.matches(expectedContextRevision, currentContextRevision)) {
             throw new CatalogEditException(STALE_EDIT);
         }
-        var languages = replacementLanguages(owner, ownerId, imageId, publishedFields, submittedReview);
+        var languages = replacementLanguages(owner, ownerId, publicId, publishedFields, submittedReview);
         Set<TourLanguage> expectedLanguages = languages.stream().map(ReplacementLanguage::language)
                 .collect(Collectors.toSet());
         if (submittedReview == null || !submittedReview.keySet().equals(expectedLanguages)
@@ -120,22 +130,17 @@ public class InlineImageService {
         return new ReplacementCommit(previous, reviewed, media.bodyRevision(owner, ownerId));
     }
 
-    public void addArticleImage(long articleId, TourLanguage language, MediaUpload.PreparedImage prepared,
-                                String altText, String caption) {
-        media.addArticleBodyImage(articleId, language, prepared, altText, caption);
-    }
-
     private List<ReplacementLanguage> replacementLanguages(MediaService.CoverOwner owner, long ownerId,
-                                                           long imageId, List<GalleryField> publishedFields,
+                                                           UUID publicId, List<GalleryField> publishedFields,
                                                            Map<TourLanguage, BodyReplacementForm.ReviewText> submitted) {
         Map<TourLanguage, List<String>> affected = publishedFields.stream()
-                .filter(field -> ImageMarkers.references(RichText.sanitizeForRender(field.html()), imageId, false))
+                .filter(field -> ImageMarkers.references(RichText.sanitizeForRender(field.html()), publicId, false))
                 .collect(Collectors.groupingBy(GalleryField::language,
                         Collectors.mapping(GalleryField::name, Collectors.toList())));
         return affected.entrySet().stream()
                 .sorted(Map.Entry.comparingByKey(Comparator.comparing(TourLanguage::name)))
                 .map(entry -> {
-                    var stored = media.bodyImage(owner, ownerId, imageId, entry.getKey())
+                    var stored = media.bodyImage(owner, ownerId, publicId, entry.getKey())
                             .orElseThrow(() -> new CatalogEditException(CatalogEditException.Code.NOT_FOUND));
                     var review = submitted == null ? null : submitted.get(entry.getKey());
                     return new ReplacementLanguage(entry.getKey(), entry.getValue(),
@@ -145,33 +150,35 @@ public class InlineImageService {
                 }).toList();
     }
 
-    public String replacementContextRevision(MediaService.CoverOwner owner, long ownerId, long imageId,
+    public String replacementContextRevision(MediaService.CoverOwner owner, long ownerId, UUID publicId,
                                              List<GalleryField> publishedFields) {
         List<Object> references = publishedFields.stream()
-                .filter(field -> ImageMarkers.references(RichText.sanitizeForRender(field.html()), imageId, false))
+                .filter(field -> ImageMarkers.references(RichText.sanitizeForRender(field.html()), publicId, false))
                 .map(field -> (Object) List.of(field.language(), field.name(),
                         RichText.sanitizeForRender(field.html())))
                 .toList();
-        return EditorRevision.revision(owner, ownerId, imageId, media.bodyRevision(owner, ownerId), references);
+        return EditorRevision.revision(owner, ownerId, publicId, media.bodyRevision(owner, ownerId), references);
     }
 
-    public Map<MediaService.BodyCaptionKey, String> captionOverrides(InlineCaptionConflicts.State conflicts,
+    public Map<MediaService.BodyCaptionKey, String> captionOverrides(MediaService.CoverOwner owner, long ownerId,
+                                                                     InlineCaptionConflicts.State conflicts,
                                                                      TourLanguage language) {
         if (conflicts == null) {
             return Map.of();
         }
         return conflicts.conflicts().values().stream().collect(Collectors.toMap(
-                conflict -> new MediaService.BodyCaptionKey(conflict.imageId(), language),
+                conflict -> new MediaService.BodyCaptionKey(
+                        media.requireBodyImage(owner, ownerId, conflict.imageId()), language),
                 InlineCaptionConflicts.Conflict::reviewedCaption));
     }
 
-    public Map<Long, String> resolveCaptionConflicts(MediaService.CoverOwner owner, long ownerId,
+    public Map<UUID, String> resolveCaptionConflicts(MediaService.CoverOwner owner, long ownerId,
                                                      TourLanguage language, String originalRevision,
                                                      String currentRevision, String normalizedBodyRevision,
                                                      String revisionWithNormalizedBody,
                                                      InlineCaptionConflicts.State conflicts,
-                                                     Map<Long, String> captions, Map<Long, String> choices) {
-        Map<Long, String> pending = captions == null ? Map.of() : captions;
+                                                     Map<UUID, String> captions, Map<UUID, String> choices) {
+        Map<UUID, String> pending = captions == null ? Map.of() : captions;
         if (conflicts == null) {
             return pending;
         }
@@ -202,7 +209,7 @@ public class InlineImageService {
             throw new CatalogEditException(STALE_EDIT);
         }
         if (!EditorRevision.matches(currentRevision, originalRevision)) {
-            var latest = new LinkedHashMap<Long, String>();
+            var latest = new LinkedHashMap<UUID, String>();
             for (InlineCaptionConflicts.Conflict conflict : conflicts.conflicts().values()) {
                 String caption;
                 try {
@@ -222,23 +229,9 @@ public class InlineImageService {
         return resolved;
     }
 
-    public List<EditorImage> editorImages(long articleId, TourLanguage language, Map<Long, String> altOverrides,
-                                          Map<Long, String> captionOverrides) {
+    public List<EditorImage> editorImages(long articleId, TourLanguage language, Map<UUID, String> altOverrides,
+                                          Map<UUID, String> captionOverrides) {
         return editorImages(MediaService.CoverOwner.ARTICLE, articleId, language, altOverrides, captionOverrides);
-    }
-
-    public List<EditorImage> editorImages(MediaService.CoverOwner owner, long ownerId, TourLanguage language,
-                                          Map<Long, String> altOverrides, Map<Long, String> captionOverrides) {
-        return media.bodyImages(owner, ownerId, language).stream().map(image -> {
-            var preview = image.variants().stream()
-                    .filter(variant -> variant.kind() == MediaVariantKind.INLINE_SMALL).findFirst().orElseThrow();
-            String altText = altOverrides != null && altOverrides.containsKey(image.imageId())
-                    ? plainText(altOverrides.get(image.imageId())) : image.altText();
-            String caption = captionOverrides != null && captionOverrides.containsKey(image.imageId())
-                    ? plainText(captionOverrides.get(image.imageId())) : image.caption();
-            return new EditorImage(image.imageId(), "[image:" + image.imageId() + "]", preview.previewUrl(),
-                    preview.width(), preview.height(), altText, caption, !ImageMarkers.hasVisibleText(altText));
-        }).toList();
     }
 
     public static int confirmationPosition(List<String> positions, int index, int fallback) {
@@ -261,8 +254,18 @@ public class InlineImageService {
         return reviewUploads(files, tokens, List.of(), editor, articleId, revision, formValues, previewRequested, 0);
     }
 
-    private static UploadOutcome error(int position, String filename, String messageKey, Long duplicateImageId) {
-        return new UploadOutcome(position, filename, "error", messageKey, null, null, duplicateImageId, null);
+    public List<EditorImage> editorImages(MediaService.CoverOwner owner, long ownerId, TourLanguage language,
+                                          Map<UUID, String> altOverrides, Map<UUID, String> captionOverrides) {
+        return media.bodyImages(owner, ownerId, language).stream().map(image -> {
+            var preview = image.variants().stream()
+                    .filter(variant -> variant.kind() == MediaVariantKind.INLINE_SMALL).findFirst().orElseThrow();
+            String altText = altOverrides != null && altOverrides.containsKey(image.publicId())
+                    ? plainText(altOverrides.get(image.publicId())) : image.altText();
+            String caption = captionOverrides != null && captionOverrides.containsKey(image.publicId())
+                    ? plainText(captionOverrides.get(image.publicId())) : image.caption();
+            return new EditorImage(image.imageId(), image.publicId(), "[image:" + image.publicId() + "]", preview.previewUrl(),
+                    preview.width(), preview.height(), altText, caption, !ImageMarkers.hasVisibleText(altText));
+        }).toList();
     }
 
     public BatchReview reviewUploads(List<MultipartFile> files, List<String> tokens, List<String> positions,
@@ -330,7 +333,8 @@ public class InlineImageService {
                 results.add(error(position, filename, "editor.blog.inline.duplicate", null));
             } catch (MediaService.DuplicateBodyImage error) {
                 discardSubmitted(token, editor);
-                results.add(error(position, filename, "editor.blog.inline.duplicate", error.imageId()));
+                results.add(error(position, filename, "editor.blog.inline.duplicate",
+                        media.imagePublicId(error.imageId()).orElse(null)));
             } catch (ImageUpload.InvalidImage error) {
                 discardSubmitted(token, editor);
                 results.add(error(position, filename, "editor.blog.inline." + error.reason(), null));
@@ -380,11 +384,12 @@ public class InlineImageService {
     }
 
     public GalleryResult manageGallery(MediaService.CoverOwner owner, long ownerId, TourLanguage language,
-                                       GalleryAction action, long imageId, String confirmation, String currentRevision,
-                                       Map<String, String> submittedFields, Map<Long, String> captions,
+                                       GalleryAction action, UUID publicId, String confirmation, String currentRevision,
+                                       Map<String, String> submittedFields, Map<UUID, String> captions,
                                        Supplier<List<GalleryField>> savedFields, Supplier<String> updatedRevision) {
-        var image = media.bodyImage(owner, ownerId, imageId, language)
+        var image = media.bodyImage(owner, ownerId, publicId, language)
                 .orElseThrow(() -> new CatalogEditException(CatalogEditException.Code.NOT_FOUND));
+        long imageId = image.imageId();
         if (action == GalleryAction.CANCEL) {
             return new GalleryResult(currentRevision, null, List.of(), false, false);
         }
@@ -394,26 +399,26 @@ public class InlineImageService {
         }
         List<GalleryReference> references = new ArrayList<>();
         submittedFields.forEach((field, html) -> {
-            if (ImageMarkers.references(RichText.sanitizeForRender(html), imageId, true)) {
+            if (ImageMarkers.references(RichText.sanitizeForRender(html), publicId, true)) {
                 references.add(new GalleryReference(language, field, true));
             }
         });
         savedFields.get().stream()
-                .filter(field -> ImageMarkers.references(RichText.sanitizeForRender(field.html()), imageId, false))
+                .filter(field -> ImageMarkers.references(RichText.sanitizeForRender(field.html()), publicId, false))
                 .map(field -> new GalleryReference(field.language(), field.name(), false))
                 .forEach(references::add);
         if (!references.isEmpty()) {
             return new GalleryResult(currentRevision, null, references, false, false);
         }
-        boolean pendingCaption = captions != null && captions.containsKey(imageId)
-                && !plainText(captions.get(imageId)).equals(image.caption());
-        String expectedConfirmation = EditorRevision.revision(owner, ownerId, language, imageId, currentRevision,
+        boolean pendingCaption = captions != null && captions.containsKey(publicId)
+                && !plainText(captions.get(publicId)).equals(image.caption());
+        String expectedConfirmation = EditorRevision.revision(owner, ownerId, language, publicId, currentRevision,
                 pendingCaption);
         if (action == GalleryAction.DELETE) {
             return new GalleryResult(currentRevision, expectedConfirmation, List.of(), pendingCaption, false);
         }
         if (!EditorRevision.matches(confirmation, expectedConfirmation)) {
-            String previousCaptionState = EditorRevision.revision(owner, ownerId, language, imageId, currentRevision,
+            String previousCaptionState = EditorRevision.revision(owner, ownerId, language, publicId, currentRevision,
                     !pendingCaption);
             if (EditorRevision.matches(confirmation, previousCaptionState)) {
                 return new GalleryResult(currentRevision, expectedConfirmation, List.of(), pendingCaption, false);
@@ -424,9 +429,9 @@ public class InlineImageService {
         return new GalleryResult(updatedRevision.get(), null, List.of(), false, true);
     }
 
-    public Optional<MediaService.VariantMetadata> publicVariant(long imageId, MediaVariantKind kind,
+    public Optional<MediaService.VariantMetadata> publicVariant(UUID publicId, MediaVariantKind kind,
                                                                 String digest) {
-        Optional<MediaService.BodyOwner> owner = media.bodyOwner(imageId);
+        Optional<MediaService.BodyOwner> owner = media.bodyOwner(publicId);
         if (owner.isEmpty()) {
             return Optional.empty();
         }
@@ -440,12 +445,12 @@ public class InlineImageService {
         boolean referenced = publishedFields.stream().anyMatch(body -> {
             String safeBody = RichText.sanitizeForRender(body);
             try {
-                return ImageMarkers.parse(safeBody, "body").imageIds().contains(imageId);
+                return ImageMarkers.parse(safeBody, "body").imageIds().contains(publicId);
             } catch (CatalogEditException ignored) {
                 return false;
             }
         });
-        return referenced ? media.publicBodyVariant(imageId, kind, digest) : Optional.empty();
+        return referenced ? media.publicBodyVariant(publicId, kind, digest) : Optional.empty();
     }
 
     public enum GalleryAction {
@@ -462,12 +467,11 @@ public class InlineImageService {
         }
     }
 
-    public record BodyReplacementPreview(Review review, List<ReplacementLanguage> languages,
-                                         String contextRevision, String errorKey, Long duplicateImageId,
-                                         int retryAfterSeconds, boolean cancelled) {
-        public BodyReplacementPreview {
-            languages = List.copyOf(languages);
-        }
+    public void validateArticleBody(long articleId, TourLanguage language, List<UUID> imageIds,
+                                    Map<UUID, String> submittedAltTexts, Map<UUID, String> submittedCaptions,
+                                    boolean requireAltText) {
+        validateBody(MediaService.CoverOwner.ARTICLE, articleId, language, imageIds, submittedAltTexts,
+                submittedCaptions, requireAltText, "body");
     }
 
     public record ReplacementCommit(Map<TourLanguage, MediaService.BodyText> previous,
@@ -481,22 +485,36 @@ public class InlineImageService {
     public record BodyReplacementResult(String revision, ReplacementCommit commit) {
     }
 
-    public static final class StaleCaptionConflictsException extends RuntimeException {
-        private final Map<Long, String> latestCaptions;
-        private final Map<Long, String> submittedCaptions;
-
-        public StaleCaptionConflictsException(Map<Long, String> latestCaptions,
-                                              Map<Long, String> submittedCaptions) {
-            this.latestCaptions = Map.copyOf(latestCaptions);
-            this.submittedCaptions = Map.copyOf(submittedCaptions);
+    public void validateBody(MediaService.CoverOwner owner, long ownerId, TourLanguage language, List<UUID> imageIds,
+                             Map<UUID, String> submittedAltTexts, Map<UUID, String> submittedCaptions,
+                             boolean requireAltText, String field) {
+        var images = media.bodyImages(owner, ownerId, language);
+        Map<UUID, MediaService.BodyImage> byId = images.stream()
+                .collect(Collectors.toMap(MediaService.BodyImage::publicId, Function.identity()));
+        Map<UUID, String> updates = submittedAltTexts == null ? Map.of() : submittedAltTexts;
+        Map<UUID, String> captionUpdates = submittedCaptions == null ? Map.of() : submittedCaptions;
+        for (var entry : updates.entrySet()) {
+            MediaService.BodyImage image = byId.get(entry.getKey());
+            String altText = plainText(entry.getValue());
+            if (image == null || altText.length() > 250) {
+                throw new CatalogEditException(INVALID_VALUE, field);
+            }
         }
-
-        public Map<Long, String> latestCaptions() {
-            return latestCaptions;
+        for (var entry : captionUpdates.entrySet()) {
+            String caption = plainText(entry.getValue());
+            if (!byId.containsKey(entry.getKey()) || caption.length() > 500) {
+                throw new CatalogEditException(INVALID_VALUE, field);
+            }
         }
-
-        public Map<Long, String> submittedCaptions() {
-            return submittedCaptions;
+        for (UUID publicId : imageIds) {
+            MediaService.BodyImage image = byId.get(publicId);
+            if (image == null) {
+                throw new CatalogEditException(INVALID_VALUE, field);
+            }
+            String altText = updates.containsKey(publicId) ? plainText(updates.get(publicId)) : image.altText();
+            if (requireAltText && !ImageMarkers.hasVisibleText(altText)) {
+                throw new CatalogEditException(REQUIRED_FOR_PUBLICATION, field);
+            }
         }
     }
 
@@ -523,11 +541,74 @@ public class InlineImageService {
         }
     }
 
+    public void saveArticleText(long articleId, TourLanguage language, Map<UUID, String> altTexts,
+                                Map<UUID, String> captions) {
+        saveBodyText(MediaService.CoverOwner.ARTICLE, articleId, language, altTexts, captions, "body");
+    }
+
+    public record GalleryReference(TourLanguage language, String name, boolean submitted) {
+    }
+
+    public String articleRevision(long articleId) {
+        return media.articleBodyRevision(articleId);
+    }
+
+    public void saveBodyText(MediaService.CoverOwner owner, long ownerId, TourLanguage language,
+                             Map<UUID, String> altTexts, Map<UUID, String> captions, String field) {
+        media.saveBodyText(owner, ownerId, language, internalImageValues(owner, ownerId, language, altTexts, field),
+                internalImageValues(owner, ownerId, language, captions, field), field);
+    }
+
+    private Map<Long, String> internalImageValues(MediaService.CoverOwner owner, long ownerId, TourLanguage language,
+                                                  Map<UUID, String> values, String field) {
+        if (values == null || values.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, Long> imageIds = media.bodyImages(owner, ownerId, language).stream()
+                .collect(Collectors.toMap(MediaService.BodyImage::publicId, MediaService.BodyImage::imageId));
+        var internalValues = new LinkedHashMap<Long, String>();
+        values.forEach((publicId, value) -> {
+            Long imageId = imageIds.get(publicId);
+            if (imageId == null) {
+                throw new CatalogEditException(INVALID_VALUE, field);
+            }
+            internalValues.put(imageId, value);
+        });
+        return internalValues;
+    }
+
+    public record BodyReplacementPreview(Review review, List<ReplacementLanguage> languages,
+                                         String contextRevision, String errorKey, UUID duplicateImageId,
+                                         int retryAfterSeconds, boolean cancelled) {
+        public BodyReplacementPreview {
+            languages = List.copyOf(languages);
+        }
+    }
+
+    public static final class StaleCaptionConflictsException extends RuntimeException {
+        private final Map<UUID, String> latestCaptions;
+        private final Map<UUID, String> submittedCaptions;
+
+        public StaleCaptionConflictsException(Map<UUID, String> latestCaptions,
+                                              Map<UUID, String> submittedCaptions) {
+            this.latestCaptions = Map.copyOf(latestCaptions);
+            this.submittedCaptions = Map.copyOf(submittedCaptions);
+        }
+
+        public Map<UUID, String> latestCaptions() {
+            return latestCaptions;
+        }
+
+        public Map<UUID, String> submittedCaptions() {
+            return submittedCaptions;
+        }
+    }
+
     public record UploadOutcome(int position, String filename, String status, String messageKey, String previewUrl,
-                                String confirmation, Long duplicateImageId, MediaUpload.PreparedImage approved,
+                                String confirmation, UUID duplicateImageId, MediaUpload.PreparedImage approved,
                                 int confirmationPosition) {
         UploadOutcome(int position, String filename, String status, String messageKey, String previewUrl,
-                      String confirmation, Long duplicateImageId, MediaUpload.PreparedImage approved) {
+                      String confirmation, UUID duplicateImageId, MediaUpload.PreparedImage approved) {
             this(position, filename, status, messageKey, previewUrl, confirmation, duplicateImageId, approved, position);
         }
 
@@ -547,70 +628,13 @@ public class InlineImageService {
         }
     }
 
-    public record GalleryReference(TourLanguage language, String name, boolean submitted) {
-    }
-
-    public String articleRevision(long articleId) {
-        return media.articleBodyRevision(articleId);
-    }
-
-    public void validateArticleBody(long articleId, TourLanguage language, List<Long> imageIds,
-                                    Map<Long, String> submittedAltTexts, Map<Long, String> submittedCaptions,
-                                    boolean requireAltText) {
-        validateBody(MediaService.CoverOwner.ARTICLE, articleId, language, imageIds, submittedAltTexts,
-                submittedCaptions, requireAltText, "body");
-    }
-
-    public void validateBody(MediaService.CoverOwner owner, long ownerId, TourLanguage language, List<Long> imageIds,
-                             Map<Long, String> submittedAltTexts, Map<Long, String> submittedCaptions,
-                             boolean requireAltText, String field) {
-        var images = media.bodyImages(owner, ownerId, language);
-        Map<Long, MediaService.BodyImage> byId = images.stream()
-                .collect(Collectors.toMap(MediaService.BodyImage::imageId, Function.identity()));
-        Map<Long, String> updates = submittedAltTexts == null ? Map.of() : submittedAltTexts;
-        Map<Long, String> captionUpdates = submittedCaptions == null ? Map.of() : submittedCaptions;
-        for (var entry : updates.entrySet()) {
-            MediaService.BodyImage image = byId.get(entry.getKey());
-            String altText = plainText(entry.getValue());
-            if (image == null || altText.length() > 250) {
-                throw new CatalogEditException(INVALID_VALUE, field);
-            }
-        }
-        for (var entry : captionUpdates.entrySet()) {
-            String caption = plainText(entry.getValue());
-            if (!byId.containsKey(entry.getKey()) || caption.length() > 500) {
-                throw new CatalogEditException(INVALID_VALUE, field);
-            }
-        }
-        for (long imageId : imageIds) {
-            MediaService.BodyImage image = byId.get(imageId);
-            if (image == null) {
-                throw new CatalogEditException(INVALID_VALUE, field);
-            }
-            String altText = updates.containsKey(imageId) ? plainText(updates.get(imageId)) : image.altText();
-            if (requireAltText && !ImageMarkers.hasVisibleText(altText)) {
-                throw new CatalogEditException(REQUIRED_FOR_PUBLICATION, field);
-            }
-        }
-    }
-
-    public void saveArticleText(long articleId, TourLanguage language, Map<Long, String> altTexts,
-                                Map<Long, String> captions) {
-        saveBodyText(MediaService.CoverOwner.ARTICLE, articleId, language, altTexts, captions, "body");
-    }
-
-    public void saveBodyText(MediaService.CoverOwner owner, long ownerId, TourLanguage language,
-                             Map<Long, String> altTexts, Map<Long, String> captions, String field) {
-        media.saveBodyText(owner, ownerId, language, altTexts, captions, field);
-    }
-
     private static String plainText(String value) {
         return value == null ? "" : value.replace("\r\n", "\n").replace('\r', '\n');
     }
 
     public record GalleryResult(String revision, String confirmation, List<GalleryReference> references,
                                 boolean pendingCaption, boolean deleted) {
-        public Map<Long, String> retained(Map<Long, String> values, long imageId) {
+        public Map<UUID, String> retained(Map<UUID, String> values, UUID imageId) {
             if (!deleted || values == null) {
                 return values;
             }
@@ -636,7 +660,7 @@ public class InlineImageService {
         return renderer.render(sanitizedHtml, media.bodyImages(owner, ownerId, language));
     }
 
-    public record EditorImage(long imageId, String marker, String previewUrl, int width, int height, String altText,
-                              String caption, boolean altMissing) {
+    public record EditorImage(long imageId, UUID publicId, String marker, String previewUrl, int width, int height,
+                              String altText, String caption, boolean altMissing) {
     }
 }

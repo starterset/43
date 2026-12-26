@@ -3,6 +3,7 @@ package am.mghon._43.catalog;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -54,7 +55,7 @@ class TourItineraryTests {
 
     @Test
     void shouldOmitImageMarkersFromReadableAndCustomizedItineraries() {
-        String itinerary = "<p>Morning walk</p><p>[image:184]</p><p>[[lunch|Soup]]</p>";
+        String itinerary = "<p>Morning walk</p><p>[image:" + UUID.randomUUID() + "]</p><p>[[lunch|Soup]]</p>";
 
         assertThat(TourItinerary.activities(itinerary)).containsExactlyEntriesOf(Map.of("lunch", "Soup"));
         assertThat(TourItinerary.render(itinerary, Map.of("lunch", "Picnic")))

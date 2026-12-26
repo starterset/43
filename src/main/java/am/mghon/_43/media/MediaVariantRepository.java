@@ -8,6 +8,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 interface MediaVariantRepository extends JpaRepository<MediaVariant, Long> {
     @Modifying(flushAutomatically = true)
@@ -16,7 +17,7 @@ interface MediaVariantRepository extends JpaRepository<MediaVariant, Long> {
 
     String METADATA = """
             select new am.mghon._43.media.MediaService$VariantMetadata(
-                image.id, variant.kind, payload.id, payload.sha256, payload.width, payload.height,
+                image.id, image.publicId, variant.kind, payload.id, payload.sha256, payload.width, payload.height,
                 payload.byteCount, variant.quality, variant.modifiedAt)
             from MediaVariant variant join variant.image image join variant.payload payload
             """;
@@ -25,7 +26,7 @@ interface MediaVariantRepository extends JpaRepository<MediaVariant, Long> {
 
     @Query("""
             select new am.mghon._43.media.CoverResolver$VariantCandidate(
-                image.tourTemplateId, image.id, variant.kind, payload.id, payload.sha256,
+                image.tourTemplateId, image.id, image.publicId, variant.kind, payload.id, payload.sha256,
                 payload.width, payload.height, payload.byteCount, variant.quality, variant.modifiedAt)
             from MediaVariant variant join variant.image image join variant.payload payload
             where image.tourTemplateId in :ownerIds and image.role = :role and variant.kind in :kinds
@@ -36,7 +37,7 @@ interface MediaVariantRepository extends JpaRepository<MediaVariant, Long> {
 
     @Query("""
             select new am.mghon._43.media.CoverResolver$VariantCandidate(
-                image.countryId, image.id, variant.kind, payload.id, payload.sha256,
+                image.countryId, image.id, image.publicId, variant.kind, payload.id, payload.sha256,
                 payload.width, payload.height, payload.byteCount, variant.quality, variant.modifiedAt)
             from MediaVariant variant join variant.image image join variant.payload payload
             where image.countryId in :ownerIds and image.role = :role and variant.kind in :kinds
@@ -63,7 +64,7 @@ interface MediaVariantRepository extends JpaRepository<MediaVariant, Long> {
 
     @Query("""
             select new am.mghon._43.media.MediaService$CoverCandidate(
-                image.blogArticleId, image.id, variant.kind, payload.id, payload.sha256,
+                image.blogArticleId, image.id, image.publicId, variant.kind, payload.id, payload.sha256,
                 payload.width, payload.height, payload.byteCount, variant.quality, variant.modifiedAt)
             from MediaVariant variant join variant.image image join variant.payload payload
             where image.blogArticleId in :ownerIds and image.role = :role and variant.kind = :kind
@@ -75,7 +76,7 @@ interface MediaVariantRepository extends JpaRepository<MediaVariant, Long> {
 
     @Query("""
             select new am.mghon._43.media.MediaService$CoverCandidate(
-                image.serviceTemplateId, image.id, variant.kind, payload.id, payload.sha256,
+                image.serviceTemplateId, image.id, image.publicId, variant.kind, payload.id, payload.sha256,
                 payload.width, payload.height, payload.byteCount, variant.quality, variant.modifiedAt)
             from MediaVariant variant join variant.image image join variant.payload payload
             where image.serviceTemplateId in :ownerIds and image.role = :role and variant.kind = :kind
@@ -98,8 +99,11 @@ interface MediaVariantRepository extends JpaRepository<MediaVariant, Long> {
     @Query(METADATA + "where image.id = :id and variant.kind = :kind")
     Optional<MediaService.VariantMetadata> findPreview(long id, MediaVariantKind kind);
 
+    @Query(METADATA + "where image.publicId = :publicId and variant.kind = :kind")
+    Optional<MediaService.VariantMetadata> findPreview(UUID publicId, MediaVariantKind kind);
+
     @Query(METADATA + """
-            where image.id = :id and variant.kind = :kind and payload.sha256 = :digest
+            where image.publicId = :publicId and variant.kind = :kind and payload.sha256 = :digest
               and image.role = :role and (exists (
                   select 1 from BlogTranslation translation
                   where translation.article.id = image.blogArticleId and translation.status = :status
@@ -114,5 +118,5 @@ interface MediaVariantRepository extends JpaRepository<MediaVariant, Long> {
               ))
             """)
     Optional<MediaService.VariantMetadata> findPublic(
-            long id, MediaVariantKind kind, String digest, MediaImage.Role role, TranslationStatus status);
+            UUID publicId, MediaVariantKind kind, String digest, MediaImage.Role role, TranslationStatus status);
 }

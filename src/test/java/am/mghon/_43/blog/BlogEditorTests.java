@@ -158,7 +158,7 @@ class BlogEditorTests {
             "<p>&nbsp;</p>",
             "<p>&#160;</p>",
             "<p><strong> </strong><em><br></em></p>",
-            "<p>[image:1]</p>",
+            "<p>[image:6c81e592-51ba-4c54-9eb3-88e784f3e758]</p>",
             "<script>alert(1)</script>"
     })
     void shouldRejectVisuallyBlankRichTextBodyOnPublishRepublishAndPublishedSave(String blankHtml) {

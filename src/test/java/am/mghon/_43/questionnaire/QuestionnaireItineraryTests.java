@@ -20,7 +20,7 @@ class QuestionnaireItineraryTests {
         var messages = new StaticMessageSource();
         var itinerary = new QuestionnaireItinerary(new LevelBEstimateCalculator(), messages);
         var recommendation = new Recommendation(1, UUID.randomUUID(), TourLanguage.EN, "Forest tour",
-                "<p>Morning walk</p><p>[image:184]</p>",
+                "<p>Morning walk</p><p>[image:" + UUID.randomUUID() + "]</p>",
                 new Score(BigInteger.ONE, BigInteger.ONE), List.of(), Optional.empty());
 
         assertThat(itinerary.renderHtml(recommendation, List.of())).isEqualTo("<p>Morning walk</p>");

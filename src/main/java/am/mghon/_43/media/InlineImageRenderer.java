@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
 @Component
 public class InlineImageRenderer {
     private static final Logger LOGGER = LoggerFactory.getLogger(InlineImageRenderer.class);
-    private static final Pattern MARKER = Pattern.compile("\\[image:([1-9][0-9]*)]");
+    private static final Pattern MARKER = Pattern.compile("\\[image:([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})]");
 
     public String render(String sanitizedHtml, List<MediaService.BodyImage> images) {
         ImageMarkers.Parsed parsed;
@@ -24,8 +24,8 @@ public class InlineImageRenderer {
             LOGGER.warn("Omitting malformed inline image markers from editorial content");
             return ImageMarkers.removeMarkers(sanitizedHtml);
         }
-        Map<Long, MediaService.BodyImage> byId = new HashMap<>();
-        images.forEach(image -> byId.put(image.imageId(), image));
+        Map<UUID, MediaService.BodyImage> byId = new HashMap<>();
+        images.forEach(image -> byId.put(image.publicId(), image));
 
         var document = Jsoup.parseBodyFragment(sanitizedHtml);
         document.outputSettings().prettyPrint(false);
@@ -37,8 +37,8 @@ public class InlineImageRenderer {
             if (!marker.matches()) {
                 continue;
             }
-            long imageId = Long.parseLong(marker.group(1));
-            MediaService.BodyImage image = byId.get(imageId);
+            UUID publicId = UUID.fromString(marker.group(1));
+            MediaService.BodyImage image = byId.get(publicId);
             if (image == null || image.variants().isEmpty()) {
                 LOGGER.warn("Omitting unresolved inline image from editorial content");
                 paragraph.remove();

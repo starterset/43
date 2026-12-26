@@ -41,8 +41,8 @@
         try {
             const url = new URL(source.href, window.location.href);
             const match = url.origin === window.location.origin
-                ? url.pathname.match(/^\/media\/([1-9]\d*)\//) : null;
-            return match?.[1] ?? null;
+                ? url.pathname.match(/^\/media\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\//i) : null;
+            return match?.[1].toLowerCase() ?? null;
         } catch {
             return null;
         }
@@ -58,7 +58,7 @@
     }
 
     function fragmentImageId() {
-        return window.location.hash.match(/^#image-([1-9]\d*)$/)?.[1] ?? null;
+        return window.location.hash.match(/^#image-([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i)?.[1].toLowerCase() ?? null;
     }
 
     function lightboxState(state = window.history.state) {

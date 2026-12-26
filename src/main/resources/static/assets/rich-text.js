@@ -1,4 +1,8 @@
 (() => {
+    const UUID_PATTERN = "[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}";
+    const UUID = new RegExp(`^${UUID_PATTERN}$`, "i");
+    const IMAGE_MARKER = new RegExp(`^\\[image:(${UUID_PATTERN})\\]$`, "i");
+    const INLINE_CAPTION = new RegExp(`^inlineCaptions\\[(${UUID_PATTERN})\\]$`, "i");
     const ALLOWED_FORMATS = [
         "bold",
         "italic",
@@ -168,8 +172,8 @@
         const template = document.createElement("template");
         template.innerHTML = html;
         template.content.querySelectorAll("figure.ql-inline-image[data-image-id]").forEach((figure) => {
-            const imageId = figure.dataset.imageId;
-            if (!/^[1-9][0-9]*$/.test(imageId ?? "")) {
+            const imageId = UUID.exec(figure.dataset.imageId ?? "")?.[0].toLowerCase();
+            if (!imageId) {
                 return;
             }
             const marker = document.createElement("p");
@@ -216,11 +220,11 @@
                 || paragraph.firstChild.nodeType !== Node.TEXT_NODE) {
                 return;
             }
-            const marker = paragraph.textContent.trim().match(/^\[image:([1-9][0-9]*)\]$/);
+            const marker = IMAGE_MARKER.exec(paragraph.textContent.trim());
             if (!marker) {
                 return;
             }
-            const image = galleryImageValue(marker[1], container);
+            const image = galleryImageValue(marker[1].toLowerCase(), container);
             if (!image) {
                 return;
             }
@@ -772,9 +776,9 @@
         if (!input.closest("#inline-gallery")) {
             return;
         }
-        const match = input.name.match(/^inlineCaptions\[([1-9][0-9]*)\]$/);
+        const match = INLINE_CAPTION.exec(input.name);
         if (match) {
-            syncPreviewCaption(match[1], input.value);
+            syncPreviewCaption(match[1].toLowerCase(), input.value);
         }
     });
 

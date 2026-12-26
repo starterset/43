@@ -228,24 +228,24 @@ public class ServiceEditorService {
 
     @Transactional
     void saveTranslation(long id, TourLanguage language, String original, Copy copy,
-                         Map<Long, String> altTexts, Map<Long, String> captions) {
+                         Map<UUID, String> altTexts, Map<UUID, String> captions) {
         saveTranslation(id, language, original, copy, altTexts, captions, null, Map.of());
     }
 
     @Transactional
     void saveTranslation(long id, TourLanguage language, String original, Copy copy,
-                         Map<Long, String> altTexts, Map<Long, String> submittedCaptions,
-                         InlineCaptionConflicts.State captionConflicts, Map<Long, String> captionChoices) {
+                         Map<UUID, String> altTexts, Map<UUID, String> submittedCaptions,
+                         InlineCaptionConflicts.State captionConflicts, Map<UUID, String> captionChoices) {
         ServiceTemplate template = lockTemplate(id);
         var current = currentTranslation(id, language);
         var currentValues = current.map(TranslationValues::from);
         String currentRevision = translationRevision(id, currentValues);
-        Map<Long, String> captions = submittedCaptions;
+        Map<UUID, String> captions = submittedCaptions;
         if (captionConflicts == null) {
             requireOriginal(original, currentRevision);
         } else {
             String normalizedBodyRevision = media.bodyRevision(SERVICE, id,
-                    inlineImages.captionOverrides(captionConflicts, language));
+                    inlineImages.captionOverrides(SERVICE, id, captionConflicts, language));
             String normalizedRevision = translationRevision(id, currentValues, normalizedBodyRevision);
             captions = inlineImages.resolveCaptionConflicts(SERVICE, id, language, original, currentRevision,
                     normalizedBodyRevision, normalizedRevision, captionConflicts, submittedCaptions, captionChoices);
@@ -340,8 +340,8 @@ public class ServiceEditorService {
 
     @Transactional
     GalleryResult manageGallery(long id, TourLanguage language, String original, GalleryAction action,
-                                long imageId, String confirmation, Map<String, String> submittedFields,
-                                Map<Long, String> captions) {
+                                UUID imageId, String confirmation, Map<String, String> submittedFields,
+                                Map<UUID, String> captions) {
         lockTemplate(id);
         var values = currentTranslation(id, language).map(TranslationValues::from);
         String currentRevision = translationRevision(id, values);
@@ -363,7 +363,7 @@ public class ServiceEditorService {
 
     @Transactional
     InlineImageService.BodyReplacementResult replaceBodyImage(long id, TourLanguage language, String original,
-                                                              long imageId, String expectedContextRevision,
+                                                              UUID imageId, String expectedContextRevision,
                                                               PreparedImage prepared,
                                                               Map<TourLanguage, BodyReplacementForm.ReviewText> review) {
         lockTemplate(id);

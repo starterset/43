@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -53,7 +54,7 @@ public class CoverResolver {
     public record ResolvedCover(String src, int width, int height) {
     }
 
-    public record VariantCandidate(long ownerId, long imageId, MediaVariantKind kind, long payloadId,
+    public record VariantCandidate(long ownerId, long imageId, UUID publicId, MediaVariantKind kind, long payloadId,
                                    String digest, int width, int height, int byteCount, int quality,
                                    Instant modifiedAt) {
         ResolvedCover cover() {
@@ -61,7 +62,7 @@ public class CoverResolver {
         }
 
         MediaService.VariantMetadata metadata() {
-            return new MediaService.VariantMetadata(imageId, kind, payloadId, digest, width, height,
+            return new MediaService.VariantMetadata(imageId, publicId, kind, payloadId, digest, width, height,
                     byteCount, quality, modifiedAt);
         }
     }

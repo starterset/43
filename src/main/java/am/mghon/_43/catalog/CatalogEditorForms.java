@@ -96,8 +96,8 @@ final class CatalogEditorForms {
 
     public record TranslationForm(
             String title, String summary, String whomItSuits, String signatureExperience, String itinerary,
-            Map<Long, String> inlineAltTexts, Map<Long, String> inlineCaptions,
-            Map<Long, String> captionConflictChoices,
+            Map<UUID, String> inlineAltTexts, Map<UUID, String> inlineCaptions,
+            Map<UUID, String> captionConflictChoices,
             @NotBlank(message = "{editor.error.STALE_EDIT}") String revision) {
         public TranslationForm {
             inlineAltTexts = inlineAltTexts == null ? Map.of() : inlineAltTexts;
@@ -116,8 +116,8 @@ final class CatalogEditorForms {
         }
 
         public TranslationForm(String title, String summary, String whomItSuits, String signatureExperience,
-                               String itinerary, Map<Long, String> inlineAltTexts,
-                               Map<Long, String> inlineCaptions, String revision) {
+                               String itinerary, Map<UUID, String> inlineAltTexts,
+                               Map<UUID, String> inlineCaptions, String revision) {
             this(title, summary, whomItSuits, signatureExperience, itinerary,
                     inlineAltTexts, inlineCaptions, Map.of(), revision);
         }

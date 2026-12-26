@@ -489,7 +489,7 @@ class CatalogEditorController {
     }
 
     @PostMapping("/tours/{publicId}/translations/{language}/media/{imageId}/replace")
-    String replaceBodyImage(@PathVariable UUID publicId, @PathVariable TourLanguage language, @PathVariable long imageId,
+    String replaceBodyImage(@PathVariable UUID publicId, @PathVariable TourLanguage language, @PathVariable UUID imageId,
                             @Valid @ModelAttribute("form") TranslationForm form, BindingResult binding,
                             @Valid @ModelAttribute("bodyReplacement") BodyReplacementForm replacement,
                             BindingResult replacementBinding, Principal principal, HttpSession session,
@@ -532,7 +532,7 @@ class CatalogEditorController {
                             preview.contextRevision(), preview.review().approved(), replacement.bodyReplacementReview());
                     String savedRevision = translationRevision(id, queries.translation(id, language));
                     String savedBodyRevision = inlineImages.bodyRevision(MediaService.CoverOwner.TOUR, id);
-                    var changes = new LinkedHashMap<Long, InlineCaptionConflicts.CaptionChange>();
+                    var changes = new LinkedHashMap<UUID, InlineCaptionConflicts.CaptionChange>();
                     var previous = result.commit().previous().get(language);
                     var reviewed = result.commit().reviewed().get(language);
                     if (previous != null && reviewed != null) {
@@ -571,7 +571,7 @@ class CatalogEditorController {
     }
 
     @PostMapping("/tours/{publicId}/translations/{language}/gallery/{imageId}/{action}")
-    String manageGallery(@PathVariable UUID publicId, @PathVariable TourLanguage language, @PathVariable long imageId,
+    String manageGallery(@PathVariable UUID publicId, @PathVariable TourLanguage language, @PathVariable UUID imageId,
                          @PathVariable GalleryAction action, @ModelAttribute("form") TranslationForm form,
                          BindingResult binding, @RequestParam(required = false) String galleryConfirmation,
                          @RequestHeader(name = "HX-Request", defaultValue = "false") boolean htmx,

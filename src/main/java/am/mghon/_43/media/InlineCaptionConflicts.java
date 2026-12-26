@@ -6,6 +6,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 
 @Component
 public class InlineCaptionConflicts {
@@ -33,14 +34,14 @@ public class InlineCaptionConflicts {
     }
 
     public State updateInput(HttpSession session, String editor, MediaService.CoverOwner owner, long ownerId,
-                             TourLanguage language, Map<Long, String> captions, Map<Long, String> choices) {
+                             TourLanguage language, Map<UUID, String> captions, Map<UUID, String> choices) {
         synchronized (session) {
             Key key = new Key(editor, owner, ownerId, language);
             State current = states(session).get(key);
             if (current == null) {
                 return null;
             }
-            var updated = new LinkedHashMap<Long, Conflict>();
+            var updated = new LinkedHashMap<UUID, Conflict>();
             current.conflicts().forEach((imageId, conflict) -> updated.put(imageId, new Conflict(imageId,
                     captions != null && captions.containsKey(imageId) ? plainText(captions.get(imageId))
                             : conflict.pendingCaption(),
@@ -54,11 +55,11 @@ public class InlineCaptionConflicts {
 
     public State recordReplacement(HttpSession session, String editor, MediaService.CoverOwner owner, long ownerId,
                                    TourLanguage language, String revision, String bodyRevision,
-                                   Map<Long, CaptionChange> changedCaptions, Map<Long, String> pendingCaptions,
-                                   Map<Long, String> choices) {
+                                   Map<UUID, CaptionChange> changedCaptions, Map<UUID, String> pendingCaptions,
+                                   Map<UUID, String> choices) {
         synchronized (session) {
             Key key = new Key(editor, owner, ownerId, language);
-            var conflicts = new LinkedHashMap<Long, Conflict>();
+            var conflicts = new LinkedHashMap<UUID, Conflict>();
             State previous = states(session).get(key);
             if (previous != null) {
                 conflicts.putAll(previous.conflicts());
@@ -103,15 +104,15 @@ public class InlineCaptionConflicts {
 
     public State refresh(HttpSession session, String editor, MediaService.CoverOwner owner, long ownerId,
                          TourLanguage language, String revision, String bodyRevision,
-                         Map<Long, String> latestCaptions, Map<Long, String> pendingCaptions,
-                         Map<Long, String> choices) {
+                         Map<UUID, String> latestCaptions, Map<UUID, String> pendingCaptions,
+                         Map<UUID, String> choices) {
         synchronized (session) {
             Key key = new Key(editor, owner, ownerId, language);
             State current = states(session).get(key);
             if (current == null) {
                 return null;
             }
-            var updated = new LinkedHashMap<Long, Conflict>();
+            var updated = new LinkedHashMap<UUID, Conflict>();
             current.conflicts().forEach((imageId, conflict) -> {
                 boolean changed = latestCaptions.containsKey(imageId);
                 String pending = pendingCaptions != null && pendingCaptions.containsKey(imageId)
@@ -128,7 +129,7 @@ public class InlineCaptionConflicts {
     }
 
     public State removeImage(HttpSession session, String editor, MediaService.CoverOwner owner, long ownerId,
-                             TourLanguage language, long imageId, String revision, String bodyRevision) {
+                             TourLanguage language, UUID imageId, String revision, String bodyRevision) {
         synchronized (session) {
             Key key = new Key(editor, owner, ownerId, language);
             State current = states(session).get(key);
@@ -161,14 +162,14 @@ public class InlineCaptionConflicts {
         }
     }
 
-    public record Conflict(long imageId, String pendingCaption, String reviewedCaption, String choice) {
+    public record Conflict(UUID imageId, String pendingCaption, String reviewedCaption, String choice) {
         public Conflict {
             pendingCaption = plainText(pendingCaption);
             reviewedCaption = plainText(reviewedCaption);
         }
     }
 
-    public record State(String revision, String bodyRevision, Map<Long, Conflict> conflicts) {
+    public record State(String revision, String bodyRevision, Map<UUID, Conflict> conflicts) {
         public State {
             conflicts = Map.copyOf(conflicts);
         }

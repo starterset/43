@@ -306,10 +306,12 @@ class ServiceShowcaseTests {
                 inlineImage("c".repeat(64)), "Visa document checklist", "Keep documents together");
         long russianImageId = media.addBodyImage(MediaService.CoverOwner.SERVICE, visa.id(), RU,
                 inlineImage("7".repeat(64)), "Список документов", "Соберите документы вместе");
+        UUID imagePublicId = media.bodyImages(MediaService.CoverOwner.SERVICE, visa.id(), EN).getFirst().publicId();
+        UUID russianImagePublicId = media.imagePublicId(russianImageId).orElseThrow();
         translation.changeCopy(translation.title(), translation.summary(),
-                "<p>Prepare for the appointment.</p><p>[image:" + imageId + "]</p>", translation.callToAction());
+                "<p>Prepare for the appointment.</p><p>[image:" + imagePublicId + "]</p>", translation.callToAction());
         russian.changeCopy(russian.title(), russian.summary(),
-                "<p>Подготовьте документы.</p><p>[image:" + russianImageId + "]</p>", russian.callToAction());
+                "<p>Подготовьте документы.</p><p>[image:" + russianImagePublicId + "]</p>", russian.callToAction());
         media.addCover(MediaService.CoverOwner.SERVICE, visa.id(), coverImage("d".repeat(64)));
 
         var page = Jsoup.parse(mvc.perform(get("/services/{id}", visa.publicId()).param("lang", "en"))
@@ -318,8 +320,9 @@ class ServiceShowcaseTests {
 
         assertThat(links).hasSize(2);
         assertThat(links.get(0).attr("href")).contains("/detail/");
+        assertThat(links.get(0).attr("href")).contains("/" + media.serviceCover(visa.id()).orElseThrow().publicId() + "/");
         assertThat(links.get(1).attr("href")).contains("/inline/");
-        assertThat(links.get(1).attr("href")).startsWith("/media/");
+        assertThat(links.get(1).attr("href")).contains("/" + imagePublicId + "/").startsWith("/media/");
         assertThat(requireNonNull(links.get(1).selectFirst("img")).attr("alt"))
                 .isEqualTo("Visa document checklist");
         assertThat(requireNonNull(page.selectFirst("figure.rich-text-figure figcaption")).text())
@@ -461,8 +464,9 @@ class ServiceShowcaseTests {
                 "Visa document checklist", "Keep documents together");
         long unreferencedImageId = media.addBodyImage(MediaService.CoverOwner.SERVICE, visa.id(), EN, inlineImage("b".repeat(64)),
                 "Unreferenced photograph", null);
+        UUID imagePublicId = media.bodyImages(MediaService.CoverOwner.SERVICE, visa.id(), EN).getFirst().publicId();
         translation.changeCopy(translation.title(), translation.summary(),
-                "<p>Prepare for the appointment.</p><p>[image:" + imageId + "]</p>", translation.callToAction());
+                "<p>Prepare for the appointment.</p><p>[image:" + imagePublicId + "]</p>", translation.callToAction());
 
         String html = mvc.perform(get("/services/{id}", visa.publicId()).param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();

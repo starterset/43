@@ -247,7 +247,7 @@ class ServiceEditorController {
 
     @PostMapping(TRANSLATION_PATH + "/media/{imageId}/replace")
     String replaceBodyImage(@PathVariable("id") String reference, @PathVariable TourLanguage language,
-                            @PathVariable long imageId,
+                            @PathVariable UUID imageId,
                             @Valid @ModelAttribute("form") Translation form, BindingResult binding,
                             @Valid @ModelAttribute("bodyReplacement") BodyReplacementForm replacement,
                             BindingResult replacementBinding, Principal principal, HttpSession session,
@@ -292,7 +292,7 @@ class ServiceEditorController {
                             preview.contextRevision(), preview.review().approved(), replacement.bodyReplacementReview());
                     String savedRevision = editor.translationRevision(id, editor.translation(id, language));
                     String savedBodyRevision = inlineImages.bodyRevision(MediaService.CoverOwner.SERVICE, id);
-                    var changes = new LinkedHashMap<Long, InlineCaptionConflicts.CaptionChange>();
+                    var changes = new LinkedHashMap<UUID, InlineCaptionConflicts.CaptionChange>();
                     var previous = result.commit().previous().get(language);
                     var reviewed = result.commit().reviewed().get(language);
                     if (previous != null && reviewed != null) {
@@ -331,7 +331,7 @@ class ServiceEditorController {
 
     @PostMapping(TRANSLATION_PATH + "/gallery/{imageId}/{action}")
     String manageGallery(@PathVariable("id") String reference, @PathVariable TourLanguage language,
-                         @PathVariable long imageId,
+                         @PathVariable UUID imageId,
                          @PathVariable GalleryAction action, @ModelAttribute("form") Translation form,
                          BindingResult binding, @RequestParam(required = false) String galleryConfirmation,
                          @RequestHeader(name = "HX-Request", defaultValue = "false") boolean htmx,

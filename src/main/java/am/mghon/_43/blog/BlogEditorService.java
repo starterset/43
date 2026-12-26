@@ -250,29 +250,29 @@ public class BlogEditorService {
 
     @Transactional
     void saveTranslation(long id, TourLanguage language, String original, Copy copy,
-                         Map<Long, String> submittedAltTexts) {
+                         Map<UUID, String> submittedAltTexts) {
         saveTranslation(id, language, original, copy, submittedAltTexts, Map.of());
     }
 
     @Transactional
     void saveTranslation(long id, TourLanguage language, String original, Copy copy,
-                         Map<Long, String> submittedAltTexts, Map<Long, String> submittedCaptions) {
+                         Map<UUID, String> submittedAltTexts, Map<UUID, String> submittedCaptions) {
         saveTranslation(id, language, original, copy, submittedAltTexts, submittedCaptions, null, Map.of());
     }
 
     @Transactional
     void saveTranslation(long id, TourLanguage language, String original, Copy copy,
-                         Map<Long, String> submittedAltTexts, Map<Long, String> submittedCaptions,
-                         InlineCaptionConflicts.State captionConflicts, Map<Long, String> captionChoices) {
+                         Map<UUID, String> submittedAltTexts, Map<UUID, String> submittedCaptions,
+                         InlineCaptionConflicts.State captionConflicts, Map<UUID, String> captionChoices) {
         BlogArticle article = lockArticle(id);
         var current = currentTranslation(id, language);
         String currentRevision = translationRevision(id, current.map(TranslationValues::from));
-        Map<Long, String> captions = submittedCaptions;
+        Map<UUID, String> captions = submittedCaptions;
         if (captionConflicts == null) {
             requireOriginal(original, currentRevision);
         } else {
             String normalizedBodyRevision = media.bodyRevision(ARTICLE, id,
-                    inlineImages.captionOverrides(captionConflicts, language));
+                    inlineImages.captionOverrides(ARTICLE, id, captionConflicts, language));
             String normalizedRevision = translationRevision(id, current.map(TranslationValues::from),
                     normalizedBodyRevision);
             captions = inlineImages.resolveCaptionConflicts(ARTICLE, id, language, original, currentRevision,
@@ -401,8 +401,8 @@ public class BlogEditorService {
 
     @Transactional
     GalleryResult manageGallery(long id, TourLanguage language, String original, GalleryAction action,
-                                long imageId, String confirmation, Map<String, String> submittedFields,
-                                Map<Long, String> captions) {
+                                UUID imageId, String confirmation, Map<String, String> submittedFields,
+                                Map<UUID, String> captions) {
         lockArticle(id);
         var values = currentTranslation(id, language).map(TranslationValues::from);
         String currentRevision = translationRevision(id, values);
@@ -422,7 +422,7 @@ public class BlogEditorService {
 
     @Transactional
     InlineImageService.BodyReplacementResult replaceBodyImage(long id, TourLanguage language, String original,
-                                                              long imageId, String expectedContextRevision,
+                                                              UUID imageId, String expectedContextRevision,
                                                               PreparedImage prepared,
                                                               Map<TourLanguage, BodyReplacementForm.ReviewText> review) {
         lockArticle(id);

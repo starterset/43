@@ -5,6 +5,10 @@ import vm from "node:vm";
 
 const script = readFileSync(new URL("../../main/resources/static/assets/inline-lightbox.js", import.meta.url), "utf8");
 
+function publicImageId(value) {
+    return `00000000-0000-4000-8000-${String(value).padStart(12, "0")}`;
+}
+
 class FakeElement {
     constructor(name, tagName = "div") {
         this.name = name;
@@ -71,9 +75,12 @@ class FakeElement {
         this.parent.replaceImage(this, replacement);
     }
 
-    focus() {}
+    focus() {
+        this.focused = true;
+    }
 
-    select() {}
+    select() {
+    }
 }
 
 class FakeFigure extends FakeElement {
@@ -100,10 +107,12 @@ class FakeFigure extends FakeElement {
     }
 }
 
-function makeGallery(ids, connection = undefined) {
+function makeGallery(ids, connection = undefined,
+                     initialUrl = "https://example.test/services/00000000-0000-4000-8000-000000000001",
+                     initialState = null) {
     const sources = ids.map((id, index) => {
         const source = new FakeElement(`source-${id}`, "a");
-        source.href = `https://example.test/media/${id}/inline/`;
+        source.href = `https://example.test/media/${publicImageId(id)}/inline/`;
         source.matchesSelectors = ["a[data-gallery-image]"];
         source.thumbnail = new FakeElement(`thumbnail-${id}`, "img");
         source.thumbnail.alt = `Image ${id}`;
@@ -139,6 +148,7 @@ function makeGallery(ids, connection = undefined) {
     controls.previous.matchesSelectors = ["[data-gallery-previous]"];
     controls.next.matchesSelectors = ["[data-gallery-next]"];
     controls.shareStatus.dataset = {};
+    controls.shareStatus.dataset.copySuccess = "Copied.";
 
     const figure = new FakeFigure();
     const dialog = new FakeElement("dialog", "dialog");
@@ -167,7 +177,7 @@ function makeGallery(ids, connection = undefined) {
     })[selector] ?? null;
 
     const location = {
-        href: "https://example.test/services/1",
+        href: initialUrl,
         get origin() {
             return new URL(this.href).origin;
         },
@@ -176,34 +186,70 @@ function makeGallery(ids, connection = undefined) {
         }
     };
     const history = {
-        state: null,
+        state: initialState,
+        entries: [{state: initialState, href: initialUrl}],
+        index: 0,
         backCount: 0,
         pushState(state, _title, url) {
             this.state = state;
             location.href = String(url);
+            this.entries = this.entries.slice(0, this.index + 1);
+            this.entries.push({state, href: location.href});
+            this.index += 1;
         },
         replaceState(state, _title, url) {
             this.state = state;
             location.href = String(url);
+            this.entries[this.index] = {state, href: location.href};
         },
         back() {
             this.backCount += 1;
+            if (this.index > 0) {
+                this.index -= 1;
+                this.state = this.entries[this.index].state;
+                location.href = this.entries[this.index].href;
+                window.dispatch("popstate", {state: this.state});
+            }
+        },
+        forward() {
+            if (this.index < this.entries.length - 1) {
+                this.index += 1;
+                this.state = this.entries[this.index].state;
+                location.href = this.entries[this.index].href;
+                window.dispatch("popstate", {state: this.state});
+            }
         }
     };
+    const windowListeners = new Map();
     const window = {
         location,
         history,
         scrollY: 0,
-        addEventListener() {},
-        scrollTo() {}
+        scrolledTo: null,
+        addEventListener(type, listener) {
+            const listeners = windowListeners.get(type) ?? [];
+            listeners.push(listener);
+            windowListeners.set(type, listeners);
+        },
+        dispatch(type, details) {
+            for (const listener of windowListeners.get(type) ?? []) {
+                listener(details);
+            }
+        },
+        scrollTo(_x, y) {
+            this.scrolledTo = y;
+        }
     };
     const preloads = [];
+    const copied = [];
+
     class FakeImage extends FakeElement {
         constructor() {
             super("preload", "img");
             preloads.push(this);
         }
     }
+
     const document = {
         title: "Gallery",
         querySelector: selector => selector === "[data-image-gallery]" ? gallery : null,
@@ -213,7 +259,7 @@ function makeGallery(ids, connection = undefined) {
     vm.runInNewContext(script, {
         document,
         window,
-        navigator: {connection},
+        navigator: {connection, clipboard: {writeText: async text => copied.push(text)}},
         URL,
         Element: FakeElement,
         Image: FakeImage
@@ -230,16 +276,82 @@ function makeGallery(ids, connection = undefined) {
         previous: controls.previous,
         next: controls.next,
         history,
+        location,
+        history,
+        dialog,
         preloads,
+        copied,
+        shareLink: controls.shareLink,
+        shareStatus: controls.shareStatus,
         currentImage: () => figure.image,
         open(index = 0) {
             gallery.dispatch("click", {target: sources[index]});
         },
         click(control) {
             dialog.dispatch("click", {target: control});
+        },
+        share() {
+            controls.share.dispatch("click");
         }
     };
 }
+
+test("uses the public UUID in photo fragments and copy links", async () => {
+    const gallery = makeGallery([101]);
+    gallery.open();
+    const sharedUrl = `https://example.test/services/00000000-0000-4000-8000-000000000001#image-${publicImageId(101)}`;
+
+    assert.equal(gallery.location.hash, `#image-${publicImageId(101)}`);
+    assert.equal(gallery.shareLink.value, sharedUrl);
+
+    gallery.share();
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.deepEqual(gallery.copied, [sharedUrl]);
+    assert.equal(gallery.shareStatus.textContent, "Copied.");
+});
+
+test("restores the selected shared photo across reload, Back, and Forward", () => {
+    const firstId = publicImageId(101);
+    const secondId = publicImageId(102);
+    const gallery = makeGallery([101, 102], undefined,
+        `https://example.test/services/00000000-0000-4000-8000-000000000001#image-${firstId}`);
+
+    assert.equal(gallery.dialog.open, true);
+    assert.equal(gallery.position.textContent, "1 of 2");
+    assert.equal(gallery.history.entries.length, 2);
+    gallery.click(gallery.next);
+    assert.equal(gallery.location.hash, `#image-${secondId}`);
+    assert.equal(gallery.history.entries.length, 2);
+
+    gallery.history.back();
+    assert.equal(gallery.dialog.open, false);
+    assert.equal(gallery.location.hash, "");
+    assert.equal(gallery.sources[0].focused, true);
+
+    gallery.history.forward();
+    assert.equal(gallery.dialog.open, true);
+    assert.equal(gallery.position.textContent, "2 of 2");
+    assert.equal(gallery.location.hash, `#image-${secondId}`);
+    assert.equal(gallery.history.entries.length, 2);
+
+    const reloaded = makeGallery([101, 102], undefined, gallery.location.href, gallery.history.state);
+    assert.equal(reloaded.dialog.open, true);
+    assert.equal(reloaded.position.textContent, "2 of 2");
+    assert.equal(reloaded.history.entries.length, 1);
+});
+
+test("leaves missing and unrelated fragments on the surrounding page", () => {
+    const pageUrl = "https://example.test/services/00000000-0000-4000-8000-000000000001";
+    const missing = makeGallery([101], undefined, `${pageUrl}#image-${publicImageId(999)}`);
+    const unrelated = makeGallery([101], undefined, `${pageUrl}#services`);
+
+    assert.equal(missing.dialog.open, false);
+    assert.equal(missing.location.hash, `#image-${publicImageId(999)}`);
+    assert.equal(missing.currentImage().src, "");
+    assert.equal(unrelated.dialog.open, false);
+    assert.equal(unrelated.location.hash, "#services");
+});
 
 test("keeps position and navigation available when every gallery image fails", () => {
     const gallery = makeGallery([101, 102, 103]);
