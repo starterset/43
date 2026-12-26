@@ -158,14 +158,14 @@ class CatalogCoverEditorTests {
         var preview = mvc.perform(create(create, key, formId, file, "0").param("coverAction", "preview"))
                 .andExpect(status().isOk()).andReturn().getResponse();
         String firstToken = Jsoup.parse(preview.getContentAsString()).select("input[name=coverConfirmation]").val();
-        assertThat(firstToken).isNotBlank();
+        assertThat(firstToken).matches("[0-9a-f]{64}");
 
         var changedCrop = mvc.perform(create(create, key, formId, file)
                         .param("coverAction", "confirm").param("coverConfirmation", firstToken))
                 .andExpect(status().isOk()).andReturn().getResponse();
         var page = Jsoup.parse(changedCrop.getContentAsString());
         String token = page.select("input[name=coverConfirmation]").val();
-        assertThat(token).isNotBlank().isNotEqualTo(firstToken);
+        assertThat(token).matches("[0-9a-f]{64}").isNotEqualTo(firstToken);
         String previewUrl = page.select("[data-cover-preview] img").attr("src");
         assertThat(token).isNotBlank();
         var pending = mvc.perform(get(previewUrl).with(user("editor"))).andExpect(status().isOk())

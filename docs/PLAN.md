@@ -103,6 +103,19 @@ milestones and apply the [approved development reset](CONTRACT.md#database-basel
 5. Record the revision, migration and browser results and the JDK 25 `bash ./gradlew testClasses test check`
    outcome before starting S1.
 
+### Issue #42 verification evidence
+
+On 2026-12-26, the focused `ExternalIdentifierContractTest` and full `bash ./gradlew testClasses test check` run passed
+with JDK 25.0.4 against the PostgreSQL 17 Testcontainers baseline (`V1__baseline.sql`). The full run completed 963 tests
+with zero failures and zero skipped. These changes are uncommitted on top of revision `6512447`.
+
+The contract coverage follows public and staff links/forms in HY, EN and RU; scans rendered HTML and HTMX fragments for
+numeric resource references; checks retired routes, inline media UUID URLs, known-UUID role/CSRF checks, and rejected
+numeric questionnaire references without writes. It also checks standard/assisted inquiry-key structure and opaque
+cover-preview HMAC tokens. Existing inquiry integration tests verify UUID notification links and staff route
+authorization. Browser journeys with and without scripts were not run. Keep this milestone pending and do not start S1
+until browser evidence is recorded.
+
 ## Launch verification
 
 Complete the [frontend acceptance checks](frontend/README.md#acceptance) in slice order. Use the [contract](CONTRACT.md)
