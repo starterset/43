@@ -1,28 +1,70 @@
 <!doctype html>
 <html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
-<head th:replace="~{layout :: head(#{staff.login})}"></head>
-<body class="design-body surface-alabaster">
-<th:block th:replace="~{layout :: header('/staff/login', 'main-content')}"></th:block>
-<main class="design-container staff-main staff-login" id="main-content" tabindex="-1">
-    <form class="design-card surface-white space-y-5" method="post"
-          th:action="@{/staff/login}" th:with="failed=${param.error != null}">
-        <h1 class="display-heading text-section-title" th:text="#{staff.login}"></h1>
-        <p class="editor-error" id="staff-login-error" role="alert"
-           th:if="${failed}" th:text="#{staff.login.error}"></p>
-        <label class="block font-semibold">
-            <span th:text="#{staff.username}"></span>
-            <input autocomplete="username"
-                   class="field field-design mt-1" name="username" required
-                   th:attr="aria-describedby=${failed ? 'staff-login-error' : null}" type="text">
-        </label>
-        <label class="block font-semibold">
-            <span th:text="#{staff.password}"></span>
-            <input autocomplete="current-password"
-                   class="field field-design mt-1" name="password" required type="password">
-        </label>
-        <button class="button-ember w-full" th:text="#{staff.login}" type="submit"></button>
-    </form>
+<head th:replace="~{staff/auth-layout :: head(#{staff.login})}"></head>
+<body class="staff-shell staff-auth-shell">
+<a class="staff-auth-skip" href="#staff-auth-main" th:text="#{nav.skipToContent}"></a>
+<header class="staff-auth-topbar">
+    <div class="staff-auth-topbar-inner">
+        <a class="staff-auth-brand" th:href="@{/staff/login}" th:text="#{staff.brand}"></a>
+        <div class="staff-auth-controls">
+            <a class="staff-auth-public-site" th:href="@{/(lang=${#locale.language})}"
+               th:text="#{staff.viewSite}"></a>
+            <div class="staff-auth-language" id="staff-auth-language" role="group"
+                 th:aria-label="#{staff.uiLanguage}">
+                <span class="staff-auth-language-label" th:text="#{staff.uiLanguage}"></span>
+                <a hreflang="hy" lang="hy" th:aria-current="${#locale.language == 'hy'} ? 'true' : null"
+                   th:href="@{/staff/login(lang='hy')}" th:title="#{language.hy}">ՀԱՅ</a>
+                <a hreflang="en" lang="en" th:aria-current="${#locale.language == 'en'} ? 'true' : null"
+                   th:href="@{/staff/login(lang='en')}" th:title="#{language.en}">EN</a>
+                <a hreflang="ru" lang="ru" th:aria-current="${#locale.language == 'ru'} ? 'true' : null"
+                   th:href="@{/staff/login(lang='ru')}" th:title="#{language.ru}">РУ</a>
+            </div>
+        </div>
+    </div>
+</header>
+<main class="staff-auth-main" id="staff-auth-main" tabindex="-1">
+    <section aria-labelledby="staff-auth-title" class="staff-auth-card">
+        <h1 id="staff-auth-title" th:text="#{staff.login}"></h1>
+        <p class="staff-auth-notice staff-auth-notice--success" id="staff-auth-logout" role="status"
+           th:if="${param.logout != null and param.expired == null and param.error == null}"
+           th:text="#{staff.login.logout}"></p>
+        <p class="staff-auth-notice staff-auth-notice--expired" id="staff-auth-expired" role="alert"
+           th:if="${param.expired != null}"
+           th:text="#{staff.login.expired}"></p>
+        <form class="staff-auth-form" method="post" th:action="@{/staff/login}"
+              th:with="failed=${param.error != null and param.logout == null and param.expired == null}">
+            <p class="staff-auth-notice staff-auth-notice--error" id="staff-login-error" role="alert"
+               th:if="${failed}" th:text="#{staff.login.error}"></p>
+            <label class="staff-auth-field" for="staff-username">
+                <span th:text="#{staff.username}"></span>
+                <input autocomplete="username" id="staff-username" name="username" required
+                       th:attr="aria-describedby=${failed ? 'staff-login-error' : null},aria-invalid=${failed ? 'true' : null}"
+                       type="text">
+            </label>
+            <label class="staff-auth-field" for="staff-password">
+                <span th:text="#{staff.password}"></span>
+                <span class="staff-auth-password-control">
+                    <input autocomplete="current-password" id="staff-password" name="password" required
+                           th:attr="aria-describedby=${failed ? 'staff-login-error' : null},aria-invalid=${failed ? 'true' : null}"
+                           type="password">
+                    <button aria-controls="staff-password" aria-pressed="false" class="staff-auth-password-toggle"
+                            id="staff-password-toggle"
+                            data-password-toggle hidden th:attr="data-show-label=#{staff.password.show},data-hide-label=#{staff.password.hide}"
+                            type="button">
+                        <svg aria-hidden="true" fill="none" focusable="false" height="20" stroke="currentColor"
+                             stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75"
+                             viewBox="0 0 24 24" width="20">
+                            <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"></path>
+                            <circle cx="12" cy="12" r="3"></circle>
+                        </svg>
+                        <span class="staff-auth-sr-only" data-password-toggle-label
+                              th:text="#{staff.password.show}"></span>
+                    </button>
+                </span>
+            </label>
+            <button class="btn-primary staff-auth-submit" th:text="#{staff.login}" type="submit"></button>
+        </form>
+    </section>
 </main>
-<footer th:replace="~{layout :: publicFooter}"></footer>
 </body>
 </html>

@@ -1,0 +1,10 @@
+<!doctype html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:fragment="head(title)">
+    <meta charset="utf-8">
+    <meta content="width=device-width, initial-scale=1" name="viewport">
+    <title th:text="${title}"></title>
+    <link rel="stylesheet" th:href="@{/assets/tailwind.css}">
+    <script defer th:src="@{/assets/staff-auth.js}"></script>
+</head>
+</html>

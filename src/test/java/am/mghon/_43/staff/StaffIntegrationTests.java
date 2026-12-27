@@ -163,7 +163,7 @@ class StaffIntegrationTests {
         mvc.perform(get("/staff/editor/test").session(session)).andExpect(status().is(editor ? 200 : 403));
         mvc.perform(get("/staff/agent/test").session(session)).andExpect(status().is(agent ? 200 : 403));
         mvc.perform(post("/staff/logout").session(session).with(csrf()))
-                .andExpect(redirectedUrl("/")).andExpect(unauthenticated());
+                .andExpect(redirectedUrl("/staff/login?logout")).andExpect(unauthenticated());
     }
 
     @ParameterizedTest
@@ -238,7 +238,8 @@ class StaffIntegrationTests {
                 ".staff-shell [data-status=CLAIMED]", ".staff-shell [data-status=CONTACTED]",
                 ".staff-shell [data-status=BOOKED]", ".staff-shell [data-status=DECLINED]",
                 ".staff-shell [data-status=WITHDRAWN]", "--staff-status-declined-surface:#fee2e2",
-                "min-inline-size:2.75rem", "outline:3px solid var(--staff-focus)");
+                ".staff-shell.staff-auth-shell{", ".staff-shell .staff-auth-password-toggle[hidden]{",
+                "min-block-size:2.75rem", "min-inline-size:2.75rem", "outline:3px solid var(--staff-focus)");
     }
 
     @Test
@@ -344,15 +345,97 @@ class StaffIntegrationTests {
     void shouldRenderFailedLoginOnlyAfterAnAuthenticationFailure() throws Exception {
         String loginPage = mvc.perform(get("/staff/login").param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var loginDocument = Jsoup.parse(loginPage);
+        assertThat(loginDocument.select(".site-header, .site-tailor-link, .site-footer")).isEmpty();
+        assertThat(loginDocument.select(".staff-auth-public-site").attr("href")).isEqualTo("/?lang=en");
+        assertThat(loginDocument.select("#staff-auth-language a[hreflang]").eachAttr("hreflang"))
+                .containsExactly("hy", "en", "ru");
         assertThat(loginPage).contains("name=\"_csrf\"").doesNotContain("Sign-in failed.");
+        assertThat(loginDocument.select("#staff-auth-logout, #staff-auth-expired")).isEmpty();
+        assertThat(loginDocument.select("#staff-password-toggle[hidden][aria-pressed=false]"))
+                .hasSize(1);
         mvc.perform(post("/staff/login").param("username", "unknown").param("password", "wrong"))
                 .andExpect(status().isForbidden());
         signIn("unknown", "wrong").andExpect(redirectedUrl("/staff/login?error"));
         String failedPage = mvc.perform(get("/staff/login").param("error", "").param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(failedPage).contains("role=\"alert\"", "Sign-in failed. Check your username and password.",
-                "id=\"staff-login-error\"", "aria-describedby=\"staff-login-error\"",
-                "autocomplete=\"username\"", "autocomplete=\"current-password\"");
+        var failedDocument = Jsoup.parse(failedPage);
+        assertThat(failedDocument.select("#staff-login-error[role=alert]").text())
+                .isEqualTo("Sign-in failed. Check your username and password.");
+        assertThat(failedDocument.select("input[name=username][aria-describedby=staff-login-error][aria-invalid=true]"))
+                .hasSize(1);
+        assertThat(failedDocument.select("input[name=password][aria-describedby=staff-login-error][aria-invalid=true]"))
+                .hasSize(1);
+        assertThat(failedPage).contains("autocomplete=\"username\"", "autocomplete=\"current-password\"");
+    }
+
+    @Test
+    void shouldRenderLocalizedLogoutAndSessionExpiryNoticesOnlyForTheirRedirects() throws Exception {
+        String[][] messages = {
+                {"hy", "Դուք դուրս եք եկել համակարգից։", "Ձեր աշխատաշրջանի ժամկետը լրացել է։ Շարունակելու համար կրկին մուտք գործեք։",
+                        "Ցուցադրել գաղտնաբառը", "Թաքցնել գաղտնաբառը"},
+                {"en", "You have signed out.", "Your session has expired. Sign in again to continue.",
+                        "Show password", "Hide password"},
+                {"ru", "Вы вышли из системы.", "Срок действия сеанса истёк. Войдите снова, чтобы продолжить.",
+                        "Показать пароль", "Скрыть пароль"}
+        };
+
+        for (String[] message : messages) {
+            String language = message[0];
+            String logoutPage = mvc.perform(get("/staff/login").param("logout", "").param("lang", language))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            var logoutDocument = Jsoup.parse(logoutPage);
+            assertThat(logoutDocument.select("#staff-auth-logout[role=status]").text()).isEqualTo(message[1]);
+            assertThat(logoutDocument.select("#staff-auth-expired, #staff-login-error")).isEmpty();
+
+            String expiredPage = mvc.perform(get("/staff/login").param("expired", "").param("lang", language))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            var expiredDocument = Jsoup.parse(expiredPage);
+            assertThat(expiredDocument.select("#staff-auth-expired[role=alert]").text()).isEqualTo(message[2]);
+            assertThat(expiredDocument.select("#staff-auth-logout, #staff-login-error")).isEmpty();
+            var passwordToggle = expiredDocument.selectFirst("#staff-password-toggle");
+            assertThat(passwordToggle).isNotNull();
+            assertThat(passwordToggle.attr("data-show-label")).isEqualTo(message[3]);
+            assertThat(passwordToggle.attr("data-hide-label")).isEqualTo(message[4]);
+            assertThat(passwordToggle.attr("aria-pressed")).isEqualTo("false");
+            assertThat(passwordToggle.hasAttr("hidden")).isTrue();
+            assertThat(expiredDocument.select("script[src=/assets/staff-auth.js]")).hasSize(1);
+        }
+    }
+
+    @Test
+    void shouldRedirectRequestsWithAnExpiredSessionToTheSignInNotice() throws Exception {
+        for (String language : List.of("hy", "en", "ru")) {
+            mvc.perform(get("/staff").param("lang", language))
+                    .andExpect(redirectedUrl("/staff/login"));
+            mvc.perform(get("/staff").cookie(new Cookie("JSESSIONID", "expired-session"))
+                            .with(request -> {
+                                request.setRequestedSessionId("expired-session");
+                                request.setRequestedSessionIdFromCookie(true);
+                                request.setRequestedSessionIdValid(false);
+                                return request;
+                            }).param("lang", language))
+                    .andExpect(redirectedUrl("/staff/login?expired"));
+        }
+    }
+
+    @Test
+    void shouldRequireCsrfToSignOutAndReturnToSignInWithConfirmation() throws Exception {
+        String login = "auth-logout";
+        service.provision(login, "initial password".toCharArray(), Set.of(EDITOR));
+        MockHttpSession session = signedInSession(login);
+
+        mvc.perform(post("/staff/logout").session(session)).andExpect(status().isForbidden());
+        mvc.perform(post("/staff/logout").session(session).with(csrf()))
+                .andExpect(redirectedUrl("/staff/login?logout")).andExpect(unauthenticated());
+
+        String loginPage = mvc.perform(get("/staff/login").param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(loginPage).select("#staff-auth-logout, #staff-auth-expired")).isEmpty();
+        String logoutPage = mvc.perform(get("/staff/login").param("logout", "").param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(logoutPage).select("#staff-auth-logout[role=status]").text())
+                .isEqualTo("You have signed out.");
     }
 
     @Test

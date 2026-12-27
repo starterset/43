@@ -15,11 +15,14 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.access.AccessDeniedHandlerImpl;
+import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import org.springframework.security.web.csrf.CsrfException;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.util.StringUtils;
 
@@ -58,6 +61,17 @@ class StaffSecurity {
                 response.setHeader("HX-Redirect", entry);
             }
             denied.handle(request, response, exception);
+        };
+    }
+
+    private static AuthenticationEntryPoint staffAuthenticationEntryPoint() {
+        var login = new LoginUrlAuthenticationEntryPoint("/staff/login");
+        return (request, response, exception) -> {
+            if (request.getRequestedSessionId() != null && !request.isRequestedSessionIdValid()) {
+                response.sendRedirect(request.getContextPath() + "/staff/login?expired");
+                return;
+            }
+            login.commence(request, response, exception);
         };
     }
 
@@ -115,9 +129,15 @@ class StaffSecurity {
                         .requestMatchers("/staff/agent/**").access(staffAccess(accounts, StaffRole.AGENT))
                         .requestMatchers("/staff", "/staff/").access(staffAccess(accounts, StaffRole.values()))
                         .anyRequest().denyAll())
-                .exceptionHandling(errors -> errors.accessDeniedHandler(handleExpiredQuestionnaire()))
+                .exceptionHandling(errors -> errors
+                        .defaultAuthenticationEntryPointFor(staffAuthenticationEntryPoint(),
+                                new OrRequestMatcher(
+                                        PathPatternRequestMatcher.withDefaults().matcher("/staff"),
+                                        PathPatternRequestMatcher.withDefaults().matcher("/staff/"),
+                                        PathPatternRequestMatcher.withDefaults().matcher("/staff/**")))
+                        .accessDeniedHandler(handleExpiredQuestionnaire()))
                 .formLogin(login -> login.loginPage("/staff/login").defaultSuccessUrl("/staff"))
-                .logout(logout -> logout.logoutUrl("/staff/logout").logoutSuccessUrl("/")
+                .logout(logout -> logout.logoutUrl("/staff/logout").logoutSuccessUrl("/staff/login?logout")
                         .invalidateHttpSession(true))
                 .build();
     }

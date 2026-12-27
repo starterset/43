@@ -284,8 +284,8 @@ class ApplicationTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/", "/tours", "/staff/login", "/error"})
-    void shouldRenderOneSharedFooterAfterMain(String path) throws Exception {
+    @ValueSource(strings = {"/", "/tours", "/error"})
+    void shouldRenderOneSharedFooterAfterMainOnPublicRoutes(String path) throws Exception {
         var request = get(path).param("lang", "en").accept(MediaType.TEXT_HTML);
         if (path.equals("/error")) {
             request.requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 404);
