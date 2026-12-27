@@ -12,8 +12,10 @@
     <script defer th:src="@{/assets/rich-text.js}"></script>
     <script defer th:src="@{/assets/cover-crop.js}"></script>
     <script defer th:src="@{/assets/media-gallery.js}"></script>
+    <script defer th:src="@{/assets/staff-workspace.js}"></script>
 </head>
-<body class="staff-shell" hx-indicator="#staff-loading" hx-target="#staff-main">
+<body class="staff-shell" hx-indicator="#staff-loading" hx-target="#staff-main"
+      th:data-unsaved-changes-message="#{staff.unsavedChanges}">
 <a class="skip-link staff-skip-link" href="#staff-main" th:text="#{nav.skipToContent}"></a>
 <th:block th:replace="~{staff/layout :: topbar(${currentPath})}"></th:block>
 <div class="staff-workspace">
@@ -48,7 +50,9 @@
                     <th:block th:replace="~{staff/layout :: navigation(#{staff.drawer}, ${currentPath})}"></th:block>
                 </div>
             </details>
-            <a class="staff-brand"
+            <a class="staff-brand" hx-boost="true" hx-select="#staff-main"
+               hx-select-oob="#staff-topbar,#staff-sidebar,#staff-flash" hx-swap="outerHTML show:top"
+               hx-target="#staff-main"
                th:aria-current="${currentPath == null or currentPath == '/staff' or currentPath == '/staff/'} ? 'page' : null"
                th:href="@{/staff}" th:text="#{staff.brand}"></a>
             <div class="staff-ui-language" id="staff-ui-language" role="group" th:aria-label="#{staff.uiLanguage}">
@@ -81,7 +85,9 @@
 </th:block>
 
 <th:block th:fragment="navigation(label, currentPath)" xmlns:th="http://www.thymeleaf.org">
-    <nav class="staff-sidebar-nav" th:aria-label="${label}">
+    <nav class="staff-sidebar-nav" hx-boost="true" hx-select="#staff-main"
+         hx-select-oob="#staff-topbar,#staff-sidebar,#staff-flash" hx-swap="outerHTML show:top"
+         hx-target="#staff-main" th:aria-label="${label}">
         <section class="staff-nav-group staff-nav-operations" th:if="${inquiryAgent}">
             <h2 th:text="#{staff.nav.operations}"></h2>
             <a class="staff-nav-link"

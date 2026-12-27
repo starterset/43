@@ -314,6 +314,52 @@ class StaffIntegrationTests {
     }
 
     @Test
+    void shouldLoadSharedWorkspaceGuardAcrossDualRolePagesAndLanguages() throws Exception {
+        String login = "workspace-guard";
+        service.provision(login, "initial password".toCharArray(), Set.of(EDITOR, AGENT));
+        MockHttpSession session = signedInSession(login);
+
+        for (String language : List.of("hy", "en", "ru")) {
+            for (String path : List.of("/staff/agent/inquiries", "/staff/editor/tours")) {
+                var request = get(path).session(session).param("lang", language);
+                if (path.equals("/staff/editor/tours")) {
+                    request.header("HX-Request", "true");
+                }
+                String html = mvc.perform(request).andExpect(status().isOk()).andReturn().getResponse()
+                        .getContentAsString();
+                var document = Jsoup.parse(html);
+
+                for (String asset : List.of("rich-text", "cover-crop", "media-gallery", "staff-workspace")) {
+                    assertThat(document.select("script[src=/assets/" + asset + ".js]")).as(asset).hasSize(1);
+                }
+                assertThat(document.body().attr("data-unsaved-changes-message")).isEqualTo(switch (language) {
+                    case "hy" -> "Չպահպանված փոփոխություններ կան։ Հեռանա՞լ էջից։";
+                    case "en" -> "You have unsaved changes. Leave this page?";
+                    case "ru" -> "Есть несохранённые изменения. Покинуть страницу?";
+                    default -> throw new IllegalArgumentException(language);
+                });
+                var navigations = document.select("nav.staff-sidebar-nav");
+                assertThat(navigations).isNotEmpty();
+                for (var navigation : navigations) {
+                    assertThat(navigation.attr("hx-boost")).isEqualTo("true");
+                    assertThat(navigation.attr("hx-target")).isEqualTo("#staff-main");
+                    assertThat(navigation.attr("hx-select")).isEqualTo("#staff-main");
+                    assertThat(navigation.attr("hx-swap")).isEqualTo("outerHTML show:top");
+                    assertThat(navigation.attr("hx-select-oob"))
+                            .isEqualTo("#staff-topbar,#staff-sidebar,#staff-flash");
+                }
+                var brand = document.selectFirst(".staff-brand");
+                assertThat(brand).isNotNull();
+                assertThat(brand.attr("hx-boost")).isEqualTo("true");
+                assertThat(brand.attr("hx-target")).isEqualTo("#staff-main");
+                assertThat(brand.attr("hx-select")).isEqualTo("#staff-main");
+                assertThat(brand.attr("hx-swap")).isEqualTo("outerHTML show:top");
+                assertThat(brand.attr("hx-select-oob")).isEqualTo("#staff-topbar,#staff-sidebar,#staff-flash");
+            }
+        }
+    }
+
+    @Test
     void shouldPreloadEditorAssetsOnTheInquiryQueueAndLoadEachOnceForHtmxEditorResponses() throws Exception {
         String login = "editor-assets-dual";
         service.provision(login, "initial password".toCharArray(), Set.of(EDITOR, AGENT));
