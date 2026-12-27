@@ -10,7 +10,7 @@ public and staff presentation, and shared navigation.
 
 ## Resource references
 
-After the [external identifier milestone](PLAN.md#external-identifiers), every `{id}` in a route or link below
+Under [ADR 0005](adr/0005-external-identifiers.md), every `{id}` in a route or link below
 is the record's public UUID. Staff and visitors see meaningful titles. Staff can copy the full UUID or the
 record URL and search by full UUID. Opening a copied link requires the usual permissions. Keep meaningful
 destination slugs and other business keys. Use public UUIDs in place of numeric destination keys, including
@@ -51,6 +51,9 @@ sending preferences to an agent. On a selected package, offer editor-defined act
 previewing the revised itinerary and estimate before submission.
 
 ## Callback and agent follow-up
+
+Travelers can update form fields without JavaScript. Submitting a new callback requires JavaScript
+and server-side Turnstile verification.
 
 Use `/callback` for a direct request. Carry the public tour reference and selected pricing dates from a package detail.
 Link

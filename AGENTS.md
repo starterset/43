@@ -93,7 +93,9 @@ The IntelliJ MCP server is connected. Prefer it over shell commands when the IDE
 
 ### Issue tracker
 
-Track issues and specs in GitHub Issues for `starterset/43`. See `docs/agents/issue-tracker.md`.
+Track issues and specs in GitHub Issues for `starterset/43`. See [issue tracking](docs/agents/issue-tracker.md).
+When closing a ticket or reconciling completed work, follow
+the [closure policy](docs/agents/issue-tracker.md#closing-an-issue).
 
 ### Triage labels
 

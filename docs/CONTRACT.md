@@ -7,15 +7,11 @@ and [external identifiers](adr/0005-external-identifiers.md).
 
 ## Database baseline
 
-The [external identifier milestone](PLAN.md#external-identifiers) has a one-time approved reset for the
-disposable development database. Consolidate `V1__baseline.sql` and `V2__media_body_order.sql` into a single
-`V1__baseline.sql` with the final language edition schema and public UUIDs. Define the three deferrable,
-initially deferred media ordering constraints directly in V1. Retire V2 in the same change.
-
-Install that baseline on an empty PostgreSQL database with Flyway validation enabled. Discard previous
-development data. Skip upgrades, backfills, numeric image marker conversion and compatibility with old forms
-and links. Never repair an existing Flyway history to accept the replacement checksum. The exception is limited
-to this development reset. Every subsequent schema change requires a new versioned migration.
+Install the single `V1__baseline.sql` on empty PostgreSQL with Flyway validation enabled. The
+[external identifier milestone](PLAN.md#external-identifiers) used the one-time development reset to consolidate
+V1 and V2, including the language edition schema, public UUIDs and three initially deferred media ordering
+constraints. Use a new versioned migration for every subsequent schema change.
+Never repair existing Flyway history to accept a replacement checksum.
 
 Production starts without tours, editorial tags, or questionnaire content. V1 inserts six structural rows: three fixed
 pace tags, the `about` and `contacts` identities, and the unavailable questionnaire singleton at revision 1. The default
@@ -23,8 +19,8 @@ questionnaire is a test-only fixture. Editors reopen entry after building a vali
 
 ## External identifiers
 
-At the [external identifier milestone](PLAN.md#external-identifiers), replace exposed database keys with stable
-UUIDv4 public IDs on both public and staff surfaces. Keep intentional business keys and slugs. Numeric IDs
+Use stable [UUIDv4 public IDs](adr/0005-external-identifiers.md) on both public and staff surfaces.
+Keep intentional business keys and slugs. Numeric IDs
 in storage, internal relationships, ranking and replay rules below remain internal. Preserve meaningful numbers
 such as calendar dates, prices, quantities and questionnaire step positions.
 
@@ -202,6 +198,8 @@ contact. Accept one email address, a Telegram username of 5–32 ASCII letters, 
 leading `@`, or a Telegram, WhatsApp or phone number with `+` and 2–15 digits starting with 1–9 after removing spaces,
 hyphens and parentheses. Store Telegram usernames as `TELEGRAM` and phone numbers as `TELEGRAM_PHONE`. Require initially
 unchecked follow-up consent and record server consent time.
+New callback submissions require JavaScript for the challenge and successful server-side Turnstile verification.
+Resolve committed replays before verification.
 Follow [ADR 0004's signed key, transaction and outbox rules](adr/0004-inquiry-submission-and-notification.md).
 
 Use v5 as the only read and write format, with `schema_version` separate from immutable JSONB. Reject v1–v4 and
@@ -252,12 +250,5 @@ Use the same attribution for booked outcomes. Track starts, completion rate and 
 
 ## Recorded frontend test failures
 
-Baseline release verification ran 787 tests and reported nine failures open for the redesign: public shell and language
-markup in `ApplicationTests` and `SitePageControllerTests` (2), refresh-token and form markup in
-`InquiryIntegrationTests` (6), and traveler-count markup in `QuestionnaireControllerTests` (1). A separate check run
-excluding tests passed. The intermittent journey timestamp case passed in that run of the tests.
-
-At revision `8489a16`, the JDK 25 run executed 834 tests. The nine historical frontend failures did not recur, and the
-journey timestamp tests passed. The sole failure was the delivery-plan assertion because the temporary checkout omitted
-`docs/PLAN.md`. The assertion passed on a focused rerun with the updated plan present. The separate Gradle
-`check -x test` run passed.
+Use the [historical baseline and reruns](verification/frontend.md#recorded-frontend-test-failures)
+when comparing release checks.

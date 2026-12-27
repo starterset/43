@@ -66,7 +66,8 @@ the [pinned asset build](../FOUNDATION.md#local-frontend-assets).
   on small screens, with the brand full width. Use a flex-column body with `min-height: 100vh` then `100dvh` and a
   growing
   direct-child `main`.
-  Share the footer with staff shells and keep it outside HTMX swap targets.
+  Keep the public footer outside HTMX swap targets on public pages. Staff routes use a dedicated authenticated shell and
+  do not render the public marketing header or footer.
 - Localize interface copy and controls in the Armenian, English, and Russian message bundles. Retain language-switch
   context, publication eligibility, and skip navigation. Keep both landmarks visible when neither editorial page is
   published.
@@ -109,8 +110,10 @@ the [pinned asset build](../FOUNDATION.md#local-frontend-assets).
 
 ## Delivery slices
 
-Complete each slice's verification before starting the next. Verify F1–F5 before media implementation. Preserve work
-already delivered in F6 and F7, integrate media there, and complete the [media evidence](#media-evidence-before-f8)
+Complete each slice's verification before starting the
+next. [F1–F5 passed](../verification/frontend.md#rendered-frontend-prerequisite-evidence)
+before media implementation. Preserve the delivered Ember Banner, workspace navigation and rich-text fixes
+during F6 and F7. Integrate media into both slices and complete the [media evidence](#media-evidence-before-f8)
 before F8. See the [delivery plan](../PLAN.md#media-delivery) for milestone order. List exact files before editing.
 Update the HY, EN and RU
 message bundles for UI copy and regenerate compiled assets when their inputs change.
@@ -118,7 +121,7 @@ message bundles for UI copy and regenerate compiled assets when their inputs cha
 | Slice                 | Deliverable and verification                                                                                                                                                                                                                                                                                          |
 |-----------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | 1. Design foundations | Install the shared fonts, tokens, surfaces and controls. Give controls persistent labels, linked errors and visible focus. Verify the deterministic local asset build and bundle parity.                                                                                                                              |
-| 2. Shared shell       | Apply the header and footer to all shells. Verify anchor offset, localized publication links, error layouts and anonymous versus signed-in staff navigation.                                                                                                                                                          |
+| 2. Shared shell       | Apply the public header and footer to public shells and a dedicated authenticated shell to staff routes. Verify anchor offset, localized publication links, error layouts and anonymous versus signed-in staff navigation.                                                                                            |
 | 3. Hero and matcher   | Implement Home and standalone first-step presentation. Test questionnaire entry, CSRF, validation, reordered questions, back, resume, optional skip, stale definitions and the unavailable state. Confirm homepage browsing adds no questionnaire starts.                                                             |
 | 4. Featured tours     | Implement the editor control, baseline schema and homepage filter. Use PostgreSQL Testcontainers to verify the baseline column and false default. Verify editor-only writes, translation withdrawal, missing countries, multi-country deduplication, filter counts, ordering, no fallback picks and the six-card cap. |
 | 5. Homepage sections  | Implement How It Works and verify active-language service and blog previews, limits, index order, empty states and links.                                                                                                                                                                                             |
@@ -171,17 +174,23 @@ message bundles for UI copy and regenerate compiled assets when their inputs cha
   outline. Keep consent initially unchecked and use the shared ember button for review or submission.
 - Scope the layout to the Callback template and the existing Tailwind input, then regenerate the checked-in CSS with
   the pinned build. Keep field names, localization, server validation, linked errors, and the existing date, contact,
-  consent and no-JS behavior. Ship the approved layout as the default Callback view.
+  consent and no-JS form updates. Ship the approved layout as the default Callback view.
 - Compare the rendered Callback in HY, EN, and RU at 390px, 820px, and 1440px. Verify the 58rem column transition,
   long labels and error text, visible focus and keyboard order, and that validation redisplay retains entered values.
   Run the existing Callback route checks above for direct, service, tour, and assisted requests.
 
 ### Staff workspace and editors
 
-- Group the `/staff` links under localized headings. Put the agent queue under **Inquiries**, Destinations, Tours and
-  Tags under **Travel catalog**, Services, Blog and Pages under **Site content**, and the questionnaire editor under
-  **Questionnaire**. Show Inquiries to agents and the three editorial groups to editors. Show all four to dual-role
-  staff. Keep logout at workspace level and use the existing server-side role checks.
+- Use a shared authenticated staff shell with a compact top bar containing the brand, visible UI-language switcher,
+  signed-in username, public **View site** link and CSRF-protected **Sign out** form. Below 64rem, keep the menu
+  trigger,
+  brand and language switcher visible while moving account controls into a native drawer that works without JavaScript.
+  Keep the public marketing header and footer off authenticated staff routes.
+- Group the `/staff` links under localized headings. Put the agent **Inquiry queue** under **Operations**, Destinations,
+  Tours and Tags under **Travel catalog**, Services, Blog and Pages under **Site content**, and the questionnaire editor
+  under **Matcher**. Show Operations to agents and the three editorial groups to editors. Show all four to dual-role
+  staff
+  and use the existing server-side role checks.
 - Use the brand's obsidian for navigation, ember for primary actions and the current section, and Plus Jakarta Sans
   with the existing script fallbacks for controls. Place grouped navigation in a rail from 64rem and in a wrapping
   block before content below 64rem. Mark the current section visually and expose it to assistive technology on index
@@ -217,10 +226,13 @@ message bundles for UI copy and regenerate compiled assets when their inputs cha
 
 - Compare shell, hero, process and footer against supplied references at desktop, tablet and mobile sizes. Review mobile
   crops, HY/EN/RU type and translated actions. Run
-  the [shared navigation checks](../FOUNDATION.md#shared-navigation-checks). Verify public, staff and error footers on
-  short and long pages, including HTMX swaps and dynamic mobile toolbars.
+  the [shared navigation checks](../FOUNDATION.md#shared-navigation-checks). Verify public and error footers on short
+  and
+  long pages, including HTMX swaps; verify the authenticated staff shell and its main swap target separately.
 - Run the slice and route checks above. Exercise direct and tour callbacks through priced and quote paths and the
-  zero-match referral through confirmation. Check full-page and HTMX rendering, including keyboard and no-JS fallback.
+  zero-match referral through confirmation with JavaScript enabled. Check full-page and HTMX rendering and keyboard
+  navigation. Without JavaScript verify form updates retain input and new submissions are rejected under the
+  [callback rules](../CONTRACT.md#callback-snapshots-and-replay).
   Run affected MVC, persistence and template suites, IDE code analysis, and the pinned JDK 25 test and check suite for
   Java changes.
 - Rebuild Tailwind twice and compare bytes. Keep the mobile hero within 200 KB and initial first-party homepage transfer
@@ -239,7 +251,7 @@ Record results in [release readiness issue #19](https://github.com/starterset/43
 environment, commands, captures and open failures. Include the following evidence from M7.
 
 - Compare the current JDK 25 suite with
-  the [recorded frontend failures](../CONTRACT.md#recorded-frontend-test-failures).
+  the [recorded frontend failures](../verification/frontend.md#recorded-frontend-test-failures).
   Identify resolved and reproducible failures by test and record any new regressions. Include fresh V1 migration
   coverage, editor-to-publication journeys through withdrawal and deletion, and unchanged historical reads and replay.
 - Record five cold-cache runs each on Home, detail and results using the same mobile 4G and CPU profile. Verify the
