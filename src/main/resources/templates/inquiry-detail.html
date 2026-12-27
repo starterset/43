@@ -1,199 +1,207 @@
 <!doctype html>
-<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
-<head th:replace="~{layout :: head(#{inquiry.detail.title})}"></head>
-<body class="design-body surface-alabaster">
-<th:block
-        th:replace="~{layout :: header(${'/staff/agent/inquiries/' + inquiry.publicId}, 'inquiry-detail')}"></th:block>
-<main class="design-container staff-main staff-detail space-y-6" hx-history="false"
-      hx-on::after-settle="if (event.detail.target.id === 'inquiry-detail') {
-          this.querySelector('[data-workflow-feedback]')?.focus();
-      }"
-      hx-on::before-swap="if (event.detail.xhr.status === 400 &amp;&amp; event.detail.serverResponse.includes('id=&quot;inquiry-workflow-error&quot;')) {
-          event.detail.shouldSwap = true;
-      }
-      if (event.detail.xhr.status === 403 &amp;&amp; event.detail.serverResponse.includes('id=&quot;main-content&quot;')) {
-          event.detail.shouldSwap = true;
-          event.detail.selectOverride = '#main-content > *';
-          event.detail.swapOverride = 'innerHTML';
-      }" id="inquiry-detail"
-      tabindex="-1"
-      th:fragment="detail" th:with="snapshot=${inquiry.snapshot}">
-    <a class="button-outline" th:href="@{/staff/agent/inquiries}" th:text="#{inquiry.queue.title}"></a>
-    <h1 class="display-heading text-section-title" th:text="#{inquiry.detail.title}"></h1>
-    <section class="design-card surface-white space-y-4" th:aria-label="#{inquiry.workflow.status}">
-        <p class="editor-stale p-4 font-semibold" data-workflow-feedback role="alert" tabindex="-1"
-           th:if="${workflowConflict}" th:text="#{inquiry.workflow.conflict}"></p>
-        <p class="editor-error" data-workflow-feedback id="inquiry-workflow-error" role="alert" tabindex="-1"
-           th:if="${workflowInvalid}" th:text="#{inquiry.workflow.invalid}"></p>
-        <dl class="grid gap-3 sm:grid-cols-2">
-            <div>
-                <dt class="font-semibold" th:text="#{inquiry.workflow.status}"></dt>
-                <dd class="editor-status" th:attr="data-status=${workflow.status.name()}"
-                    th:text="#{${'inquiry.status.' + workflow.status.name()}}"></dd>
-            </div>
-            <div>
-                <dt class="font-semibold" th:text="#{inquiry.workflow.assignee}"></dt>
-                <dd th:text="${workflow.assignee} ?: #{inquiry.workflow.unassigned}"></dd>
-            </div>
-        </dl>
-        <div class="editor-actions" hx-select="#inquiry-detail" hx-swap="outerHTML"
-             hx-target="#inquiry-detail" th:if="${workflow.claimable or !workflow.nextStatuses.isEmpty()}">
-            <form method="post" th:action="@{/staff/agent/inquiries/{id}/claim(id=${inquiry.publicId})}"
-                  th:attr="hx-post=@{/staff/agent/inquiries/{id}/claim(id=${inquiry.publicId})}"
-                  th:if="${workflow.claimable}">
-                <button class="button-ember w-full sm:w-auto" th:text="#{inquiry.action.claim}"
-                        type="submit"></button>
-            </form>
-            <form method="post" th:action="@{/staff/agent/inquiries/{id}/transition(id=${inquiry.publicId})}"
-                  th:attr="hx-post=@{/staff/agent/inquiries/{id}/transition(id=${inquiry.publicId})}"
-                  th:each="next : ${workflow.nextStatuses}">
-                <input name="from" th:value="${workflow.status.name()}" type="hidden">
-                <input name="to" th:value="${next.name()}" type="hidden">
-                <button class="w-full sm:w-auto"
-                        th:classappend="${next.name() == 'DECLINED'} ? 'button-outline' : 'button-ember'"
-                        th:text="#{${'inquiry.action.' + next.name()}}"
-                        type="submit"></button>
-            </form>
-        </div>
-    </section>
-    <section class="design-card surface-white space-y-4">
-        <h2 class="display-heading text-subheading" th:text="#{inquiry.detail.submitted}"></h2>
-        <dl class="grid gap-4 sm:grid-cols-2"
-            th:with="contactLabel=${'inquiry.contact.' + inquiry.contactMethod.name()}">
-            <div>
-                <dt class="font-semibold" th:text="#{inquiry.destination}"></dt>
-                <dd th:text="${snapshot.destination}"></dd>
-            </div>
-            <div>
-                <dt class="font-semibold" th:text="#{inquiry.detail.name}"></dt>
-                <dd th:text="${inquiry.travelerName}"></dd>
-            </div>
-            <div>
-                <dt class="font-semibold" th:text="#{inquiry.partySize}"></dt>
-                <dd th:text="${snapshot.partySize}"></dd>
-            </div>
-            <div th:if="${snapshot.preferredMonth}">
-                <dt class="font-semibold" th:text="#{inquiry.preferredMonth}"></dt>
-                <dd th:text="${snapshot.preferredMonth}"></dd>
-            </div>
-            <th:block th:unless="${snapshot.preferredMonth}">
-                <div>
-                    <dt class="font-semibold" th:text="#{inquiry.startDate}"></dt>
-                    <dd th:text="${snapshot.startDate}"></dd>
-                </div>
-                <div>
-                    <dt class="font-semibold" th:text="#{inquiry.endDate}"></dt>
-                    <dd th:text="${snapshot.endDate}"></dd>
-                </div>
-            </th:block>
-            <div>
-                <dt class="font-semibold" th:text="#{${contactLabel}}"></dt>
-                <dd th:text="${inquiry.contactValue}"></dd>
-            </div>
-            <div>
-                <dt class="font-semibold" th:text="#{inquiry.detail.consentedAt}"></dt>
-                <dd th:text="${inquiry.consentedAt}"></dd>
-            </div>
-            <div>
-                <dt class="font-semibold" th:text="#{inquiry.detail.noticeVersion}"></dt>
-                <dd th:text="${inquiry.noticeVersion}"></dd>
-            </div>
-        </dl>
-    </section>
-    <section class="design-card surface-white space-y-4"
-             th:if="${(inquiry.schemaVersion == 2 or inquiry.schemaVersion == 3 or inquiry.schemaVersion == 5) and snapshot.tour != null}"
-             th:with="tour=${snapshot.tour}, estimate=${snapshot.estimate}">
-        <h2 class="display-heading text-subheading" th:text="#{inquiry.tour}"></h2>
-        <p class="font-semibold" th:text="|${tour.title} (${tour.language})|"></p>
-        <dl>
-            <dt class="font-semibold" th:text="#{catalog.price.title}"></dt>
-            <dd th:if="${estimate.kind.name() == 'PRICE'}" th:text="#{catalog.price.amount(${estimate.amd})}"></dd>
-            <dd class="editor-status" th:if="${estimate.kind.name() == 'REQUEST_QUOTE'}"
-                th:text="#{inquiry.estimate.manualQuote}"></dd>
-            <dd th:text="#{${'inquiry.estimate.' + estimate.basis.name()}}"></dd>
-        </dl>
-    </section>
-    <section class="design-card surface-white space-y-4"
-             th:if="${(inquiry.schemaVersion == 4 or inquiry.schemaVersion == 5) and snapshot.service != null}"
-             th:with="service=${snapshot.service}">
-        <h2 class="display-heading text-subheading" th:text="#{inquiry.service}"></h2>
-        <p class="font-semibold" th:text="|${service.title} (${service.language})|"></p>
-    </section>
-    <th:block th:if="${(inquiry.schemaVersion == 3 or inquiry.schemaVersion == 5) and snapshot.profile != null}"
-              th:with="profile=${snapshot.profile}">
-        <section class="design-card surface-white space-y-4">
-            <h2 class="display-heading text-subheading" th:text="#{inquiry.detail.profile}"></h2>
-            <dl class="space-y-2">
-                <div th:each="answer : ${profile.answers}">
-                    <dt class="font-semibold" th:text="${answer.prompt}"></dt>
-                    <dd th:each="selection : ${answer.selections}" th:text="${selection.label}"></dd>
-                </div>
-                <div th:if="${profile.preferredMonth != null}">
-                    <dt class="font-semibold" th:text="#{inquiry.preferredMonth}"></dt>
-                    <dd th:text="${profile.preferredMonth}"></dd>
-                </div>
-                <div th:if="${profile.startDate != null}">
-                    <dt class="font-semibold" th:text="#{inquiry.startDate}"></dt>
-                    <dd th:text="${profile.startDate}"></dd>
-                </div>
-                <div th:if="${profile.endDate != null}">
-                    <dt class="font-semibold" th:text="#{inquiry.endDate}"></dt>
-                    <dd th:text="${profile.endDate}"></dd>
-                </div>
-            </dl>
-            <div th:unless="${profile.weights.isEmpty()}">
-                <h3 class="font-semibold" th:text="#{inquiry.detail.weights}"></h3>
-                <ul class="list-disc pl-6">
-                    <li th:each="weight : ${profile.weights}"
-                        th:text="|#{${'editor.category.' + weight.category.name()}} / ${weight.key} — ${weight.weight}|"></li>
-                </ul>
-            </div>
-        </section>
-        <section class="design-card surface-white space-y-4">
-            <h2 class="display-heading text-subheading" th:text="#{inquiry.detail.rankedResults}"></h2>
-            <p th:if="${snapshot.rankedResults.isEmpty()}" th:text="#{inquiry.detail.noMatches}"></p>
-            <ol class="list-decimal space-y-4 pl-6" th:unless="${snapshot.rankedResults.isEmpty()}">
-                <li th:each="result : ${snapshot.rankedResults}">
-                    <h3 class="font-semibold"
-                        th:text="|${result.title} (${result.language})|"></h3>
-                    <ul class="list-disc pl-6" th:aria-label="#{questionnaire.results.reasons}">
-                        <li th:each="reason : ${result.reasons}" th:text="${reason.text}"></li>
-                    </ul>
-                    <p th:if="${result.estimate?.kind?.name() == 'PRICE'}"
-                       th:text="#{questionnaire.results.price(${result.estimate.amd})}"></p>
-                    <p th:if="${result.estimate?.kind?.name() == 'REQUEST_QUOTE'}"
-                       th:text="#{catalog.price.quote}"></p>
-                </li>
-            </ol>
-        </section>
-        <section class="design-card surface-white space-y-4" th:if="${snapshot.tour != null}">
-            <h2 class="display-heading text-subheading" th:text="#{catalog.itinerary}"></h2>
-            <p class="whitespace-pre-wrap" th:text="${snapshot.itinerary}"></p>
-            <div th:unless="${snapshot.choices.isEmpty()}">
-                <h3 class="font-semibold" th:text="#{inquiry.detail.choices}"></h3>
-                <ul class="list-disc pl-6">
-                    <li th:each="choice : ${snapshot.choices}">
-                        <span th:text="${choice.label}"></span>
-                        <span th:text="#{inquiry.detail.delta(${choice.deltaAmd})}"></span>
-                        <span th:text="#{${'editor.option.kind.' + choice.kind.name()}}"></span>
-                        <span th:if="${choice.activityKey != null}" th:text="|(${choice.activityKey})|"></span>
-                    </li>
-                </ul>
-            </div>
-            <div th:with="adjusted=${snapshot.adjustedEstimate}">
-                <h3 class="font-semibold" th:text="#{inquiry.detail.adjustedEstimate}"></h3>
-                <dl th:if="${adjusted.kind.name() == 'PRICE'}">
-                    <dt class="font-semibold" th:text="#{inquiry.detail.partyTotal}"></dt>
-                    <dd th:text="#{catalog.price.amount(${adjusted.partyTotalAmd})}"></dd>
-                    <dt class="font-semibold" th:text="#{inquiry.detail.perPerson}"></dt>
-                    <dd th:text="#{catalog.price.amount(${adjusted.perPersonAmd})}"></dd>
+<html th:lang="${#locale.language}"
+      th:replace="~{staff/layout :: page(#{inquiry.detail.title}, ~{::main}, ${'/staff/agent/inquiries/' + inquiry.publicId})}"
+      xmlns:th="http://www.thymeleaf.org">
+<main class="staff-main editor-main" hx-history="false"
+      hx-select="#staff-main" hx-select-oob="#staff-flash" hx-swap="outerHTML show:top"
+      hx-target="#staff-main" id="staff-main" tabindex="-1">
+    <div class="editor-content space-y-6">
+        <section class="staff-detail space-y-6"
+                 hx-on::after-settle="if (event.detail.target.id === 'inquiry-detail') {
+                         const feedback = this.querySelector('[data-workflow-feedback]');
+                         (feedback || this).focus();
+                     }"
+                 hx-on::before-swap="if (event.detail.xhr.status === 400 &amp;&amp; event.detail.serverResponse.includes('id=&quot;inquiry-workflow-error&quot;')) {
+                         event.detail.shouldSwap = true;
+                     }
+                     if (event.detail.xhr.status === 403 &amp;&amp; event.detail.serverResponse.includes('id=&quot;main-content&quot;')) {
+                         event.detail.shouldSwap = true;
+                         event.detail.selectOverride = '#main-content > *';
+                         event.detail.swapOverride = 'innerHTML';
+                     }" id="inquiry-detail" tabindex="-1"
+                 th:fragment="detail" th:with="snapshot=${inquiry.snapshot}">
+            <header class="editor-page-heading">
+                <h1 class="display-heading text-section-title" th:text="#{inquiry.detail.title}"></h1>
+                <a class="btn-secondary" th:href="@{/staff/agent/inquiries}"
+                   th:text="#{inquiry.queue.title}"></a>
+            </header>
+            <section class="staff-card space-y-4" th:aria-label="#{inquiry.workflow.status}">
+                <p class="staff-alert-warning" data-workflow-feedback role="alert" tabindex="-1"
+                   th:if="${workflowConflict}" th:text="#{inquiry.workflow.conflict}"></p>
+                <p class="staff-alert-error" data-workflow-feedback id="inquiry-workflow-error" role="alert"
+                   tabindex="-1" th:if="${workflowInvalid}" th:text="#{inquiry.workflow.invalid}"></p>
+                <dl class="grid gap-3 sm:grid-cols-2">
+                    <div>
+                        <dt class="font-semibold" th:text="#{inquiry.workflow.status}"></dt>
+                        <dd th:attr="data-status=${workflow.status.name()}"
+                            th:text="#{${'inquiry.status.' + workflow.status.name()}}"></dd>
+                    </div>
+                    <div>
+                        <dt class="font-semibold" th:text="#{inquiry.workflow.assignee}"></dt>
+                        <dd th:text="${workflow.assignee} ?: #{inquiry.workflow.unassigned}"></dd>
+                    </div>
                 </dl>
-                <p class="editor-status" th:if="${adjusted.kind.name() == 'REQUEST_QUOTE'}"
-                   th:text="#{inquiry.estimate.manualQuote}"></p>
-            </div>
+                <div class="staff-actions" hx-select="#inquiry-detail" hx-swap="outerHTML"
+                     hx-target="#inquiry-detail"
+                     th:if="${workflow.claimable or !workflow.nextStatuses.isEmpty()}">
+                    <form method="post" th:action="@{/staff/agent/inquiries/{id}/claim(id=${inquiry.publicId})}"
+                          th:attr="hx-post=@{/staff/agent/inquiries/{id}/claim(id=${inquiry.publicId})}"
+                          th:if="${workflow.claimable}">
+                        <button class="btn-primary w-full sm:w-auto" th:text="#{inquiry.action.claim}"
+                                type="submit"></button>
+                    </form>
+                    <form method="post"
+                          th:action="@{/staff/agent/inquiries/{id}/transition(id=${inquiry.publicId})}"
+                          th:attr="hx-post=@{/staff/agent/inquiries/{id}/transition(id=${inquiry.publicId})}"
+                          th:each="next : ${workflow.nextStatuses}">
+                        <input name="from" th:value="${workflow.status.name()}" type="hidden">
+                        <input name="to" th:value="${next.name()}" type="hidden">
+                        <button class="w-full sm:w-auto"
+                                th:classappend="${next.name() == 'DECLINED'} ? 'btn-secondary' : 'btn-primary'"
+                                th:text="#{${'inquiry.action.' + next.name()}}"
+                                type="submit"></button>
+                    </form>
+                </div>
+            </section>
+            <section class="staff-card space-y-4">
+                <h2 class="display-heading text-subheading" th:text="#{inquiry.detail.submitted}"></h2>
+                <dl class="grid gap-4 sm:grid-cols-2"
+                    th:with="contactLabel=${'inquiry.contact.' + inquiry.contactMethod.name()}">
+                    <div>
+                        <dt class="font-semibold" th:text="#{inquiry.destination}"></dt>
+                        <dd th:text="${snapshot.destination}"></dd>
+                    </div>
+                    <div>
+                        <dt class="font-semibold" th:text="#{inquiry.detail.name}"></dt>
+                        <dd th:text="${inquiry.travelerName}"></dd>
+                    </div>
+                    <div>
+                        <dt class="font-semibold" th:text="#{inquiry.partySize}"></dt>
+                        <dd th:text="${snapshot.partySize}"></dd>
+                    </div>
+                    <div th:if="${snapshot.preferredMonth}">
+                        <dt class="font-semibold" th:text="#{inquiry.preferredMonth}"></dt>
+                        <dd th:text="${snapshot.preferredMonth}"></dd>
+                    </div>
+                    <th:block th:unless="${snapshot.preferredMonth}">
+                        <div>
+                            <dt class="font-semibold" th:text="#{inquiry.startDate}"></dt>
+                            <dd th:text="${snapshot.startDate}"></dd>
+                        </div>
+                        <div>
+                            <dt class="font-semibold" th:text="#{inquiry.endDate}"></dt>
+                            <dd th:text="${snapshot.endDate}"></dd>
+                        </div>
+                    </th:block>
+                    <div>
+                        <dt class="font-semibold" th:text="#{${contactLabel}}"></dt>
+                        <dd th:text="${inquiry.contactValue}"></dd>
+                    </div>
+                    <div>
+                        <dt class="font-semibold" th:text="#{inquiry.detail.consentedAt}"></dt>
+                        <dd th:text="${inquiry.consentedAt}"></dd>
+                    </div>
+                    <div>
+                        <dt class="font-semibold" th:text="#{inquiry.detail.noticeVersion}"></dt>
+                        <dd th:text="${inquiry.noticeVersion}"></dd>
+                    </div>
+                </dl>
+            </section>
+            <section class="staff-card space-y-4"
+                     th:if="${(inquiry.schemaVersion == 2 or inquiry.schemaVersion == 3 or inquiry.schemaVersion == 5) and snapshot.tour != null}"
+                     th:with="tour=${snapshot.tour}, estimate=${snapshot.estimate}">
+                <h2 class="display-heading text-subheading" th:text="#{inquiry.tour}"></h2>
+                <p class="font-semibold" th:text="|${tour.title} (${tour.language})|"></p>
+                <dl>
+                    <dt class="font-semibold" th:text="#{catalog.price.title}"></dt>
+                    <dd th:if="${estimate.kind.name() == 'PRICE'}"
+                        th:text="#{catalog.price.amount(${estimate.amd})}"></dd>
+                    <dd class="staff-alert-info" th:if="${estimate.kind.name() == 'REQUEST_QUOTE'}"
+                        th:text="#{inquiry.estimate.manualQuote}"></dd>
+                    <dd th:text="#{${'inquiry.estimate.' + estimate.basis.name()}}"></dd>
+                </dl>
+            </section>
+            <section class="staff-card space-y-4"
+                     th:if="${(inquiry.schemaVersion == 4 or inquiry.schemaVersion == 5) and snapshot.service != null}"
+                     th:with="service=${snapshot.service}">
+                <h2 class="display-heading text-subheading" th:text="#{inquiry.service}"></h2>
+                <p class="font-semibold" th:text="|${service.title} (${service.language})|"></p>
+            </section>
+            <th:block th:if="${(inquiry.schemaVersion == 3 or inquiry.schemaVersion == 5) and snapshot.profile != null}"
+                      th:with="profile=${snapshot.profile}">
+                <section class="staff-card space-y-4">
+                    <h2 class="display-heading text-subheading" th:text="#{inquiry.detail.profile}"></h2>
+                    <dl class="space-y-2">
+                        <div th:each="answer : ${profile.answers}">
+                            <dt class="font-semibold" th:text="${answer.prompt}"></dt>
+                            <dd th:each="selection : ${answer.selections}" th:text="${selection.label}"></dd>
+                        </div>
+                        <div th:if="${profile.preferredMonth != null}">
+                            <dt class="font-semibold" th:text="#{inquiry.preferredMonth}"></dt>
+                            <dd th:text="${profile.preferredMonth}"></dd>
+                        </div>
+                        <div th:if="${profile.startDate != null}">
+                            <dt class="font-semibold" th:text="#{inquiry.startDate}"></dt>
+                            <dd th:text="${profile.startDate}"></dd>
+                        </div>
+                        <div th:if="${profile.endDate != null}">
+                            <dt class="font-semibold" th:text="#{inquiry.endDate}"></dt>
+                            <dd th:text="${profile.endDate}"></dd>
+                        </div>
+                    </dl>
+                    <div th:unless="${profile.weights.isEmpty()}">
+                        <h3 class="font-semibold" th:text="#{inquiry.detail.weights}"></h3>
+                        <ul class="list-disc pl-6">
+                            <li th:each="weight : ${profile.weights}"
+                                th:text="|#{${'editor.category.' + weight.category.name()}} / ${weight.key} — ${weight.weight}|"></li>
+                        </ul>
+                    </div>
+                </section>
+                <section class="staff-card space-y-4">
+                    <h2 class="display-heading text-subheading" th:text="#{inquiry.detail.rankedResults}"></h2>
+                    <p th:if="${snapshot.rankedResults.isEmpty()}" th:text="#{inquiry.detail.noMatches}"></p>
+                    <ol class="list-decimal space-y-4 pl-6" th:unless="${snapshot.rankedResults.isEmpty()}">
+                        <li th:each="result : ${snapshot.rankedResults}">
+                            <h3 class="font-semibold" th:text="|${result.title} (${result.language})|"></h3>
+                            <ul class="list-disc pl-6" th:aria-label="#{questionnaire.results.reasons}">
+                                <li th:each="reason : ${result.reasons}" th:text="${reason.text}"></li>
+                            </ul>
+                            <p th:if="${result.estimate?.kind?.name() == 'PRICE'}"
+                               th:text="#{questionnaire.results.price(${result.estimate.amd})}"></p>
+                            <p th:if="${result.estimate?.kind?.name() == 'REQUEST_QUOTE'}"
+                               th:text="#{catalog.price.quote}"></p>
+                        </li>
+                    </ol>
+                </section>
+                <section class="staff-card space-y-4" th:if="${snapshot.tour != null}">
+                    <h2 class="display-heading text-subheading" th:text="#{catalog.itinerary}"></h2>
+                    <p class="whitespace-pre-wrap" th:text="${snapshot.itinerary}"></p>
+                    <div th:unless="${snapshot.choices.isEmpty()}">
+                        <h3 class="font-semibold" th:text="#{inquiry.detail.choices}"></h3>
+                        <ul class="list-disc pl-6">
+                            <li th:each="choice : ${snapshot.choices}">
+                                <span th:text="${choice.label}"></span>
+                                <span th:text="#{inquiry.detail.delta(${choice.deltaAmd})}"></span>
+                                <span th:text="#{${'editor.option.kind.' + choice.kind.name()}}"></span>
+                                <span th:if="${choice.activityKey != null}"
+                                      th:text="|(${choice.activityKey})|"></span>
+                            </li>
+                        </ul>
+                    </div>
+                    <div th:with="adjusted=${snapshot.adjustedEstimate}">
+                        <h3 class="font-semibold" th:text="#{inquiry.detail.adjustedEstimate}"></h3>
+                        <dl th:if="${adjusted.kind.name() == 'PRICE'}">
+                            <dt class="font-semibold" th:text="#{inquiry.detail.partyTotal}"></dt>
+                            <dd th:text="#{catalog.price.amount(${adjusted.partyTotalAmd})}"></dd>
+                            <dt class="font-semibold" th:text="#{inquiry.detail.perPerson}"></dt>
+                            <dd th:text="#{catalog.price.amount(${adjusted.perPersonAmd})}"></dd>
+                        </dl>
+                        <p class="staff-alert-info" th:if="${adjusted.kind.name() == 'REQUEST_QUOTE'}"
+                           th:text="#{inquiry.estimate.manualQuote}"></p>
+                    </div>
+                </section>
+            </th:block>
         </section>
-    </th:block>
+    </div>
 </main>
-<footer th:replace="~{layout :: publicFooter}"></footer>
-</body>
 </html>

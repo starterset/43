@@ -2823,6 +2823,42 @@ class InquiryIntegrationTests {
     }
 
     @Test
+    void shouldRenderAgentInquiryViewsInTheRoleAwareStaffShell() throws Exception {
+        String agent = provision("shell-agent", "agent");
+        String dual = provision("shell-dual", "agent", "editor");
+        long id = submitInquiry();
+        String queue = "/staff/agent/inquiries";
+        String detail = agentDetailPath(id);
+
+        for (String language : List.of("hy", "en", "ru")) {
+            for (String login : List.of(agent, dual)) {
+                for (String path : List.of(queue, detail)) {
+                    String html = mvc.perform(get(path).with(user(login)).param("lang", language))
+                            .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+                    var document = Jsoup.parse(html);
+                    boolean editor = login.equals(dual);
+
+                    assertThat(document.select("body.staff-shell #staff-main")).hasSize(1);
+                    assertThat(document.select(".site-header, .site-tailor-link, .site-footer")).isEmpty();
+                    assertThat(document.select("#staff-sidebar .staff-nav-operations")).hasSize(1);
+                    assertThat(document.select("#staff-sidebar .staff-nav-travel-catalog")).hasSize(editor ? 1 : 0);
+                    assertThat(document.select("#staff-sidebar .staff-nav-site-content")).hasSize(editor ? 1 : 0);
+                    assertThat(document.select("#staff-sidebar .staff-nav-matcher")).hasSize(editor ? 1 : 0);
+                    assertThat(document.select("#staff-mobile-menu .staff-mobile-drawer .staff-nav-group"))
+                            .hasSize(editor ? 4 : 1);
+                    assertThat(document.select(".staff-nav-link[aria-current=page][href='" + queue + "']"))
+                            .hasSize(2);
+                    assertThat(document.select("#staff-ui-language a[hreflang=" + language
+                            + "][aria-current=true]")).hasSize(1);
+                    assertThat(document.select("#staff-mobile-menu .staff-mobile-drawer "
+                            + "form[action='/staff/logout'][method=post] input[name='_csrf']")).hasSize(1);
+                    assertThat(document.select("nav[aria-label]").eachAttr("aria-label")).doesNotHaveDuplicates();
+                }
+            }
+        }
+    }
+
+    @Test
     void shouldEnforceMvcAccessAndRenderRefreshedDetailFragmentForLostClaim() throws Exception {
         String agent = provision("mvc-claim-winner", "agent");
         String other = provision("mvc-claim-loser", "agent", "editor");
@@ -2869,7 +2905,8 @@ class InquiryIntegrationTests {
                 .andExpect(status().isBadRequest())
                 .andExpect(view().name("inquiry-detail"))
                 .andExpect(content().string(containsString("id=\"inquiry-workflow-error\"")))
-                .andExpect(content().string(containsString("<footer")));
+                .andExpect(content().string(containsString("id=\"staff-main\"")))
+                .andExpect(content().string(not(containsString("<footer"))));
         mvc.perform(post(path + "/claim").with(user(agent))).andExpect(status().isForbidden());
         mvc.perform(post(queue + "/0/claim").with(user(agent)).with(csrf())).andExpect(status().isNotFound());
         mvc.perform(post(queue + "/0/transition").with(user(agent)).with(csrf())
@@ -2892,7 +2929,8 @@ class InquiryIntegrationTests {
                 .andExpect(status().isConflict())
                 .andExpect(view().name("inquiry-detail"))
                 .andExpect(content().string(containsString("Review the current details.")))
-                .andExpect(content().string(containsString("<footer")));
+                .andExpect(content().string(containsString("id=\"staff-main\"")))
+                .andExpect(content().string(not(containsString("<footer"))));
         mvc.perform(post(transition).with(user(other)).with(csrf())
                         .cookie(language).header("HX-Request", "true")
                         .param("from", "CLAIMED").param("to", "CONTACTED"))

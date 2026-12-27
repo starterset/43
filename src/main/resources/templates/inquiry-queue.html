@@ -1,48 +1,51 @@
 <!doctype html>
-<html th:lang="${#locale.language}" th:with="editorAssetPreload=true" xmlns:th="http://www.thymeleaf.org">
-<head th:replace="~{layout :: head(#{inquiry.queue.title})}"></head>
-<body class="design-body surface-alabaster">
-<th:block th:replace="~{layout :: header('/staff/agent/inquiries', 'main-content')}"></th:block>
-<main class="design-container staff-main space-y-6" hx-history="false" id="main-content" tabindex="-1">
-    <a class="button-outline" th:href="@{/staff}" th:text="#{staff.title}"></a>
-    <h1 class="display-heading text-section-title" th:text="#{inquiry.queue.title}"></h1>
-    <p class="design-card surface-white" th:if="${inquiries.isEmpty()}" th:text="#{inquiry.queue.empty}"></p>
-    <ul class="space-y-3" th:unless="${inquiries.isEmpty()}">
-        <li class="staff-queue-row design-card surface-white" th:each="inquiry : ${inquiries}">
-            <a class="staff-link design-focus font-semibold"
-               th:href="@{/staff/agent/inquiries/{id}(id=${inquiry.publicId})}" th:text="${inquiry.trip}"></a>
-            <dl class="staff-queue-facts grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-                <div>
-                    <dt class="font-semibold" th:text="#{inquiry.partySize}"></dt>
-                    <dd th:text="${inquiry.partySize}"></dd>
-                </div>
-                <div th:if="${inquiry.preferredMonth != null}">
-                    <dt class="font-semibold" th:text="#{inquiry.preferredMonth}"></dt>
-                    <dd th:text="${inquiry.preferredMonth}"></dd>
-                </div>
-                <div th:unless="${inquiry.preferredMonth != null}">
-                    <dt class="font-semibold" th:text="#{inquiry.dates}"></dt>
-                    <dd th:text="|${inquiry.startDate} – ${inquiry.endDate}|"></dd>
-                </div>
-                <div>
-                    <dt class="font-semibold" th:text="#{inquiry.workflow.status}"></dt>
-                    <dd class="editor-status" th:attr="data-status=${inquiry.status.name()}"
-                        th:text="#{${'inquiry.status.' + inquiry.status.name()}}"></dd>
-                </div>
-                <div>
-                    <dt class="font-semibold" th:text="#{inquiry.workflow.assignee}"></dt>
-                    <dd th:text="${inquiry.assignee} ?: #{inquiry.workflow.unassigned}"></dd>
-                </div>
-                <div>
-                    <dt class="font-semibold" th:text="#{inquiry.queue.submittedAt}"></dt>
-                    <dd>
-                        <time th:datetime="${inquiry.submittedAt}" th:text="${inquiry.submittedAt}"></time>
-                    </dd>
-                </div>
-            </dl>
-        </li>
-    </ul>
+<html th:lang="${#locale.language}"
+      th:replace="~{staff/layout :: page(#{inquiry.queue.title}, ~{::main}, '/staff/agent/inquiries')}"
+      xmlns:th="http://www.thymeleaf.org">
+<main class="staff-main editor-main" hx-history="false"
+      hx-select="#staff-main" hx-select-oob="#staff-flash" hx-swap="outerHTML show:top"
+      hx-target="#staff-main" id="staff-main" tabindex="-1">
+    <div class="editor-content space-y-6">
+        <header class="editor-page-heading">
+            <h1 class="display-heading text-section-title" th:text="#{inquiry.queue.title}"></h1>
+        </header>
+        <p class="staff-card" th:if="${inquiries.isEmpty()}" th:text="#{inquiry.queue.empty}"></p>
+        <ul class="space-y-3" th:unless="${inquiries.isEmpty()}">
+            <li class="staff-queue-row staff-card" th:each="inquiry : ${inquiries}">
+                <a class="staff-link design-focus font-semibold"
+                   th:href="@{/staff/agent/inquiries/{id}(id=${inquiry.publicId})}"
+                   th:text="${inquiry.trip}"></a>
+                <dl class="staff-queue-facts grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+                    <div>
+                        <dt class="font-semibold" th:text="#{inquiry.partySize}"></dt>
+                        <dd th:text="${inquiry.partySize}"></dd>
+                    </div>
+                    <div th:if="${inquiry.preferredMonth != null}">
+                        <dt class="font-semibold" th:text="#{inquiry.preferredMonth}"></dt>
+                        <dd th:text="${inquiry.preferredMonth}"></dd>
+                    </div>
+                    <div th:unless="${inquiry.preferredMonth != null}">
+                        <dt class="font-semibold" th:text="#{inquiry.dates}"></dt>
+                        <dd th:text="|${inquiry.startDate} – ${inquiry.endDate}|"></dd>
+                    </div>
+                    <div>
+                        <dt class="font-semibold" th:text="#{inquiry.workflow.status}"></dt>
+                        <dd th:attr="data-status=${inquiry.status.name()}"
+                            th:text="#{${'inquiry.status.' + inquiry.status.name()}}"></dd>
+                    </div>
+                    <div>
+                        <dt class="font-semibold" th:text="#{inquiry.workflow.assignee}"></dt>
+                        <dd th:text="${inquiry.assignee} ?: #{inquiry.workflow.unassigned}"></dd>
+                    </div>
+                    <div>
+                        <dt class="font-semibold" th:text="#{inquiry.queue.submittedAt}"></dt>
+                        <dd>
+                            <time th:datetime="${inquiry.submittedAt}" th:text="${inquiry.submittedAt}"></time>
+                        </dd>
+                    </div>
+                </dl>
+            </li>
+        </ul>
+    </div>
 </main>
-<footer th:replace="~{layout :: publicFooter}"></footer>
-</body>
 </html>

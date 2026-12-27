@@ -279,7 +279,7 @@ class StaffIntegrationTests {
     }
 
     @Test
-    void shouldUseTheUnifiedShellForEditorialPagesAndKeepTheAgentShellUnchanged() throws Exception {
+    void shouldUseTheUnifiedShellForEditorialAndAgentPages() throws Exception {
         String login = "shell-review";
         service.provision(login, "initial password".toCharArray(), Set.of(EDITOR, AGENT));
         MockHttpSession session = signedInSession(login);
@@ -291,7 +291,13 @@ class StaffIntegrationTests {
 
         String queue = mvc.perform(get("/staff/agent/inquiries").session(session).param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(queue).containsPattern("(?s).*<footer\\b[^>]*>.*aria-label=\"Footer page navigation\".*</footer>.*");
+        var queueDocument = Jsoup.parse(queue);
+        assertThat(queueDocument.select(".site-header, .site-tailor-link, .site-footer")).isEmpty();
+        assertThat(queueDocument.select("#staff-topbar, #staff-sidebar, #staff-main, #staff-flash")).hasSize(4);
+        assertThat(queueDocument.select("main#staff-main[hx-target=#staff-main][hx-select=#staff-main]")).hasSize(1);
+        assertThat(queueDocument.select(".staff-nav-link[aria-current=page][href='/staff/agent/inquiries']"))
+                .hasSize(2);
+        assertThat(queueDocument.select("nav[aria-label]").eachAttr("aria-label")).doesNotHaveDuplicates();
 
         String editor = mvc.perform(get("/staff/editor/tours").session(session).param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
