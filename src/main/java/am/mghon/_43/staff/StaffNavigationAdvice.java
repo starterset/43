@@ -14,6 +14,13 @@ class StaffNavigationAdvice {
         this.accounts = accounts;
     }
 
+    @ModelAttribute("catalogEditor")
+    boolean catalogEditor(HttpServletRequest request, Principal principal) {
+        String path = request.getRequestURI().substring(request.getContextPath().length());
+        return path.startsWith("/staff/editor/") && principal != null
+                && accounts.isEnabledEditor(principal.getName());
+    }
+
     @ModelAttribute("inquiryAgent")
     boolean inquiryAgent(HttpServletRequest request, Principal principal) {
         String path = request.getRequestURI().substring(request.getContextPath().length());

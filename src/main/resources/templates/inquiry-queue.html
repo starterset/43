@@ -1,5 +1,5 @@
 <!doctype html>
-<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<html th:lang="${#locale.language}" th:with="editorAssetPreload=true" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(#{inquiry.queue.title})}"></head>
 <body class="design-body surface-alabaster">
 <th:block th:replace="~{layout :: header('/staff/agent/inquiries', 'main-content')}"></th:block>

@@ -150,9 +150,13 @@ class StaffIntegrationTests {
             String editorHtml = mvc.perform(get("/staff/editor/tours").session(session).param("lang", "en"))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
             var editorDocument = Jsoup.parse(editorHtml);
-            assertThat(editorDocument.select("#editor-nav-inquiries").size()).isEqualTo(agent ? 1 : 0);
-            assertThat(editorDocument.select(".editor-nav a[aria-current=location][href='/staff/editor/tours']"))
-                    .hasSize(1);
+            assertThat(editorDocument.select(".staff-nav-operations")).hasSize(agent ? 2 : 0);
+            assertThat(editorDocument.select(".staff-nav-travel-catalog")).hasSize(2);
+            assertThat(editorDocument.select(".staff-nav-site-content")).hasSize(2);
+            assertThat(editorDocument.select(".staff-nav-matcher")).hasSize(2);
+            assertThat(editorDocument.select(".staff-nav-link[aria-current=page][href='/staff/editor/tours']"))
+                    .hasSize(2);
+            assertThat(editorDocument.select(".site-header, .site-tailor-link, .site-footer")).isEmpty();
         } else {
             for (String path : List.of("/staff/editor/destinations", "/staff/editor/tours",
                     "/staff/editor/services", "/staff/editor/blog")) {
@@ -209,11 +213,11 @@ class StaffIntegrationTests {
                     assertThat(heading).as(index[0]).isNotNull();
                     assertThat(heading.select("h1")).as(index[0]).hasSize(1);
                     assertThat(heading.select("a.button-primary").attr("href")).as(index[0]).isEqualTo(index[1]);
-                    assertThat(document.select(".editor-nav a[aria-current=location]").eachAttr("href"))
+                    assertThat(document.select(".staff-nav-link[aria-current=page]").eachAttr("href"))
                             .as("active editor link for %s in %s, htmx=%s", index[0], language, htmx)
-                            .containsExactly(index[0]);
-                    assertThat(document.select(".editor-nav-workspace").attr("href")).isEqualTo("/staff");
-                    assertThat(document.select("#language-switch a[hreflang=" + language + "][aria-current=true]")
+                            .containsExactly(index[0], index[0]);
+                    assertThat(document.select(".staff-brand").attr("href")).isEqualTo("/staff");
+                    assertThat(document.select("#staff-ui-language a[hreflang=" + language + "][aria-current=true]")
                             .attr("href")).isEqualTo(index[0] + "?lang=" + language);
                 }
             }
@@ -225,13 +229,12 @@ class StaffIntegrationTests {
         String stylesheet = mvc.perform(get("/assets/tailwind.css"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
 
-        assertThat(stylesheet).containsPattern("\\.editor-nav\\{[^}]*display:flex(?:;|\\})")
-                .containsPattern("\\.editor-nav\\{[^}]*flex-wrap:wrap;[^}]*\\}");
+        assertThat(stylesheet).doesNotContain("form.space-y-4", "form.space-y-2", ".editor-nav-group h2",
+                ".editor-main .editor-stale");
         assertThat(stylesheet).containsPattern("@media\\s*\\(min-width:\\s*64rem\\)");
-        assertThat(stylesheet).containsPattern(
-                "\\.editor-workspace\\{grid-template-columns:minmax\\(0,15rem\\) minmax\\(0,1fr\\)");
         assertThat(stylesheet).contains(
                 ".staff-shell{", ".staff-shell .staff-brand[aria-current=page]{",
+                ".staff-workspace{", ".staff-sidebar{", ".staff-nav-link[aria-current=page]{",
                 ".staff-shell .btn-primary{", ".staff-shell .btn-danger-outline{",
                 ".staff-shell [data-status=NEW]", ".staff-shell [data-status=DRAFT]",
                 ".staff-shell [data-status=PUBLISHED]", ".staff-shell [data-status=QUEUED]",
@@ -252,37 +255,77 @@ class StaffIntegrationTests {
                 .andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl();
         assertThat(articlePath).startsWith("/staff/editor/blog/");
 
-        String translationHtml = mvc.perform(get(articlePath + "/translations/HY").session(session).param("lang", "en"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        var document = Jsoup.parse(translationHtml);
-        assertThat(document.select(".editor-nav a[aria-current=location]").eachAttr("href"))
-                .containsExactly("/staff/editor/blog");
-        assertThat(document.select("#editor-nav-inquiries")).hasSize(1);
+        for (String language : List.of("hy", "en", "ru")) {
+            for (String path : List.of(articlePath + "/translations/HY", articlePath + "/delete")) {
+                for (boolean htmx : List.of(false, true)) {
+                    var request = get(path).session(session).param("lang", language);
+                    if (htmx) {
+                        request.header("HX-Request", "true");
+                    }
+                    String html = mvc.perform(request).andExpect(status().isOk()).andReturn()
+                            .getResponse().getContentAsString();
+                    var document = Jsoup.parse(html);
+                    assertThat(document.select(".staff-nav-link[aria-current=page]").eachAttr("href"))
+                            .containsExactly("/staff/editor/blog", "/staff/editor/blog");
+                    assertThat(document.select(".staff-nav-operations")).hasSize(2);
+                    assertThat(document.select(".site-header, .site-tailor-link, .site-footer, details.staff-nav-group"))
+                            .isEmpty();
+                    assertThat(document.select("#staff-ui-language a[hreflang=" + language + "][aria-current=true]")
+                            .attr("href")).isEqualTo(path + "?lang=" + language);
+                    assertThat(document.select("nav[aria-label]").eachAttr("aria-label")).doesNotHaveDuplicates();
+                }
+            }
+        }
     }
 
     @Test
-    void shouldUseDedicatedShellOnStaffLandingAndKeepExistingShellOnOtherStaffRoutes() throws Exception {
+    void shouldUseTheUnifiedShellForEditorialPagesAndKeepTheAgentShellUnchanged() throws Exception {
         String login = "shell-review";
         service.provision(login, "initial password".toCharArray(), Set.of(EDITOR, AGENT));
         MockHttpSession session = signedInSession(login);
 
-        for (String path : Set.of("/staff", "/staff/agent/inquiries", "/staff/editor/tours")) {
-            String html = mvc.perform(get(path).session(session).param("lang", "en"))
-                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-            if (path.equals("/staff")) {
-                assertThat(Jsoup.parse(html).select(".site-header, .site-tailor-link, .site-footer")).isEmpty();
-                assertThat(Jsoup.parse(html).select("#staff-main")).hasSize(1);
-                continue;
-            }
-            assertThat(html).as(path).matches(
-                    "(?s).*<body\\b[^>]*>(?:(?!<footer\\b).)*<main\\b[^>]*>"
-                            + "(?:(?!<footer\\b).)*</main>\\s*<footer\\b[^>]*>"
-                            + "(?:(?!<footer\\b).)*aria-label=\"Footer page navigation\""
-                            + "(?:(?!<footer\\b).)*</footer>\\s*</body>.*");
-            if (path.equals("/staff/editor/tours")) {
-                assertThat(html).containsPattern("<main\\b[^>]*hx-target=\"#main-content\"")
-                        .containsPattern("<main\\b[^>]*hx-select=\"#main-content\"");
-            }
+        String landing = mvc.perform(get("/staff").session(session).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(landing).select(".site-header, .site-tailor-link, .site-footer")).isEmpty();
+        assertThat(Jsoup.parse(landing).select("#staff-main")).hasSize(1);
+
+        String queue = mvc.perform(get("/staff/agent/inquiries").session(session).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(queue).containsPattern("(?s).*<footer\\b[^>]*>.*aria-label=\"Footer page navigation\".*</footer>.*");
+
+        String editor = mvc.perform(get("/staff/editor/tours").session(session).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var editorDocument = Jsoup.parse(editor);
+        assertThat(editorDocument.select(".site-header, .site-tailor-link, .site-footer")).isEmpty();
+        assertThat(editorDocument.select("#staff-topbar, #staff-sidebar, #staff-main, #staff-flash")).hasSize(4);
+        assertThat(editorDocument.select("main#staff-main[hx-target=#staff-main][hx-select=#staff-main]"))
+                .hasSize(1);
+        assertThat(editorDocument.select("main#staff-main[hx-select-oob=#staff-flash]")).hasSize(1);
+        assertThat(editorDocument.select(".editor-nav, .editor-nav-group, details.staff-nav-group")).isEmpty();
+        assertThat(editorDocument.select("nav[aria-label]").eachAttr("aria-label")).doesNotHaveDuplicates();
+        assertThat(editorDocument.select("script[src=/assets/rich-text.js], script[src=/assets/cover-crop.js], "
+                + "script[src=/assets/media-gallery.js]")).hasSize(3);
+    }
+
+    @Test
+    void shouldPreloadEditorAssetsOnTheInquiryQueueAndLoadEachOnceForHtmxEditorResponses() throws Exception {
+        String login = "editor-assets-dual";
+        service.provision(login, "initial password".toCharArray(), Set.of(EDITOR, AGENT));
+        MockHttpSession session = signedInSession(login);
+
+        String queue = mvc.perform(get("/staff/agent/inquiries").session(session).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertEditorScriptsLoadedOnce(Jsoup.parse(queue));
+
+        String editor = mvc.perform(get("/staff/editor/tours").session(session).param("lang", "en")
+                        .header("HX-Request", "true"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertEditorScriptsLoadedOnce(Jsoup.parse(editor));
+    }
+
+    private void assertEditorScriptsLoadedOnce(org.jsoup.nodes.Document document) {
+        for (String asset : List.of("rich-text", "cover-crop", "media-gallery")) {
+            assertThat(document.select("script[src=/assets/" + asset + ".js]")).as(asset).hasSize(1);
         }
     }
 

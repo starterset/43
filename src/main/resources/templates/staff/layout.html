@@ -1,6 +1,7 @@
 <!doctype html>
-<html xmlns:th="http://www.thymeleaf.org">
-<head th:fragment="head(title)">
+<html th:fragment="page(title, body, currentPath)" th:lang="${#locale.language}"
+      xmlns:th="http://www.thymeleaf.org">
+<head th:fragment="head(title)" xmlns:th="http://www.thymeleaf.org">
     <meta charset="utf-8">
     <meta content="width=device-width, initial-scale=1" name="viewport">
     <meta content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"409","swap":true},{"code":"[45]..","swap":false,"error":true}]}'
@@ -8,10 +9,25 @@
     <title th:text="${title}"></title>
     <link rel="stylesheet" th:href="@{/assets/tailwind.css}">
     <script defer th:src="@{/assets/htmx.min.js}"></script>
+    <script defer th:src="@{/assets/rich-text.js}"></script>
+    <script defer th:src="@{/assets/cover-crop.js}"></script>
+    <script defer th:src="@{/assets/media-gallery.js}"></script>
 </head>
+<body class="staff-shell" hx-indicator="#staff-loading" hx-target="#staff-main">
+<a class="skip-link staff-skip-link" href="#staff-main" th:text="#{nav.skipToContent}"></a>
+<th:block th:replace="~{staff/layout :: topbar(${currentPath})}"></th:block>
+<div class="staff-workspace">
+    <aside class="staff-sidebar" id="staff-sidebar">
+        <th:block th:replace="~{staff/layout :: navigation(#{staff.sidebar}, ${currentPath})}"></th:block>
+    </aside>
+    <th:block th:replace="${body}"></th:block>
+</div>
+<div aria-atomic="true" aria-live="polite" class="staff-flash" id="staff-flash" role="status"></div>
+<div aria-hidden="true" class="htmx-indicator staff-loading" id="staff-loading"></div>
+</body>
 </html>
 
-<th:block th:fragment="topbar" xmlns:th="http://www.thymeleaf.org">
+<th:block th:fragment="topbar(currentPath)" xmlns:th="http://www.thymeleaf.org">
     <header class="staff-topbar" id="staff-topbar">
         <div class="staff-topbar-inner">
             <details class="staff-mobile-menu" id="staff-mobile-menu">
@@ -29,21 +45,26 @@
                             <button class="btn-ghost" th:text="#{staff.logout}" type="submit"></button>
                         </form>
                     </div>
-                    <th:block th:replace="~{staff/layout :: navigation(#{staff.drawer})}"></th:block>
+                    <th:block th:replace="~{staff/layout :: navigation(#{staff.drawer}, ${currentPath})}"></th:block>
                 </div>
             </details>
-            <a aria-current="page" class="staff-brand" th:href="@{/staff}" th:text="#{staff.brand}"></a>
+            <a class="staff-brand"
+               th:aria-current="${currentPath == null or currentPath == '/staff' or currentPath == '/staff/'} ? 'page' : null"
+               th:href="@{/staff}" th:text="#{staff.brand}"></a>
             <div class="staff-ui-language" id="staff-ui-language" role="group" th:aria-label="#{staff.uiLanguage}">
                 <span class="staff-ui-language-label" th:text="#{staff.uiLanguage}"></span>
                 <div class="staff-ui-language-links">
                     <a hreflang="hy" lang="hy" th:aria-current="${#locale.language == 'hy'} ? 'true' : null"
-                       th:href="@{/staff(lang='hy')}" th:title="#{language.hy}">ՀԱՅ</a>
+                       th:href="${currentPath != null} ? @{${currentPath}(lang='hy')} : @{/staff(lang='hy')}"
+                       th:title="#{language.hy}">ՀԱՅ</a>
                     <span aria-hidden="true">/</span>
                     <a hreflang="en" lang="en" th:aria-current="${#locale.language == 'en'} ? 'true' : null"
-                       th:href="@{/staff(lang='en')}" th:title="#{language.en}">EN</a>
+                       th:href="${currentPath != null} ? @{${currentPath}(lang='en')} : @{/staff(lang='en')}"
+                       th:title="#{language.en}">EN</a>
                     <span aria-hidden="true">/</span>
                     <a hreflang="ru" lang="ru" th:aria-current="${#locale.language == 'ru'} ? 'true' : null"
-                       th:href="@{/staff(lang='ru')}" th:title="#{language.ru}">РУ</a>
+                       th:href="${currentPath != null} ? @{${currentPath}(lang='ru')} : @{/staff(lang='ru')}"
+                       th:title="#{language.ru}">РУ</a>
                 </div>
             </div>
             <div class="staff-topbar-account">
@@ -59,30 +80,46 @@
     </header>
 </th:block>
 
-<th:block th:fragment="navigation(label)" xmlns:th="http://www.thymeleaf.org">
+<th:block th:fragment="navigation(label, currentPath)" xmlns:th="http://www.thymeleaf.org">
     <nav class="staff-sidebar-nav" th:aria-label="${label}">
         <section class="staff-nav-group staff-nav-operations" th:if="${inquiryAgent}">
             <h2 th:text="#{staff.nav.operations}"></h2>
-            <a class="staff-nav-link" th:href="@{/staff/agent/inquiries}"
+            <a class="staff-nav-link"
+               th:aria-current="${currentPath != null and #strings.startsWith(currentPath, '/staff/agent/inquiries')} ? 'page' : null"
+               th:href="@{/staff/agent/inquiries}"
                th:text="#{inquiry.queue.title}"></a>
         </section>
         <section class="staff-nav-group staff-nav-travel-catalog" th:if="${catalogEditor}">
             <h2 th:text="#{staff.nav.travelCatalog}"></h2>
-            <a class="staff-nav-link" th:href="@{/staff/editor/destinations}"
+            <a class="staff-nav-link"
+               th:aria-current="${currentPath != null and #strings.startsWith(currentPath, '/staff/editor/destinations')} ? 'page' : null"
+               th:href="@{/staff/editor/destinations}"
                th:text="#{editor.destinations}"></a>
-            <a class="staff-nav-link" th:href="@{/staff/editor/tours}" th:text="#{editor.tours}"></a>
-            <a class="staff-nav-link" th:href="@{/staff/editor/tags}" th:text="#{editor.tags}"></a>
+            <a class="staff-nav-link"
+               th:aria-current="${currentPath != null and #strings.startsWith(currentPath, '/staff/editor/tours')} ? 'page' : null"
+               th:href="@{/staff/editor/tours}" th:text="#{editor.tours}"></a>
+            <a class="staff-nav-link"
+               th:aria-current="${currentPath != null and #strings.startsWith(currentPath, '/staff/editor/tags')} ? 'page' : null"
+               th:href="@{/staff/editor/tags}" th:text="#{editor.tags}"></a>
         </section>
         <section class="staff-nav-group staff-nav-site-content" th:if="${catalogEditor}">
             <h2 th:text="#{staff.nav.siteContent}"></h2>
-            <a class="staff-nav-link" th:href="@{/staff/editor/services}"
+            <a class="staff-nav-link"
+               th:aria-current="${currentPath != null and #strings.startsWith(currentPath, '/staff/editor/services')} ? 'page' : null"
+               th:href="@{/staff/editor/services}"
                th:text="#{editor.services}"></a>
-            <a class="staff-nav-link" th:href="@{/staff/editor/blog}" th:text="#{editor.blog}"></a>
-            <a class="staff-nav-link" th:href="@{/staff/editor/pages}" th:text="#{editor.pages}"></a>
+            <a class="staff-nav-link"
+               th:aria-current="${currentPath != null and #strings.startsWith(currentPath, '/staff/editor/blog')} ? 'page' : null"
+               th:href="@{/staff/editor/blog}" th:text="#{editor.blog}"></a>
+            <a class="staff-nav-link"
+               th:aria-current="${currentPath != null and #strings.startsWith(currentPath, '/staff/editor/pages')} ? 'page' : null"
+               th:href="@{/staff/editor/pages}" th:text="#{editor.pages}"></a>
         </section>
         <section class="staff-nav-group staff-nav-matcher" th:if="${catalogEditor}">
             <h2 th:text="#{staff.nav.questionnaire}"></h2>
-            <a class="staff-nav-link" th:href="@{/staff/editor/questionnaire}"
+            <a class="staff-nav-link"
+               th:aria-current="${currentPath != null and #strings.startsWith(currentPath, '/staff/editor/questionnaire')} ? 'page' : null"
+               th:href="@{/staff/editor/questionnaire}"
                th:text="#{editor.questionnaire.title}"></a>
         </section>
     </nav>

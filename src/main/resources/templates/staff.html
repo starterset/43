@@ -3,10 +3,10 @@
 <head th:replace="~{staff/layout :: head(#{staff.title})}"></head>
 <body class="staff-shell" hx-indicator="#staff-loading" hx-target="#staff-main">
 <a class="skip-link staff-skip-link" href="#staff-main" th:text="#{nav.skipToContent}"></a>
-<th:block th:replace="~{staff/layout :: topbar}"></th:block>
+<th:block th:replace="~{staff/layout :: topbar(${path})}"></th:block>
 <div class="staff-workspace">
     <aside class="staff-sidebar" id="staff-sidebar">
-        <th:block th:replace="~{staff/layout :: navigation(#{staff.sidebar})}"></th:block>
+        <th:block th:replace="~{staff/layout :: navigation(#{staff.sidebar}, ${path})}"></th:block>
     </aside>
     <main class="staff-main" hx-history="false" hx-select="#staff-main" hx-swap="outerHTML show:top"
           id="staff-main" tabindex="-1">

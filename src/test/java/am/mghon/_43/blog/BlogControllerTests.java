@@ -1148,14 +1148,16 @@ class BlogControllerTests {
         var translationPage = Jsoup.parse(mvc.perform(get(shared + "/translations/EN").with(user("editor"))
                         .param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-        assertThat(requireNonNull(translationPage.selectFirst("form[method=post]")).attr("action"))
+        assertThat(requireNonNull(translationPage.selectFirst("form[method=post][action='" + shared
+                + "/translations/EN']")).attr("action"))
                 .isEqualTo(shared + "/translations/EN");
         assertThat(translationPage.select("input[type=hidden]").eachAttr("value"))
                 .doesNotContain(Long.toString(article.id()));
         assertThat(translationPage.select("a[href]").eachAttr("href")).contains(shared);
         var deletePreview = Jsoup.parse(mvc.perform(get(shared + "/delete").with(user("editor")))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-        assertThat(requireNonNull(deletePreview.selectFirst("form[method=post]")).attr("action"))
+        assertThat(requireNonNull(deletePreview.selectFirst("form[method=post][action='" + shared
+                + "/delete']")).attr("action"))
                 .isEqualTo(shared + "/delete");
         assertThat(deletePreview.select("a[href]").eachAttr("href")).contains(shared);
 
