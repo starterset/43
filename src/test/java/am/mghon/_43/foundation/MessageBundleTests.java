@@ -34,6 +34,8 @@ class MessageBundleTests {
     void shouldDefineFoundationNavigationAndErrorCopyInEveryLocale(String bundle) throws IOException {
         assertThat(loadBundle(bundle).stringPropertyNames()).contains(
                 "nav.skipToContent", "home.title", "staff.title",
+                "staff.brand", "staff.uiLanguage", "staff.viewSite", "staff.menu",
+                "staff.sidebar", "staff.drawer", "staff.workspaceIntro", "staff.nav.operations",
                 "pages.nav.header", "pages.nav.footer", "pages.nav.about", "pages.nav.contacts",
                 "pages.nav.staffLogin", "pages.nav.comingSoon", "pages.nav.privacy",
                 "pages.nav.cookiePolicy", "pages.nav.faq", "pages.nav.team",

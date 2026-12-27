@@ -135,15 +135,17 @@ class StaffIntegrationTests {
         String landing = mvc.perform(get("/staff").session(session).param("lang", "en")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         var landingDocument = Jsoup.parse(landing);
-        assertThat(landingDocument.select("#staff-workspace-nav #staff-nav-inquiries").size()).isEqualTo(agent ? 1 : 0);
-        assertThat(landingDocument.select("#staff-workspace-nav #staff-nav-travel-catalog").size()).isEqualTo(editor ? 1 : 0);
-        assertThat(landingDocument.select("#staff-workspace-nav #staff-nav-site-content").size()).isEqualTo(editor ? 1 : 0);
-        assertThat(landingDocument.select("#staff-workspace-nav #staff-nav-questionnaire").size()).isEqualTo(editor ? 1 : 0);
+        assertThat(landingDocument.select("#staff-sidebar .staff-nav-operations")).hasSize(agent ? 1 : 0);
+        assertThat(landingDocument.select("#staff-sidebar .staff-nav-travel-catalog")).hasSize(editor ? 1 : 0);
+        assertThat(landingDocument.select("#staff-sidebar .staff-nav-site-content")).hasSize(editor ? 1 : 0);
+        assertThat(landingDocument.select("#staff-sidebar .staff-nav-matcher")).hasSize(editor ? 1 : 0);
         for (String link : Set.of("/tours", "/destinations", "/services", "/blog", "/pages", "/tags", "/questionnaire")) {
             assertThat(landing.contains("href=\"/staff/editor" + link + "\"")).as(link).isEqualTo(editor);
         }
         assertThat(landing.contains("href=\"/staff/agent/inquiries\"")).isEqualTo(agent);
-        assertThat(landing).contains("design-card surface-white", "action=\"/staff/logout\"", "name=\"_csrf\"");
+        assertThat(landingDocument.select(".staff-card")).hasSize(1);
+        assertThat(landingDocument.select("form[action='/staff/logout'][method='post'] input[name='_csrf']"))
+                .hasSize(2);
         if (editor) {
             String editorHtml = mvc.perform(get("/staff/editor/tours").session(session).param("lang", "en"))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
@@ -166,19 +168,19 @@ class StaffIntegrationTests {
 
     @ParameterizedTest
     @CsvSource({
-            "hy, Հայտեր, Ճանապարհորդությունների կատալոգ, Կայքի բովանդակություն, Հարցաշար",
-            "en, Inquiries, Travel catalog, Site content, Questionnaire",
-            "ru, Заявки, Каталог путешествий, Материалы сайта, Анкета"
+            "hy, Գործողություններ, Ճանապարհորդությունների կատալոգ, Կայքի բովանդակություն, Հարցաշար",
+            "en, Operations, Travel catalog, Site content, Questionnaire",
+            "ru, Операции, Каталог путешествий, Материалы сайта, Анкета"
     })
-    void shouldLocalizeRoleGroupsOnSharedWorkspace(String language, String inquiries, String catalog,
+    void shouldLocalizeRoleGroupsOnSharedWorkspace(String language, String operations, String catalog,
                                                    String siteContent, String questionnaire) throws Exception {
         String login = "localized-workspace-" + language;
         service.provision(login, "initial password".toCharArray(), Set.of(EDITOR, AGENT));
         String html = mvc.perform(get("/staff").session(signedInSession(login)).param("lang", language))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
 
-        assertThat(Jsoup.parse(html).select("#staff-workspace-nav h2").eachText())
-                .containsExactly(inquiries, catalog, siteContent, questionnaire);
+        assertThat(Jsoup.parse(html).select("#staff-sidebar .staff-nav-group h2").eachText())
+                .containsExactly(operations, catalog, siteContent, questionnaire);
     }
 
     @Test
@@ -219,7 +221,7 @@ class StaffIntegrationTests {
     }
 
     @Test
-    void shouldWrapEditorNavigationInTheCompiledStylesheet() throws Exception {
+    void shouldIncludeStaffOperateAndEditorNavigationInTheCompiledStylesheet() throws Exception {
         String stylesheet = mvc.perform(get("/assets/tailwind.css"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
 
@@ -228,6 +230,15 @@ class StaffIntegrationTests {
         assertThat(stylesheet).containsPattern("@media\\s*\\(min-width:\\s*64rem\\)");
         assertThat(stylesheet).containsPattern(
                 "\\.editor-workspace\\{grid-template-columns:minmax\\(0,15rem\\) minmax\\(0,1fr\\)");
+        assertThat(stylesheet).contains(
+                ".staff-shell{", ".staff-shell .staff-brand[aria-current=page]{",
+                ".staff-shell .btn-primary{", ".staff-shell .btn-danger-outline{",
+                ".staff-shell [data-status=NEW]", ".staff-shell [data-status=DRAFT]",
+                ".staff-shell [data-status=PUBLISHED]", ".staff-shell [data-status=QUEUED]",
+                ".staff-shell [data-status=CLAIMED]", ".staff-shell [data-status=CONTACTED]",
+                ".staff-shell [data-status=BOOKED]", ".staff-shell [data-status=DECLINED]",
+                ".staff-shell [data-status=WITHDRAWN]", "--staff-status-declined-surface:#fee2e2",
+                "min-inline-size:2.75rem", "outline:3px solid var(--staff-focus)");
     }
 
     @Test
@@ -249,7 +260,7 @@ class StaffIntegrationTests {
     }
 
     @Test
-    void shouldRenderOneSharedFooterOutsideStaffMainAndEditorSwapTarget() throws Exception {
+    void shouldUseDedicatedShellOnStaffLandingAndKeepExistingShellOnOtherStaffRoutes() throws Exception {
         String login = "shell-review";
         service.provision(login, "initial password".toCharArray(), Set.of(EDITOR, AGENT));
         MockHttpSession session = signedInSession(login);
@@ -257,6 +268,11 @@ class StaffIntegrationTests {
         for (String path : Set.of("/staff", "/staff/agent/inquiries", "/staff/editor/tours")) {
             String html = mvc.perform(get(path).session(session).param("lang", "en"))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            if (path.equals("/staff")) {
+                assertThat(Jsoup.parse(html).select(".site-header, .site-tailor-link, .site-footer")).isEmpty();
+                assertThat(Jsoup.parse(html).select("#staff-main")).hasSize(1);
+                continue;
+            }
             assertThat(html).as(path).matches(
                     "(?s).*<body\\b[^>]*>(?:(?!<footer\\b).)*<main\\b[^>]*>"
                             + "(?:(?!<footer\\b).)*</main>\\s*<footer\\b[^>]*>"
@@ -265,6 +281,61 @@ class StaffIntegrationTests {
             if (path.equals("/staff/editor/tours")) {
                 assertThat(html).containsPattern("<main\\b[^>]*hx-target=\"#main-content\"")
                         .containsPattern("<main\\b[^>]*hx-select=\"#main-content\"");
+            }
+        }
+    }
+
+    @Test
+    void shouldRenderRoleAwareStaffShellInEveryLanguage() throws Exception {
+        List<String> logins = List.of("shell-agent", "shell-editor", "shell-dual");
+        List<Set<StaffRole>> rolesByAccount = List.of(
+                Set.of(AGENT), Set.of(EDITOR), EnumSet.of(AGENT, EDITOR));
+
+        for (int index = 0; index < logins.size(); index++) {
+            String login = logins.get(index);
+            Set<StaffRole> roles = rolesByAccount.get(index);
+            service.provision(login, "initial password".toCharArray(), roles);
+            MockHttpSession session = signedInSession(login);
+
+            for (String language : List.of("hy", "en", "ru")) {
+                String html = mvc.perform(get("/staff").session(session).param("lang", language))
+                        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+                var document = Jsoup.parse(html);
+
+                assertThat(document.select("html").attr("lang")).isEqualTo(language);
+                assertThat(document.select(".site-header, .site-tailor-link, .site-footer")).isEmpty();
+                assertThat(document.select("#staff-topbar, #staff-sidebar, #staff-main, #staff-flash")).hasSize(4);
+                assertThat(document.select(".htmx-indicator")).hasSize(1);
+                assertThat(document.select(".staff-brand").attr("href")).isEqualTo("/staff");
+                assertThat(document.select(".staff-brand").attr("aria-current")).isEqualTo("page");
+                assertThat(document.select(".staff-account-name")).extracting(org.jsoup.nodes.Element::text)
+                        .containsOnly(login);
+                assertThat(document.select(".staff-view-site").attr("href")).startsWith("/");
+                var languageSwitch = document.select("#staff-ui-language");
+                assertThat(languageSwitch.attr("aria-label"))
+                        .isEqualTo(languageSwitch.select(".staff-ui-language-label").text());
+                assertThat(languageSwitch.select("a[hreflang]").eachAttr("hreflang"))
+                        .containsExactly("hy", "en", "ru");
+                assertThat(languageSwitch.select(".staff-ui-language-links a").eachText())
+                        .containsExactly("ՀԱՅ", "EN", "РУ");
+                assertThat(document.select("details#staff-mobile-menu > summary")).hasSize(1);
+                assertThat(document.select("#staff-mobile-menu .staff-account-name")).hasSize(1);
+                assertThat(document.select("#staff-mobile-menu .staff-view-site")).hasSize(1);
+                assertThat(document.select("#staff-mobile-menu form[action=/staff/logout] input[name=_csrf]"))
+                        .hasSize(1);
+                assertThat(document.select("form[action=/staff/logout][method=post] input[name=_csrf]")).hasSize(2);
+
+                var navLabels = document.select("nav[aria-label]").eachAttr("aria-label");
+                assertThat(navLabels).allSatisfy(label -> assertThat(label).isNotBlank());
+                assertThat(navLabels).doesNotHaveDuplicates();
+                assertThat(document.select(".staff-nav-operations"))
+                        .hasSize(roles.contains(AGENT) ? 2 : 0);
+                assertThat(document.select(".staff-nav-travel-catalog"))
+                        .hasSize(roles.contains(EDITOR) ? 2 : 0);
+                assertThat(document.select(".staff-nav-site-content"))
+                        .hasSize(roles.contains(EDITOR) ? 2 : 0);
+                assertThat(document.select(".staff-nav-matcher"))
+                        .hasSize(roles.contains(EDITOR) ? 2 : 0);
             }
         }
     }
@@ -416,10 +487,23 @@ class StaffIntegrationTests {
             var inquiryCall = pool.submit(() -> {
                 start.await(5, TimeUnit.SECONDS);
                 try {
-                    jdbc.sql("""
+                    long inquiryId = jdbc.sql("""
                             INSERT INTO inquiry (public_id, submission_uuid, traveler_name, tour_template_id)
-                            VALUES (gen_random_uuid(), :uuid, 'Tour Race Traveler', :tourId)
-                            """).param("uuid", UUID.randomUUID()).param("tourId", tourId).update();
+                            VALUES (gen_random_uuid(), :uuid, 'Tour Race Traveler', :tourId) RETURNING id
+                            """).param("uuid", UUID.randomUUID()).param("tourId", tourId).query(Long.class).single();
+                    jdbc.sql("""
+                                    INSERT INTO inquiry_snapshot (inquiry_id, schema_version, payload)
+                                    VALUES (:id, 5, CAST(:payload AS jsonb))
+                                    """).param("id", inquiryId)
+                            .param("payload", """
+                                    {"destination":"Discuss destination","destinationKey":"discuss","partySize":1}
+                                    """)
+                            .update();
+                    jdbc.sql("INSERT INTO inquiry_contact (inquiry_id, method, contact_value) "
+                                    + "VALUES (:id, 'EMAIL', 'race@example.test')")
+                            .param("id", inquiryId).update();
+                    jdbc.sql("INSERT INTO inquiry_consent (inquiry_id, consented_at, notice_version) "
+                            + "VALUES (:id, now(), 1)").param("id", inquiryId).update();
                     return "CREATED";
                 } catch (org.springframework.dao.DataIntegrityViolationException error) {
                     return "FK_REJECTED";

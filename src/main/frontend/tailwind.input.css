@@ -1,4 +1,5 @@
 @import "tailwindcss" source(none);
+@import "./staff.css";
 @source "../resources/templates";
 
 @font-face {
@@ -281,7 +282,7 @@ a[href] {
   }
 
   .design-card,
-  .editor-main :is(.editor-row, .panel:not(.editor-stale, .editor-error), form.space-y-4, form.space-y-2) {
+  .editor-main :is(.editor-row, .panel:not(.editor-stale, .editor-error)) {
     min-inline-size: 0;
     padding: var(--spacing-6);
     border: 1px solid var(--surface-border, #E5E7EB);
@@ -1442,13 +1443,10 @@ a[href] {
     font-size: var(--text-small);
   }
 
-  .editor-main :is(.editor-row, .panel:not(.editor-stale, .editor-error), form.space-y-4, form.space-y-2) {
+  .editor-main :is(.editor-row, .panel:not(.editor-stale, .editor-error)) {
     background-color: var(--color-white);
   }
 
-  .editor-main form:is(.space-y-4, .space-y-2) {
-    max-inline-size: 52rem;
-  }
 
   .editor-workspace {
     display: grid;
@@ -1513,11 +1511,6 @@ a[href] {
     font-weight: 700;
   }
 
-  .editor-nav-group h2 {
-    color: var(--color-obsidian);
-    font-size: var(--text-small);
-    font-weight: 700;
-  }
 
   .editor-nav-links {
     display: grid;
@@ -1650,9 +1643,6 @@ a[href] {
     border-radius: var(--radius-control);
   }
 
-  .editor-main .editor-stale {
-    background-color: #fffbeb;
-  }
 
   .editor-error {
     padding: var(--spacing-3) var(--spacing-4);
@@ -1804,7 +1794,7 @@ a[href] {
       flex-direction: column;
     }
 
-    .editor-main :is(.editor-nav, form.space-y-4, form.space-y-2) {
+    .editor-main .editor-nav {
       padding: var(--spacing-4);
     }
   }
