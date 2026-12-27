@@ -76,12 +76,17 @@
             return Math.round(Math.min(max, Math.max(0, value)));
         }
 
+        function markDirty() {
+            form.dispatchEvent(new CustomEvent("staff:form-dirty", {bubbles: true}));
+        }
+
         function pan(left, top) {
             const {right, bottom} = bounds();
             x.value = limit(left, right);
             y.value = limit(top, bottom);
             invalidatePreview();
             draw();
+            markDirty();
         }
 
         function reset() {
@@ -135,7 +140,10 @@
             // File reselection after a full-page preview keeps the submitted crop.
             loadGuide(!preview || needsPreview || Boolean(guide));
         });
-        controls.querySelector("[data-crop-reset]").addEventListener("click", reset);
+        controls.querySelector("[data-crop-reset]").addEventListener("click", () => {
+            reset();
+            markDirty();
+        });
         const sharedFields = form.querySelectorAll("input:not([type=hidden]):not([type=file]), select");
         for (const input of [...sharedFields].filter(input => input !== zoom && !input.closest("[data-cover-review]"))) {
             input.addEventListener("input", () => {
@@ -193,6 +201,7 @@
             try {
                 const response = await fetch(form.action, {method: "POST", body});
                 if (response.redirected) {
+                    form.dispatchEvent(new CustomEvent("staff:form-clean", {bubbles: true}));
                     window.location.assign(response.url);
                     return;
                 }

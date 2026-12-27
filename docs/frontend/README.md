@@ -192,8 +192,8 @@ message bundles for UI copy and regenerate compiled assets when their inputs cha
   staff
   and use the existing server-side role checks.
 - Use the brand's obsidian for navigation, ember for primary actions and the current section, and Plus Jakarta Sans
-  with the existing script fallbacks for controls. Place grouped navigation in a rail from 64rem and in a wrapping
-  block before content below 64rem. Mark the current section visually and expose it to assistive technology on index
+  with the existing script fallbacks for controls. Place grouped navigation in a persistent sidebar rail from 64rem and
+  inside the native top-bar drawer below 64rem. Mark the current section visually and expose it to assistive technology on index
   and nested routes, including translations. Keep the workspace link easy to find.
 - Give Destinations, Tours, Services and Blog a consistent hierarchy. Place the section title and primary create
   action together above compact linked rows and show the existing localized empty message when there are no results.

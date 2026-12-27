@@ -172,19 +172,19 @@ class StaffIntegrationTests {
 
     @ParameterizedTest
     @CsvSource({
-            "hy, Գործողություններ, Ճանապարհորդությունների կատալոգ, Կայքի բովանդակություն, Հարցաշար",
-            "en, Operations, Travel catalog, Site content, Questionnaire",
-            "ru, Операции, Каталог путешествий, Материалы сайта, Анкета"
+            "hy, Գործողություններ, Ճանապարհորդությունների կատալոգ, Կայքի բովանդակություն, Ընտրիչ",
+            "en, Operations, Travel catalog, Site content, Matcher",
+            "ru, Операции, Каталог путешествий, Материалы сайта, Подбор"
     })
     void shouldLocalizeRoleGroupsOnSharedWorkspace(String language, String operations, String catalog,
-                                                   String siteContent, String questionnaire) throws Exception {
+                                                   String siteContent, String matcher) throws Exception {
         String login = "localized-workspace-" + language;
         service.provision(login, "initial password".toCharArray(), Set.of(EDITOR, AGENT));
         String html = mvc.perform(get("/staff").session(signedInSession(login)).param("lang", language))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
 
         assertThat(Jsoup.parse(html).select("#staff-sidebar .staff-nav-group h2").eachText())
-                .containsExactly(operations, catalog, siteContent, questionnaire);
+                .containsExactly(operations, catalog, siteContent, matcher);
     }
 
     @Test
@@ -230,12 +230,18 @@ class StaffIntegrationTests {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
 
         assertThat(stylesheet).doesNotContain("form.space-y-4", "form.space-y-2", ".editor-nav-group h2",
-                ".editor-main .editor-stale");
+                ".editor-main .editor-stale", ".staff-workspace-nav", ".staff-workspace-group",
+                ".staff-login{", ".editor-workspace", ".editor-nav{", ".staff-auth-sr-only");
         assertThat(stylesheet).containsPattern("@media\\s*\\(min-width:\\s*64rem\\)");
         assertThat(stylesheet).contains(
+                "@layer staff{",
                 ".staff-shell{", ".staff-shell .staff-brand[aria-current=page]{",
                 ".staff-workspace{", ".staff-sidebar{", ".staff-nav-link[aria-current=page]{",
-                ".staff-shell .btn-primary{", ".staff-shell .btn-danger-outline{",
+                ".staff-shell .btn-primary{", ".staff-shell .btn-primary:hover:not(:disabled){",
+                "var(--color-ember-hover)", "var(--color-obsidian)", "var(--color-alabaster)",
+                ".staff-shell .btn-danger-outline{",
+                "input:not([type=checkbox],[type=radio])",
+                ".ql-editor):focus-visible",
                 ".staff-shell [data-status=NEW]", ".staff-shell [data-status=DRAFT]",
                 ".staff-shell [data-status=PUBLISHED]", ".staff-shell [data-status=QUEUED]",
                 ".staff-shell [data-status=CLAIMED]", ".staff-shell [data-status=CONTACTED]",
@@ -286,8 +292,13 @@ class StaffIntegrationTests {
 
         String landing = mvc.perform(get("/staff").session(session).param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(Jsoup.parse(landing).select(".site-header, .site-tailor-link, .site-footer")).isEmpty();
-        assertThat(Jsoup.parse(landing).select("#staff-main")).hasSize(1);
+        var landingDocument = Jsoup.parse(landing);
+        assertThat(landingDocument.select(".site-header, .site-tailor-link, .site-footer")).isEmpty();
+        assertThat(landingDocument.select("main#staff-main[hx-target=#staff-main][hx-select=#staff-main]")).hasSize(1);
+        assertThat(landingDocument.select("main#staff-main").attr("hx-select-oob"))
+                .isEqualTo("#staff-topbar,#staff-sidebar,#staff-flash");
+        assertThat(landingDocument.select("#staff-main .display-heading, #staff-main .text-section-title, #staff-main .text-subheading"))
+                .isEmpty();
 
         String queue = mvc.perform(get("/staff/agent/inquiries").session(session).param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
@@ -295,6 +306,10 @@ class StaffIntegrationTests {
         assertThat(queueDocument.select(".site-header, .site-tailor-link, .site-footer")).isEmpty();
         assertThat(queueDocument.select("#staff-topbar, #staff-sidebar, #staff-main, #staff-flash")).hasSize(4);
         assertThat(queueDocument.select("main#staff-main[hx-target=#staff-main][hx-select=#staff-main]")).hasSize(1);
+        assertThat(queueDocument.select("main#staff-main").attr("hx-select-oob"))
+                .isEqualTo("#staff-topbar,#staff-sidebar,#staff-flash");
+        assertThat(queueDocument.select("#staff-main .display-heading, #staff-main .text-section-title, #staff-main .text-subheading"))
+                .isEmpty();
         assertThat(queueDocument.select(".staff-nav-link[aria-current=page][href='/staff/agent/inquiries']"))
                 .hasSize(2);
         assertThat(queueDocument.select("nav[aria-label]").eachAttr("aria-label")).doesNotHaveDuplicates();
@@ -306,7 +321,10 @@ class StaffIntegrationTests {
         assertThat(editorDocument.select("#staff-topbar, #staff-sidebar, #staff-main, #staff-flash")).hasSize(4);
         assertThat(editorDocument.select("main#staff-main[hx-target=#staff-main][hx-select=#staff-main]"))
                 .hasSize(1);
-        assertThat(editorDocument.select("main#staff-main[hx-select-oob=#staff-flash]")).hasSize(1);
+        assertThat(editorDocument.select("main#staff-main").attr("hx-select-oob"))
+                .isEqualTo("#staff-topbar,#staff-sidebar,#staff-flash");
+        assertThat(editorDocument.select("#staff-main .display-heading, #staff-main .text-section-title, #staff-main .text-subheading"))
+                .isEmpty();
         assertThat(editorDocument.select(".editor-nav, .editor-nav-group, details.staff-nav-group")).isEmpty();
         assertThat(editorDocument.select("nav[aria-label]").eachAttr("aria-label")).doesNotHaveDuplicates();
         assertThat(editorDocument.select("script[src=/assets/rich-text.js], script[src=/assets/cover-crop.js], "
@@ -319,8 +337,12 @@ class StaffIntegrationTests {
         service.provision(login, "initial password".toCharArray(), Set.of(EDITOR, AGENT));
         MockHttpSession session = signedInSession(login);
 
+        String workspaceScript = mvc.perform(get("/assets/staff-workspace.js"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(workspaceScript).contains("htmx:confirm", "staff:form-dirty", "beforeunload");
+
         for (String language : List.of("hy", "en", "ru")) {
-            for (String path : List.of("/staff/agent/inquiries", "/staff/editor/tours")) {
+            for (String path : List.of("/staff", "/staff/agent/inquiries", "/staff/editor/tours")) {
                 var request = get(path).session(session).param("lang", language);
                 if (path.equals("/staff/editor/tours")) {
                     request.header("HX-Request", "true");
@@ -360,24 +382,40 @@ class StaffIntegrationTests {
     }
 
     @Test
-    void shouldPreloadEditorAssetsOnTheInquiryQueueAndLoadEachOnceForHtmxEditorResponses() throws Exception {
-        String login = "editor-assets-dual";
-        service.provision(login, "initial password".toCharArray(), Set.of(EDITOR, AGENT));
+    void shouldUseUniqueAccessibleNavigationLandmarksAcrossEditorPages() throws Exception {
+        String login = "editor-landmarks";
+        service.provision(login, "initial password".toCharArray(), Set.of(EDITOR));
         MockHttpSession session = signedInSession(login);
 
-        String queue = mvc.perform(get("/staff/agent/inquiries").session(session).param("lang", "en"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertEditorScriptsLoadedOnce(Jsoup.parse(queue));
+        String servicePath = mvc.perform(post("/staff/editor/services").session(session).with(csrf())
+                        .param("serviceKey", "landmark-svc-" + UUID.randomUUID()).param("order", "1"))
+                .andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl();
+        String tagCode = "landmark-tag-" + UUID.randomUUID();
+        mvc.perform(post("/staff/editor/tags/new").session(session).with(csrf())
+                        .param("code", tagCode).param("category", "INTEREST")
+                        .param("hy", "Պիտակ").param("en", "Landmark Tag").param("ru", "Тег"))
+                .andExpect(status().is3xxRedirection());
+        UUID tagPublicId = jdbc.sql("SELECT public_id FROM tag WHERE code = :code")
+                .param("code", tagCode).query(UUID.class).single();
+        String tagPath = "/staff/editor/tags/" + tagPublicId;
 
-        String editor = mvc.perform(get("/staff/editor/tours").session(session).param("lang", "en")
-                        .header("HX-Request", "true"))
+        String serviceHtml = mvc.perform(get(servicePath).session(session).param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertEditorScriptsLoadedOnce(Jsoup.parse(editor));
-    }
+        var serviceDoc = Jsoup.parse(serviceHtml);
+        assertThat(serviceDoc.select("nav:not([aria-label])")).isEmpty();
+        assertThat(serviceDoc.select("nav[aria-label]").eachAttr("aria-label"))
+                .contains("Service sections")
+                .doesNotContain("Template sections")
+                .doesNotHaveDuplicates();
 
-    private void assertEditorScriptsLoadedOnce(org.jsoup.nodes.Document document) {
-        for (String asset : List.of("rich-text", "cover-crop", "media-gallery")) {
-            assertThat(document.select("script[src=/assets/" + asset + ".js]")).as(asset).hasSize(1);
+        for (String path : List.of(tagPath, "/staff/editor/questionnaire/questions/new")) {
+            String html = mvc.perform(get(path).session(session).param("lang", "en"))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            var doc = Jsoup.parse(html);
+            assertThat(doc.select("nav:not([aria-label])")).as(path).isEmpty();
+            var labels = doc.select("nav[aria-label]").eachAttr("aria-label");
+            assertThat(labels).as(path).allSatisfy(label -> assertThat(label).isNotBlank());
+            assertThat(labels).as(path).doesNotHaveDuplicates();
         }
     }
 
@@ -449,6 +487,10 @@ class StaffIntegrationTests {
         assertThat(loginDocument.select("#staff-auth-logout, #staff-auth-expired")).isEmpty();
         assertThat(loginDocument.select("#staff-password-toggle[hidden][aria-pressed=false]"))
                 .hasSize(1);
+        assertThat(loginDocument.select("label[for=staff-password]")).hasSize(1);
+        assertThat(loginDocument.select("label button, label #staff-password-toggle")).isEmpty();
+        assertThat(loginDocument.select("label[for=staff-username]")).hasSize(1);
+        assertThat(loginDocument.select("label input")).isEmpty();
         mvc.perform(post("/staff/login").param("username", "unknown").param("password", "wrong"))
                 .andExpect(status().isForbidden());
         signIn("unknown", "wrong").andExpect(redirectedUrl("/staff/login?error"));
@@ -503,6 +545,9 @@ class StaffIntegrationTests {
         for (String language : List.of("hy", "en", "ru")) {
             mvc.perform(get("/staff").param("lang", language))
                     .andExpect(redirectedUrl("/staff/login"));
+            mvc.perform(get("/staff").header("HX-Request", "true").param("lang", language))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(header().string("HX-Redirect", "/staff/login"));
             mvc.perform(get("/staff").cookie(new Cookie("JSESSIONID", "expired-session"))
                             .with(request -> {
                                 request.setRequestedSessionId("expired-session");
@@ -511,6 +556,16 @@ class StaffIntegrationTests {
                                 return request;
                             }).param("lang", language))
                     .andExpect(redirectedUrl("/staff/login?expired"));
+            mvc.perform(get("/staff").header("HX-Request", "true")
+                            .cookie(new Cookie("JSESSIONID", "expired-session"))
+                            .with(request -> {
+                                request.setRequestedSessionId("expired-session");
+                                request.setRequestedSessionIdFromCookie(true);
+                                request.setRequestedSessionIdValid(false);
+                                return request;
+                            }).param("lang", language))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(header().string("HX-Redirect", "/staff/login?expired"));
         }
     }
 
@@ -521,8 +576,13 @@ class StaffIntegrationTests {
         MockHttpSession session = signedInSession(login);
 
         mvc.perform(post("/staff/logout").session(session)).andExpect(status().isForbidden());
-        mvc.perform(post("/staff/logout").session(session).with(csrf()))
-                .andExpect(redirectedUrl("/staff/login?logout")).andExpect(unauthenticated());
+        var logoutResponse = mvc.perform(post("/staff/logout").session(session).with(csrf()))
+                .andExpect(redirectedUrl("/staff/login?logout")).andExpect(unauthenticated())
+                .andReturn().getResponse();
+        Cookie clearedSessionCookie = logoutResponse.getCookie("JSESSIONID");
+        assertThat(clearedSessionCookie).isNotNull();
+        assertThat(clearedSessionCookie.getMaxAge()).isZero();
+        mvc.perform(get("/staff")).andExpect(redirectedUrl("/staff/login"));
 
         String loginPage = mvc.perform(get("/staff/login").param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();

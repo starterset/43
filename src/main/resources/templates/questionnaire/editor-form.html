@@ -118,8 +118,8 @@
         </div>
         <button class="button-primary" th:text="#{editor.save}"></button>
     </form>
-    <nav class="editor-actions" th:if="${!creating and deletePath != null}">
+    <div class="editor-actions" th:if="${!creating and deletePath != null}">
         <a class="button-secondary" th:href="@{${deletePath}}" th:text="#{editor.delete.action}"></a>
-    </nav>
+    </div>
 </section>
 </html>

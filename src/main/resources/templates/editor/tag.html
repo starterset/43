@@ -68,8 +68,8 @@
         <button class="button-primary" th:text="#{editor.save}"></button>
     </form>
     <p th:if="${tag != null and tag.categoryCode() == 'PACE'}" th:text="#{editor.delete.fixedTag}"></p>
-    <nav class="editor-actions" th:if="${tag != null and tag.categoryCode() != 'PACE'}">
+    <div class="editor-actions" th:if="${tag != null and tag.categoryCode() != 'PACE'}">
         <a class="button-secondary" th:href="@{${deletePath}}" th:text="#{editor.delete.action}"></a>
-    </nav>
+    </div>
 </section>
 </html>

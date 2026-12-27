@@ -1,13 +1,10 @@
 <!doctype html>
 <html th:lang="${#locale.language}"
-      th:replace="~{staff/layout :: page(#{inquiry.queue.title}, ~{::main}, '/staff/agent/inquiries')}"
+      th:replace="~{staff/layout :: page(#{inquiry.queue.title}, ~{::content}, '/staff/agent/inquiries', 'editor-main')}"
       xmlns:th="http://www.thymeleaf.org">
-<main class="staff-main editor-main" hx-history="false"
-      hx-select="#staff-main" hx-select-oob="#staff-flash" hx-swap="outerHTML show:top"
-      hx-target="#staff-main" id="staff-main" tabindex="-1">
-    <div class="editor-content space-y-6">
+<div class="editor-content space-y-6" th:fragment="content">
         <header class="editor-page-heading">
-            <h1 class="display-heading text-section-title" th:text="#{inquiry.queue.title}"></h1>
+            <h1 th:text="#{inquiry.queue.title}"></h1>
         </header>
         <p class="staff-card" th:if="${inquiries.isEmpty()}" th:text="#{inquiry.queue.empty}"></p>
         <ul class="space-y-3" th:unless="${inquiries.isEmpty()}">
@@ -46,6 +43,5 @@
                 </dl>
             </li>
         </ul>
-    </div>
-</main>
+</div>
 </html>

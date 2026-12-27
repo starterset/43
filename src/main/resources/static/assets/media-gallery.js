@@ -78,9 +78,18 @@
         }
     });
 
+    document.addEventListener("htmx:beforeSwap", event => {
+        if (event.detail.target?.id === "staff-main") {
+            releaseFiles();
+        }
+    });
+
     document.addEventListener("htmx:afterSwap", event => {
         const {elt: gallery, xhr} = event.detail;
         if (gallery.id !== "inline-gallery") {
+            if (gallery.id === "staff-main" || gallery.querySelector?.("#inline-gallery")) {
+                initialize();
+            }
             return;
         }
         const request = submission?.xhr === xhr ? submission : null;

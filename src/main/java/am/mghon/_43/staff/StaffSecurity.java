@@ -5,6 +5,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.authorization.AuthorizationManager;
@@ -67,8 +68,15 @@ class StaffSecurity {
     private static AuthenticationEntryPoint staffAuthenticationEntryPoint() {
         var login = new LoginUrlAuthenticationEntryPoint("/staff/login");
         return (request, response, exception) -> {
-            if (request.getRequestedSessionId() != null && !request.isRequestedSessionIdValid()) {
-                response.sendRedirect(request.getContextPath() + "/staff/login?expired");
+            boolean expired = request.getRequestedSessionId() != null && !request.isRequestedSessionIdValid();
+            String target = request.getContextPath() + (expired ? "/staff/login?expired" : "/staff/login");
+            if ("true".equals(request.getHeader("HX-Request"))) {
+                response.setHeader("HX-Redirect", target);
+                response.setStatus(HttpStatus.UNAUTHORIZED.value());
+                return;
+            }
+            if (expired) {
+                response.sendRedirect(target);
                 return;
             }
             login.commence(request, response, exception);
@@ -138,7 +146,8 @@ class StaffSecurity {
                         .accessDeniedHandler(handleExpiredQuestionnaire()))
                 .formLogin(login -> login.loginPage("/staff/login").defaultSuccessUrl("/staff"))
                 .logout(logout -> logout.logoutUrl("/staff/logout").logoutSuccessUrl("/staff/login?logout")
-                        .invalidateHttpSession(true))
+                        .invalidateHttpSession(true)
+                        .deleteCookies("JSESSIONID"))
                 .build();
     }
 }

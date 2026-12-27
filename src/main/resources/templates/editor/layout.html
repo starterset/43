@@ -1,19 +1,15 @@
 <!doctype html>
 <html th:fragment="page(title, content)"
-      th:replace="~{staff/layout :: page(${title}, ~{::main}, ${path})}"
+      th:replace="~{staff/layout :: page(${title}, ~{::editorBody}, ${path}, 'editor-main')}"
       th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
-    <main class="staff-main editor-main" hx-history="false"
-          hx-select="#staff-main" hx-select-oob="#staff-flash" hx-swap="outerHTML show:top"
-          hx-target="#staff-main" id="staff-main" tabindex="-1">
-        <div class="editor-content space-y-6">
-            <header class="editor-page-heading">
-                <h1 class="display-heading text-section-title" th:text="${title}"></h1>
-                <a class="button-primary" th:href="@{${createActionPath}}"
-                   th:if="${createActionPath != null}" th:text="#{${createActionLabel}}"></a>
-            </header>
-            <th:block th:replace="${content}"></th:block>
-        </div>
-    </main>
+<div class="editor-content space-y-6" th:fragment="editorBody">
+    <header class="editor-page-heading">
+        <h1 th:text="${title}"></h1>
+        <a class="button-primary" th:href="@{${createActionPath}}"
+           th:if="${createActionPath != null}" th:text="#{${createActionLabel}}"></a>
+    </header>
+    <th:block th:replace="${content}"></th:block>
+</div>
 </html>
 
 <th:block th:fragment="domainError" xmlns:th="http://www.thymeleaf.org">

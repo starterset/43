@@ -1,5 +1,5 @@
 <!doctype html>
-<html th:fragment="page(title, body, currentPath)" th:lang="${#locale.language}"
+<html th:fragment="page(title, body, currentPath, mainClass)" th:lang="${#locale.language}"
       xmlns:th="http://www.thymeleaf.org">
 <head th:fragment="head(title)" xmlns:th="http://www.thymeleaf.org">
     <meta charset="utf-8">
@@ -22,7 +22,12 @@
     <aside class="staff-sidebar" id="staff-sidebar">
         <th:block th:replace="~{staff/layout :: navigation(#{staff.sidebar}, ${currentPath})}"></th:block>
     </aside>
-    <th:block th:replace="${body}"></th:block>
+    <main class="staff-main" hx-history="false" hx-select="#staff-main"
+          hx-select-oob="#staff-topbar,#staff-sidebar,#staff-flash" hx-swap="outerHTML show:top"
+          hx-target="#staff-main" id="staff-main" tabindex="-1"
+          th:classappend="${mainClass}">
+        <th:block th:replace="${body}"></th:block>
+    </main>
 </div>
 <div aria-atomic="true" aria-live="polite" class="staff-flash" id="staff-flash" role="status"></div>
 <div aria-hidden="true" class="htmx-indicator staff-loading" id="staff-loading"></div>
@@ -39,13 +44,7 @@
                 </summary>
                 <div class="staff-mobile-drawer">
                     <div class="staff-drawer-account">
-                        <span class="staff-account-name" th:text="${staffAccountName}"></span>
-                        <a class="staff-view-site" th:href="@{/(lang=${#locale.language})}">
-                            <span th:text="#{staff.viewSite}"></span><span aria-hidden="true">↗</span>
-                        </a>
-                        <form method="post" th:action="@{/staff/logout}">
-                            <button class="btn-ghost" th:text="#{staff.logout}" type="submit"></button>
-                        </form>
+                        <th:block th:replace="~{staff/layout :: accountControls}"></th:block>
                     </div>
                     <th:block th:replace="~{staff/layout :: navigation(#{staff.drawer}, ${currentPath})}"></th:block>
                 </div>
@@ -55,34 +54,41 @@
                hx-target="#staff-main"
                th:aria-current="${currentPath == null or currentPath == '/staff' or currentPath == '/staff/'} ? 'page' : null"
                th:href="@{/staff}" th:text="#{staff.brand}"></a>
-            <div class="staff-ui-language" id="staff-ui-language" role="group" th:aria-label="#{staff.uiLanguage}">
-                <span class="staff-ui-language-label" th:text="#{staff.uiLanguage}"></span>
-                <div class="staff-ui-language-links">
-                    <a hreflang="hy" lang="hy" th:aria-current="${#locale.language == 'hy'} ? 'true' : null"
-                       th:href="${currentPath != null} ? @{${currentPath}(lang='hy')} : @{/staff(lang='hy')}"
-                       th:title="#{language.hy}">ՀԱՅ</a>
-                    <span aria-hidden="true">/</span>
-                    <a hreflang="en" lang="en" th:aria-current="${#locale.language == 'en'} ? 'true' : null"
-                       th:href="${currentPath != null} ? @{${currentPath}(lang='en')} : @{/staff(lang='en')}"
-                       th:title="#{language.en}">EN</a>
-                    <span aria-hidden="true">/</span>
-                    <a hreflang="ru" lang="ru" th:aria-current="${#locale.language == 'ru'} ? 'true' : null"
-                       th:href="${currentPath != null} ? @{${currentPath}(lang='ru')} : @{/staff(lang='ru')}"
-                       th:title="#{language.ru}">РУ</a>
-                </div>
-            </div>
+            <th:block
+                    th:replace="~{staff/layout :: uiLanguage(${currentPath}, 'staff-ui-language', 'staff-ui-language', 'staff-ui-language-label')}"></th:block>
             <div class="staff-topbar-account">
-                <span class="staff-account-name" th:text="${staffAccountName}"></span>
-                <a class="staff-view-site" th:href="@{/(lang=${#locale.language})}">
-                    <span th:text="#{staff.viewSite}"></span><span aria-hidden="true">↗</span>
-                </a>
-                <form method="post" th:action="@{/staff/logout}">
-                    <button class="btn-ghost" th:text="#{staff.logout}" type="submit"></button>
-                </form>
+                <th:block th:replace="~{staff/layout :: accountControls}"></th:block>
             </div>
         </div>
     </header>
 </th:block>
+
+<th:block th:fragment="accountControls" xmlns:th="http://www.thymeleaf.org">
+    <span class="staff-account-name" th:text="${staffAccountName}"></span>
+    <a class="staff-view-site" th:href="@{/(lang=${#locale.language})}">
+        <span th:text="#{staff.viewSite}"></span><span aria-hidden="true">↗</span>
+    </a>
+    <form method="post" th:action="@{/staff/logout}">
+        <button class="btn-ghost" th:text="#{staff.logout}" type="submit"></button>
+    </form>
+</th:block>
+
+<div role="group" th:aria-label="#{staff.uiLanguage}"
+     th:class="${containerClass}"
+     th:fragment="uiLanguage(currentPath, containerId, containerClass, labelClass)"
+     th:id="${containerId}" xmlns:th="http://www.thymeleaf.org">
+    <span th:class="${labelClass}" th:text="#{staff.uiLanguage}"></span>
+    <div class="staff-ui-language-links" th:with="targetPath=${currentPath ?: '/staff'}">
+        <a hreflang="hy" lang="hy" th:aria-current="${#locale.language == 'hy'} ? 'true' : null"
+           th:href="@{${targetPath}(lang='hy')}" th:title="#{language.hy}">ՀԱՅ</a>
+        <span aria-hidden="true">/</span>
+        <a hreflang="en" lang="en" th:aria-current="${#locale.language == 'en'} ? 'true' : null"
+           th:href="@{${targetPath}(lang='en')}" th:title="#{language.en}">EN</a>
+        <span aria-hidden="true">/</span>
+        <a hreflang="ru" lang="ru" th:aria-current="${#locale.language == 'ru'} ? 'true' : null"
+           th:href="@{${targetPath}(lang='ru')}" th:title="#{language.ru}">РУ</a>
+    </div>
+</div>
 
 <th:block th:fragment="navigation(label, currentPath)" xmlns:th="http://www.thymeleaf.org">
     <nav class="staff-sidebar-nav" hx-boost="true" hx-select="#staff-main"
@@ -122,7 +128,7 @@
                th:href="@{/staff/editor/pages}" th:text="#{editor.pages}"></a>
         </section>
         <section class="staff-nav-group staff-nav-matcher" th:if="${catalogEditor}">
-            <h2 th:text="#{staff.nav.questionnaire}"></h2>
+            <h2 th:text="#{staff.nav.matcher}"></h2>
             <a class="staff-nav-link"
                th:aria-current="${currentPath != null and #strings.startsWith(currentPath, '/staff/editor/questionnaire')} ? 'page' : null"
                th:href="@{/staff/editor/questionnaire}"

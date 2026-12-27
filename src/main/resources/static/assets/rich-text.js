@@ -455,7 +455,7 @@
             const viewport = window.visualViewport;
             const viewportTop = viewport?.offsetTop ?? 0;
             const viewportBottom = viewportTop + (viewport?.height ?? window.innerHeight);
-            const headerBottom = document.querySelector(".site-header")?.getBoundingClientRect().bottom ?? 0;
+            const headerBottom = document.querySelector(".staff-topbar, .site-header")?.getBoundingClientRect().bottom ?? 0;
             const visibleTop = Math.max(viewportTop, headerBottom);
             if (caret.top < visibleTop) {
                 window.scrollBy({top: caret.top - visibleTop, behavior: "instant"});
@@ -635,8 +635,11 @@
             editable.setAttribute("aria-describedby", describedBy);
         }
 
-        quill.on("text-change", () => {
+        quill.on("text-change", (_delta, _oldDelta, source) => {
             textarea.value = exportHtml(quill);
+            if (source !== "silent") {
+                textarea.dispatchEvent(new CustomEvent("staff:form-dirty", {bubbles: true}));
+            }
             const range = quill.getSelection();
             if (range) {
                 editorState.range = range;

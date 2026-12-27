@@ -14,18 +14,21 @@ class StaffNavigationAdvice {
         this.accounts = accounts;
     }
 
+    private static boolean isStaffWorkspacePath(HttpServletRequest request) {
+        String path = request.getRequestURI().substring(request.getContextPath().length());
+        return path.equals("/staff") || path.equals("/staff/")
+                || path.startsWith("/staff/editor/") || path.startsWith("/staff/agent/");
+    }
+
     @ModelAttribute("catalogEditor")
     boolean catalogEditor(HttpServletRequest request, Principal principal) {
-        String path = request.getRequestURI().substring(request.getContextPath().length());
-        return (path.startsWith("/staff/editor/") || path.startsWith("/staff/agent/")) && principal != null
+        return isStaffWorkspacePath(request) && principal != null
                 && accounts.isEnabledEditor(principal.getName());
     }
 
     @ModelAttribute("inquiryAgent")
     boolean inquiryAgent(HttpServletRequest request, Principal principal) {
-        String path = request.getRequestURI().substring(request.getContextPath().length());
-        return (path.equals("/staff") || path.equals("/staff/") || path.startsWith("/staff/editor/")
-                || path.startsWith("/staff/agent/"))
-                && principal != null && accounts.findEnabledAgent(principal.getName()).isPresent();
+        return isStaffWorkspacePath(request) && principal != null
+                && accounts.findEnabledAgent(principal.getName()).isPresent();
     }
 }

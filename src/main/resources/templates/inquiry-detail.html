@@ -1,11 +1,8 @@
 <!doctype html>
 <html th:lang="${#locale.language}"
-      th:replace="~{staff/layout :: page(#{inquiry.detail.title}, ~{::main}, ${'/staff/agent/inquiries/' + inquiry.publicId})}"
+      th:replace="~{staff/layout :: page(#{inquiry.detail.title}, ~{::content}, ${'/staff/agent/inquiries/' + inquiry.publicId}, 'editor-main')}"
       xmlns:th="http://www.thymeleaf.org">
-<main class="staff-main editor-main" hx-history="false"
-      hx-select="#staff-main" hx-select-oob="#staff-flash" hx-swap="outerHTML show:top"
-      hx-target="#staff-main" id="staff-main" tabindex="-1">
-    <div class="editor-content space-y-6">
+<div class="editor-content space-y-6" th:fragment="content">
         <section class="staff-detail space-y-6"
                  hx-on::after-settle="if (event.detail.target.id === 'inquiry-detail') {
                          const feedback = this.querySelector('[data-workflow-feedback]');
@@ -21,7 +18,7 @@
                      }" id="inquiry-detail" tabindex="-1"
                  th:fragment="detail" th:with="snapshot=${inquiry.snapshot}">
             <header class="editor-page-heading">
-                <h1 class="display-heading text-section-title" th:text="#{inquiry.detail.title}"></h1>
+                <h1 th:text="#{inquiry.detail.title}"></h1>
                 <a class="btn-secondary" th:href="@{/staff/agent/inquiries}"
                    th:text="#{inquiry.queue.title}"></a>
             </header>
@@ -64,7 +61,7 @@
                 </div>
             </section>
             <section class="staff-card space-y-4">
-                <h2 class="display-heading text-subheading" th:text="#{inquiry.detail.submitted}"></h2>
+                <h2 th:text="#{inquiry.detail.submitted}"></h2>
                 <dl class="grid gap-4 sm:grid-cols-2"
                     th:with="contactLabel=${'inquiry.contact.' + inquiry.contactMethod.name()}">
                     <div>
@@ -110,7 +107,7 @@
             <section class="staff-card space-y-4"
                      th:if="${(inquiry.schemaVersion == 2 or inquiry.schemaVersion == 3 or inquiry.schemaVersion == 5) and snapshot.tour != null}"
                      th:with="tour=${snapshot.tour}, estimate=${snapshot.estimate}">
-                <h2 class="display-heading text-subheading" th:text="#{inquiry.tour}"></h2>
+                <h2 th:text="#{inquiry.tour}"></h2>
                 <p class="font-semibold" th:text="|${tour.title} (${tour.language})|"></p>
                 <dl>
                     <dt class="font-semibold" th:text="#{catalog.price.title}"></dt>
@@ -124,13 +121,13 @@
             <section class="staff-card space-y-4"
                      th:if="${(inquiry.schemaVersion == 4 or inquiry.schemaVersion == 5) and snapshot.service != null}"
                      th:with="service=${snapshot.service}">
-                <h2 class="display-heading text-subheading" th:text="#{inquiry.service}"></h2>
+                <h2 th:text="#{inquiry.service}"></h2>
                 <p class="font-semibold" th:text="|${service.title} (${service.language})|"></p>
             </section>
             <th:block th:if="${(inquiry.schemaVersion == 3 or inquiry.schemaVersion == 5) and snapshot.profile != null}"
                       th:with="profile=${snapshot.profile}">
                 <section class="staff-card space-y-4">
-                    <h2 class="display-heading text-subheading" th:text="#{inquiry.detail.profile}"></h2>
+                    <h2 th:text="#{inquiry.detail.profile}"></h2>
                     <dl class="space-y-2">
                         <div th:each="answer : ${profile.answers}">
                             <dt class="font-semibold" th:text="${answer.prompt}"></dt>
@@ -158,7 +155,7 @@
                     </div>
                 </section>
                 <section class="staff-card space-y-4">
-                    <h2 class="display-heading text-subheading" th:text="#{inquiry.detail.rankedResults}"></h2>
+                    <h2 th:text="#{inquiry.detail.rankedResults}"></h2>
                     <p th:if="${snapshot.rankedResults.isEmpty()}" th:text="#{inquiry.detail.noMatches}"></p>
                     <ol class="list-decimal space-y-4 pl-6" th:unless="${snapshot.rankedResults.isEmpty()}">
                         <li th:each="result : ${snapshot.rankedResults}">
@@ -174,7 +171,7 @@
                     </ol>
                 </section>
                 <section class="staff-card space-y-4" th:if="${snapshot.tour != null}">
-                    <h2 class="display-heading text-subheading" th:text="#{catalog.itinerary}"></h2>
+                    <h2 th:text="#{catalog.itinerary}"></h2>
                     <p class="whitespace-pre-wrap" th:text="${snapshot.itinerary}"></p>
                     <div th:unless="${snapshot.choices.isEmpty()}">
                         <h3 class="font-semibold" th:text="#{inquiry.detail.choices}"></h3>
@@ -202,6 +199,5 @@
                 </section>
             </th:block>
         </section>
-    </div>
-</main>
+</div>
 </html>

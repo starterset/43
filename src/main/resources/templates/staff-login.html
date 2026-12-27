@@ -9,16 +9,8 @@
         <div class="staff-auth-controls">
             <a class="staff-auth-public-site" th:href="@{/(lang=${#locale.language})}"
                th:text="#{staff.viewSite}"></a>
-            <div class="staff-auth-language" id="staff-auth-language" role="group"
-                 th:aria-label="#{staff.uiLanguage}">
-                <span class="staff-auth-language-label" th:text="#{staff.uiLanguage}"></span>
-                <a hreflang="hy" lang="hy" th:aria-current="${#locale.language == 'hy'} ? 'true' : null"
-                   th:href="@{/staff/login(lang='hy')}" th:title="#{language.hy}">ՀԱՅ</a>
-                <a hreflang="en" lang="en" th:aria-current="${#locale.language == 'en'} ? 'true' : null"
-                   th:href="@{/staff/login(lang='en')}" th:title="#{language.en}">EN</a>
-                <a hreflang="ru" lang="ru" th:aria-current="${#locale.language == 'ru'} ? 'true' : null"
-                   th:href="@{/staff/login(lang='ru')}" th:title="#{language.ru}">РУ</a>
-            </div>
+            <th:block
+                    th:replace="~{staff/layout :: uiLanguage('/staff/login', 'staff-auth-language', 'staff-auth-language', 'staff-auth-language-label')}"></th:block>
         </div>
     </div>
 </header>
@@ -35,21 +27,21 @@
               th:with="failed=${param.error != null and param.logout == null and param.expired == null}">
             <p class="staff-auth-notice staff-auth-notice--error" id="staff-login-error" role="alert"
                th:if="${failed}" th:text="#{staff.login.error}"></p>
-            <label class="staff-auth-field" for="staff-username">
-                <span th:text="#{staff.username}"></span>
+            <div class="staff-auth-field">
+                <label for="staff-username" th:text="#{staff.username}"></label>
                 <input autocomplete="username" id="staff-username" name="username" required
                        th:attr="aria-describedby=${failed ? 'staff-login-error' : null},aria-invalid=${failed ? 'true' : null}"
                        type="text">
-            </label>
-            <label class="staff-auth-field" for="staff-password">
-                <span th:text="#{staff.password}"></span>
-                <span class="staff-auth-password-control">
+            </div>
+            <div class="staff-auth-field">
+                <label for="staff-password" th:text="#{staff.password}"></label>
+                <div class="staff-auth-password-control">
                     <input autocomplete="current-password" id="staff-password" name="password" required
                            th:attr="aria-describedby=${failed ? 'staff-login-error' : null},aria-invalid=${failed ? 'true' : null}"
                            type="password">
                     <button aria-controls="staff-password" aria-pressed="false" class="staff-auth-password-toggle"
-                            id="staff-password-toggle"
-                            data-password-toggle hidden th:attr="data-show-label=#{staff.password.show},data-hide-label=#{staff.password.hide}"
+                            data-password-toggle hidden id="staff-password-toggle"
+                            th:attr="data-show-label=#{staff.password.show},data-hide-label=#{staff.password.hide}"
                             type="button">
                         <svg aria-hidden="true" fill="none" focusable="false" height="20" stroke="currentColor"
                              stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75"
@@ -57,11 +49,11 @@
                             <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"></path>
                             <circle cx="12" cy="12" r="3"></circle>
                         </svg>
-                        <span class="staff-auth-sr-only" data-password-toggle-label
+                        <span class="staff-visually-hidden" data-password-toggle-label
                               th:text="#{staff.password.show}"></span>
                     </button>
-                </span>
-            </label>
+                </div>
+            </div>
             <button class="btn-primary staff-auth-submit" th:text="#{staff.login}" type="submit"></button>
         </form>
     </section>
