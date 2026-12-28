@@ -21,17 +21,10 @@ The Ember Banner, workspace navigation and rich-text changes ([#20](https://gith
 through [#26](https://github.com/starterset/43/issues/26)) are delivered.
 F6 and F7 still require integrated acceptance.
 
-[External identifiers](#external-identifiers) cleared the prerequisite for staff S1
-([#49](https://github.com/starterset/43/issues/49)).
-Follow the [staff redesign](staff-ui-consistency-plan.md) in S1–S7 order within F7.
-
-| S1 work                                                                                 | Depends on                                                                                              |
-|-----------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------|
-| [#50](https://github.com/starterset/43/issues/50) Authenticated shell and CSS           | Ready                                                                                                   |
-| [#51](https://github.com/starterset/43/issues/51) Authentication and sign-out           | [#50](https://github.com/starterset/43/issues/50)                                                       |
-| [#52](https://github.com/starterset/43/issues/52) Editor shell and asset initialization | [#50](https://github.com/starterset/43/issues/50)                                                       |
-| [#53](https://github.com/starterset/43/issues/53) Agent inquiry views                   | [#50](https://github.com/starterset/43/issues/50)                                                       |
-| [#54](https://github.com/starterset/43/issues/54) Unsaved changes safeguard             | [#52](https://github.com/starterset/43/issues/52) and [#53](https://github.com/starterset/43/issues/53) |
+Staff S1 ([#49](https://github.com/starterset/43/issues/49); tickets
+[#50](https://github.com/starterset/43/issues/50)–[#54](https://github.com/starterset/43/issues/54)) was accepted on
+2026-12-28 ([evidence](verification/staff-redesign.md#slice-s1-verification-evidence)).
+Staff S2 is unblocked. Follow the [staff redesign](staff-ui-consistency-plan.md) in S1–S7 order within F7.
 
 ## Media delivery
 
