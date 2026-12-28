@@ -5,6 +5,7 @@ import am.mghon._43.catalog.TranslationStatus;
 import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
 import jakarta.servlet.http.Cookie;
+import org.jsoup.Jsoup;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -135,6 +136,31 @@ class SitePageStaffTests {
         }
         mvc.perform(get("/contacts").param("lang", "en")).andExpect(status().isOk())
                 .andExpect(content().string(containsString("Hours copy")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"hy", "en", "ru"})
+    void shouldRenderSharedContactsInTheUnifiedWorkbenchWithoutJavaScript(String language) throws Exception {
+        Locale locale = Locale.forLanguageTag(language);
+        String title = messages.getMessage("editor.pages.sharedContacts", null, locale);
+        var page = Jsoup.parse(html(mvc.perform(get(SHARED).with(user("editor")).param("lang", language))
+                .andExpect(status().isOk()).andReturn()));
+
+        assertThat(page.select("html").attr("lang")).isEqualTo(language);
+        assertThat(page.select("main#staff-main.staff-entity-workbench")).hasSize(1);
+        assertThat(page.select("h1").eachText()).containsExactly(title);
+        assertThat(page.select(".staff-breadcrumbs [aria-current=page]").eachText()).containsExactly(title);
+        assertThat(page.select(".staff-breadcrumbs a").attr("href")).isEqualTo(ROOT);
+        assertThat(page.select(".staff-workbench-layout")).hasSize(1);
+        assertThat(page.select(".staff-workbench-layout.has-rail, .staff-workbench-rail")).isEmpty();
+        assertThat(page.select("form.staff-form-card[method=post][action='" + SHARED + "']")).hasSize(1);
+        assertThat(page.select("form input[name=revision]")).hasSize(1);
+        assertThat(page.select("form input[name=email], form input[name=phone], form input[name=telegram], "
+                + "form input[name=whatsapp]")).hasSize(4);
+        assertThat(page.select(".staff-form-footer button[type=submit]")).hasSize(1);
+        assertThat(page.select(".staff-form-footer a.btn-secondary").attr("href")).isEqualTo(ROOT);
+        assertThat(page.select("button:not([type=submit]):not([type=button])")).isEmpty();
+        assertThat(page.select("nav:not([aria-label])")).isEmpty();
     }
 
     @Test

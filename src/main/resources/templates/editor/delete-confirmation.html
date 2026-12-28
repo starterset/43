@@ -19,8 +19,8 @@
         <p th:text="#{${warningMessageKey ?: 'editor.delete.warning'}}"></p>
         <form class="editor-actions" hx-boost="false" method="post" th:action="@{${path}}" th:object="${form}">
             <input th:field="*{revision}" type="hidden">
-            <button class="button-primary" th:text="#{editor.delete.confirm}" type="submit"></button>
-            <a class="button-secondary" th:href="@{${cancelPath}}" th:text="#{editor.delete.cancel}"></a>
+            <button class="btn-danger" th:text="#{editor.delete.confirm}" type="submit"></button>
+            <a class="btn-secondary" th:href="@{${cancelPath}}" th:text="#{editor.delete.cancel}"></a>
         </form>
     </div>
     <div class="panel space-y-2" th:if="${!canDelete}">
@@ -34,13 +34,13 @@
         <div class="space-y-2" th:if="${offerWithdrawal}">
             <p th:text="#{editor.delete.withdrawOffer}"></p>
             <div class="editor-actions" th:if="${!#lists.isEmpty(withdrawalLinks)}">
-                <a class="button-secondary" th:each="link : ${withdrawalLinks}"
+                <a class="btn-secondary" th:each="link : ${withdrawalLinks}"
                    th:href="@{${link.href}}"
                    th:text="#{editor.delete.withdrawLink(#{${'language.' + #strings.toLowerCase(link.language.name())}})}"></a>
             </div>
         </div>
         <div class="editor-actions">
-            <a class="button-secondary" th:href="@{${cancelPath}}" th:text="#{editor.delete.cancel}"></a>
+            <a class="btn-secondary" th:href="@{${cancelPath}}" th:text="#{editor.delete.cancel}"></a>
         </div>
     </div>
 </section>

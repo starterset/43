@@ -22,6 +22,7 @@ import am.mghon._43.showcase.ServiceShowcaseService;
 import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
 import jakarta.servlet.http.Cookie;
+import org.jsoup.Jsoup;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -31,6 +32,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.MessageSource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
@@ -46,6 +48,7 @@ import static am.mghon._43.catalog.CatalogEditException.Code.*;
 import static am.mghon._43.catalog.SeasonalRateEditorService.RateValues;
 import static am.mghon._43.catalog.TagEditorService.TagLabels;
 import static am.mghon._43.catalog.TourEditorService.*;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -86,6 +89,8 @@ class CatalogEditorControllerTests {
 
     @Autowired
     MockMvc mvc;
+    @Autowired
+    MessageSource messages;
     @MockitoBean
     private BlogService blog;
     @MockitoBean
@@ -369,6 +374,59 @@ class CatalogEditorControllerTests {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(TOUR_PATH)))
                 .andExpect(content().string(containsString("Քայլարշավ")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"hy", "en", "ru"})
+    void shouldRenderTagAndTagTypeFormsInTheUnifiedWorkbench(String language) throws Exception {
+        String newTagTitle = messages.getMessage("editor.tag.new", null, Locale.forLanguageTag(language));
+        var newTag = Jsoup.parse(mvc.perform(get(TAGS + "/new").with(user("editor")).param("lang", language))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(newTag.select("main#staff-main.staff-entity-workbench")).hasSize(1);
+        assertThat(newTag.select("h1").text()).isEqualTo(newTagTitle);
+        assertThat(newTag.select(".staff-breadcrumbs [aria-current=page]").text()).isEqualTo(newTagTitle);
+        assertThat(newTag.select(".staff-breadcrumbs a").attr("href")).isEqualTo(TAGS);
+        assertThat(newTag.select(".staff-workbench-layout")).hasSize(1);
+        assertThat(newTag.select(".staff-workbench-rail")).isEmpty();
+        assertThat(newTag.select("form.staff-form-card[method=post][action='" + TAGS + "/new']")).hasSize(1);
+        assertThat(newTag.select("form input[name=hy], form input[name=en], form input[name=ru]")).hasSize(3);
+        assertThat(newTag.select(".staff-form-footer button[type=submit]")).hasSize(1);
+        assertThat(newTag.select(".staff-form-footer a.btn-secondary").attr("href")).isEqualTo(TAGS);
+        assertThat(newTag.select(".staff-language-badge, .staff-publication-status, [data-status]")).isEmpty();
+        assertThat(newTag.select("nav:not([aria-label])")).isEmpty();
+
+        var editTag = Jsoup.parse(mvc.perform(get(TAG_PATH).with(user("editor")).param("lang", language))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        String localizedTagName = switch (language) {
+            case "hy" -> "Քայլք";
+            case "en" -> "Walking";
+            case "ru" -> "Прогулки";
+            default -> throw new IllegalStateException("Unexpected language: " + language);
+        };
+        assertThat(editTag.select("h1").text()).isEqualTo(localizedTagName);
+        assertThat(editTag.select(".staff-breadcrumbs [aria-current=page]").text()).isEqualTo(localizedTagName);
+        assertThat(editTag.select(".staff-workbench-layout.has-rail .staff-record-danger-card"
+                + " a.btn-danger-outline").attr("href")).isEqualTo(TAG_PATH + "/delete");
+        assertThat(editTag.select("form input[name=hy], form input[name=en], form input[name=ru]")).hasSize(3);
+        assertThat(editTag.select(".staff-form-footer button[type=submit]")).hasSize(1);
+        assertThat(editTag.select(".staff-form-footer a.btn-secondary").attr("href")).isEqualTo(TAGS);
+        assertThat(editTag.select(".staff-language-badge, .staff-publication-status, [data-status]")).isEmpty();
+        assertThat(editTag.select("nav:not([aria-label])")).isEmpty();
+
+        String newTagTypeTitle = messages.getMessage("editor.tagType.new", null, Locale.forLanguageTag(language));
+        var tagType = Jsoup.parse(mvc.perform(get(TAGS + "/types/new").with(user("editor")).param("lang", language))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(tagType.select("main#staff-main.staff-entity-workbench")).hasSize(1);
+        assertThat(tagType.select("h1").text()).isEqualTo(newTagTypeTitle);
+        assertThat(tagType.select(".staff-breadcrumbs [aria-current=page]").text()).isEqualTo(newTagTypeTitle);
+        assertThat(tagType.select(".staff-breadcrumbs a").attr("href")).isEqualTo(TAGS);
+        assertThat(tagType.select(".staff-workbench-rail")).isEmpty();
+        assertThat(tagType.select("form.staff-form-card[method=post][action='" + TAGS + "/types/new']")).hasSize(1);
+        assertThat(tagType.select("form input[name=hy], form input[name=en], form input[name=ru]")).hasSize(3);
+        assertThat(tagType.select(".staff-form-footer button[type=submit]")).hasSize(1);
+        assertThat(tagType.select(".staff-form-footer a.btn-secondary").attr("href")).isEqualTo(TAGS);
+        assertThat(tagType.select(".staff-language-badge, .staff-publication-status, [data-status]")).isEmpty();
+        assertThat(tagType.select("nav:not([aria-label])")).isEmpty();
     }
 
     @Test
@@ -722,6 +780,30 @@ class CatalogEditorControllerTests {
         verify(tours).deleteTemplate(3L, "c".repeat(64));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"hy", "en", "ru"})
+    void shouldRenderDeleteConfirmationActionsWithUnifiedStylesInEveryLanguage(String language) throws Exception {
+        String deletePath = TOUR_PATH + "/delete";
+        when(tours.deletePreview(eq(3L), any())).thenReturn(new DeletePreview(3L, "Valley walk", "alice",
+                "a".repeat(64), List.of(), List.of()));
+
+        var deletable = Jsoup.parse(mvc.perform(get(deletePath).with(user("editor")).param("lang", language))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(deletable.select("button.btn-danger[type=submit]")).hasSize(1);
+        assertThat(deletable.select("button.btn-primary, button.button-primary")).isEmpty();
+        assertThat(deletable.select("a.btn-secondary[href='" + TOUR_PATH + "']")).hasSize(1);
+        assertThat(deletable.text()).contains("alice");
+
+        when(tours.deletePreview(eq(3L), any())).thenReturn(new DeletePreview(3L, "Valley walk", "alice",
+                "b".repeat(64), List.of("inquiries"), List.of(TourLanguage.HY, TourLanguage.EN, TourLanguage.RU)));
+        var blocked = Jsoup.parse(mvc.perform(get(deletePath).with(user("editor")).param("lang", language))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(blocked.select("button.btn-danger, button.btn-primary, button.button-primary")).isEmpty();
+        assertThat(blocked.select("a.btn-secondary").eachAttr("href")).containsExactly(
+                TOUR_PATH + "/translations/HY", TOUR_PATH + "/translations/EN", TOUR_PATH + "/translations/RU",
+                TOUR_PATH);
+    }
+
     @Test
     void shouldConfirmAndHandleErrorsWhenDeletingTag() throws Exception {
         String deletePath = TAG_PATH + "/delete";
@@ -737,10 +819,12 @@ class CatalogEditorControllerTests {
         ReflectionTestUtils.setField(paceTag, "publicId", PACE_TAG_PUBLIC_ID);
         when(queries.tag(PACE_TAG_PUBLIC_ID)).thenReturn(paceTag);
         String pacePath = TAGS + "/" + PACE_TAG_PUBLIC_ID;
-        mvc.perform(get(pacePath).with(user("editor")).param("lang", "en"))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("Fixed pace tags cannot be deleted.")))
-                .andExpect(content().string(not(containsString(pacePath + "/delete"))));
+        var pacePage = Jsoup.parse(mvc.perform(get(pacePath).with(user("editor")).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(pacePage.text()).contains("Fixed pace tags cannot be deleted.");
+        assertThat(pacePage.select("a[href]").eachAttr("href")).doesNotContain(pacePath + "/delete");
+        assertThat(pacePage.select(".staff-workbench-rail")).isEmpty();
+        assertThat(pacePage.select("nav:not([aria-label])")).isEmpty();
 
         // GET confirmation page is side-effect free and shows confirmation form
         mvc.perform(get(deletePath).with(user("editor")).param("lang", "en"))

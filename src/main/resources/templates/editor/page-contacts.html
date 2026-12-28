@@ -1,19 +1,31 @@
 <!doctype html>
-<html th:replace="~{editor/layout :: page(#{editor.pages.sharedContacts}, ~{::section})}"
+<html th:replace="~{staff/layout :: page(#{editor.pages.sharedContacts}, ~{::section}, ${path}, 'editor-main staff-entity-workbench')}"
       xmlns:th="http://www.thymeleaf.org">
-<section class="space-y-4">
-    <th:block th:replace="~{editor/layout :: domainError}"></th:block>
-    <form class="space-y-4" method="post" th:action="@{${path}}" th:object="${form}">
-        <input th:field="*{revision}" type="hidden">
-        <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
-        <div th:each="field : ${contactFields}">
-            <label th:for="${field}" th:text="#{${'editor.field.' + field}}"></label>
-            <input class="field" th:attr="aria-invalid=${#fields.hasErrors(field) or (errorFields != null and errorFields.contains(field)) ? true : null},
-                            aria-describedby=${#fields.hasErrors(field) ? 'editor-error-' + field : ((errorFields != null and errorFields.contains(field)) ? 'editor-domain-error' : null)}"
-                   th:field="*{__${field}__}">
-            <th:block th:replace="~{editor/layout :: fieldError(${field})}"></th:block>
+<section class="staff-entity-workbench-page">
+    <th:block
+            th:replace="~{staff/fragments :: breadcrumbs('/staff/editor/pages', #{editor.pages}, #{editor.pages.sharedContacts}, #{editor.pages.sharedContacts})}"></th:block>
+    <th:block th:replace="~{staff/fragments :: pageHeader(null, #{editor.pages.sharedContacts}, null)}"></th:block>
+    <div class="staff-workbench-layout">
+        <div class="staff-workbench-main">
+            <th:block th:replace="~{editor/layout :: domainError}"></th:block>
+            <form class="staff-form-card" method="post" th:action="@{${path}}" th:object="${form}">
+                <input th:field="*{revision}" type="hidden">
+                <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
+                <div class="staff-form-field" th:each="field : ${contactFields}">
+                    <label th:for="${field}" th:text="#{${'editor.field.' + field}}"></label>
+                    <input class="field" th:attr="aria-invalid=${#fields.hasErrors(field) or (errorFields != null and errorFields.contains(field)) ? true : null},
+                                    aria-describedby=${#fields.hasErrors(field) ? 'editor-error-' + field : ((errorFields != null and errorFields.contains(field)) ? 'editor-domain-error' : null)}"
+                           th:field="*{__${field}__}">
+                    <th:block th:replace="~{editor/layout :: fieldError(${field})}"></th:block>
+                </div>
+                <th:block th:replace="~{staff/fragments :: formFooter(~{::contactsActions})}">
+                    <div class="staff-actions" th:fragment="contactsActions">
+                        <button class="btn-primary" th:text="#{editor.save}" type="submit"></button>
+                        <a class="btn-secondary" th:href="@{/staff/editor/pages}" th:text="#{editor.cancel}"></a>
+                    </div>
+                </th:block>
+            </form>
         </div>
-        <button class="button-primary" th:text="#{editor.save}"></button>
-    </form>
+    </div>
 </section>
 </html>
