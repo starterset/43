@@ -1,0 +1,75 @@
+<!doctype html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<header class="staff-page-header" th:fragment="pageHeader(title, fallbackTitle, description)">
+    <h1 th:text="${title != null and !#strings.isEmpty(title) ? title : fallbackTitle}"></h1>
+    <p class="staff-page-description" th:if="${description != null}" th:text="${description}"></p>
+</header>
+
+<nav class="staff-breadcrumbs" th:aria-label="#{editor.breadcrumbs.label}"
+     th:fragment="breadcrumbs(parentHref, parentLabel, currentLabel, fallbackCurrentLabel)">
+    <ol role="list">
+        <li><a th:href="@{${parentHref}}" th:text="${parentLabel}"></a></li>
+        <li aria-current="page" th:text="${currentLabel != null and !#strings.isEmpty(currentLabel) ? currentLabel : fallbackCurrentLabel}"></li>
+    </ol>
+</nav>
+
+<div role="alert" th:class="${'staff-alert-' + tone}" th:fragment="flashBanner(messageKey, tone, bannerId, reloadPath, fields)"
+     th:id="${bannerId}" th:if="${messageKey != null}">
+    <p th:text="#{${messageKey}}"></p>
+    <a class="btn-secondary" hx-boost="false" th:href="@{${reloadPath}}"
+       th:if="${reloadRequired == true or messageKey == 'editor.error.STALE_EDIT'}" th:text="#{editor.reload}"></a>
+    <ul class="list-disc ps-5" th:if="${fields != null and !#lists.isEmpty(fields)}">
+        <li th:each="field : ${fields}" th:text="#{${'editor.field.' + field}}"></li>
+    </ul>
+</div>
+
+<div class="staff-filter-bar" th:fragment="filterBar(content)">
+    <th:block th:replace="${content}"></th:block>
+</div>
+
+<span class="staff-language-badge" th:fragment="languageBadges(edition)">
+    <span class="staff-language-code" th:text="${edition.language().name()}"></span>
+    <span class="staff-language-title" th:if="${edition.title() != null and !#strings.isEmpty(edition.title())}"
+          th:text="${edition.title()}"></span>
+    <span class="staff-publication-status"
+          th:attr="data-status=${edition.status() == null ? 'NEW' : edition.status().name()}"
+          th:text="#{${'editor.status.' + (edition.status() == null ? 'NEW' : edition.status().name())}}"></span>
+</span>
+
+<section class="staff-card staff-language-rail" th:fragment="languageRail(editions, basePath)">
+    <h2 th:text="#{editor.blog.languageEditions}"></h2>
+    <ul>
+        <li class="staff-language-row" th:attr="data-language=${edition.language().name()}"
+            th:each="edition : ${editions}">
+            <a th:href="@{${basePath + '/translations/' + edition.language().name()}}">
+                <th:block th:replace="~{staff/fragments :: languageBadges(${edition})}"></th:block>
+            </a>
+        </li>
+    </ul>
+</section>
+
+<article class="staff-card staff-sub-resource-card" th:fragment="subResourceCard(title, description, href, actionLabel, count)">
+    <h2 th:text="${title}"></h2>
+    <p th:if="${description != null}" th:text="${description}"></p>
+    <a th:href="@{${href}}">
+        <span th:text="${actionLabel}"></span>
+        <span th:if="${count != null}" th:text="${count}"></span>
+    </a>
+</article>
+
+<section class="staff-card staff-record-danger-card" th:fragment="recordDangerCard(creatorLogin, deletePath)">
+    <h2 th:text="#{editor.record.actions}"></h2>
+    <p class="staff-record-creator">
+        <span th:text="#{editor.delete.createdBy}"></span>
+        <span th:if="${creatorLogin != null}" th:text="${creatorLogin}"></span>
+        <span th:if="${creatorLogin == null}" th:text="#{editor.delete.unknownCreator}"></span>
+    </p>
+    <a class="btn-danger-outline" th:href="@{${deletePath}}" th:text="#{editor.delete.action}"></a>
+</section>
+
+<footer class="staff-form-footer" th:fragment="formFooter(content)">
+    <th:block th:replace="${content}"></th:block>
+</footer>
+</body>
+</html>

@@ -69,6 +69,18 @@ public class BlogEditorService {
                 .map(BlogTranslation::language).toList();
     }
 
+    private static List<LanguageEdition> languageEditions(List<BlogTranslation> allTranslations) {
+        EnumMap<TourLanguage, LanguageEdition> editions = new EnumMap<>(TourLanguage.class);
+        for (TourLanguage language : TourLanguage.values()) {
+            editions.put(language, new LanguageEdition(language, null, null));
+        }
+        for (BlogTranslation translation : allTranslations) {
+            editions.put(translation.language(), new LanguageEdition(translation.language(), translation.status(),
+                    translation.title()));
+        }
+        return List.copyOf(editions.values());
+    }
+
     private String wholeObjectRevision(BlogArticle article, List<BlogTranslation> allTranslations,
                                        CoverState cover) {
         List<Object> translationSnapshots = allTranslations.stream()
@@ -92,7 +104,8 @@ public class BlogEditorService {
         BlogArticle article = article(id);
         var allTranslations = translations.findByArticleIdOrderByLanguageAsc(id);
         var cover = coverState(id, publishedLanguages(allTranslations));
-        return new SharedPreview(article, wholeObjectRevision(article, allTranslations, cover), cover);
+        return new SharedPreview(article, wholeObjectRevision(article, allTranslations, cover), cover,
+                languageEditions(allTranslations));
     }
 
     static String translationRevision(Optional<TranslationValues> values) {
@@ -390,7 +403,10 @@ public class BlogEditorService {
     record TranslationPreview(Optional<TranslationValues> values, String revision) {
     }
 
-    record SharedPreview(BlogArticle article, String revision, CoverState cover) {
+    record SharedPreview(BlogArticle article, String revision, CoverState cover, List<LanguageEdition> editions) {
+    }
+
+    record LanguageEdition(TourLanguage language, TranslationStatus status, String title) {
     }
 
     record DeletePreview(long id, String title, String creatorLogin, String revision) {

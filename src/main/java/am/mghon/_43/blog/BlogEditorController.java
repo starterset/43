@@ -89,17 +89,17 @@ class BlogEditorController {
     }
 
     @GetMapping("/new")
-    String newArticle(Model model) {
+    String newArticle(Locale locale, Model model) {
         UUID formId = UUID.randomUUID();
         model.addAttribute("coverFormId", formId);
         model.addAttribute("form", new Create(null, null, null, null, formId));
-        return sharedPage(null, model);
+        return sharedPage(null, locale, model);
     }
 
     @PostMapping
     String create(@Valid @ModelAttribute("form") Create form, BindingResult binding,
                   @RequestParam(required = false) String coverAction,
-                  Principal principal, Model model, HttpServletResponse response) {
+                  Principal principal, Locale locale, Model model, HttpServletResponse response) {
         try {
             var review = covers.reviewCreation(ROOT, form, binding, Optional.ofNullable(form.articleDate()),
                     coverAction, principal.getName(), model, response);
@@ -110,23 +110,23 @@ class BlogEditorController {
         } catch (CatalogEditException error) {
             showError(error, model, response);
         }
-        return sharedPage(null, model);
+        return sharedPage(null, locale, model);
     }
 
     @GetMapping("/{publicId}")
-    String editShared(@PathVariable UUID publicId, Model model) {
+    String editShared(@PathVariable UUID publicId, Locale locale, Model model) {
         long id = editor.internalId(publicId);
         var preview = editor.sharedPreview(id);
         model.addAttribute("form", new Shared(preview.article().articleDate(), preview.revision(), null, null, null, null));
         covers.showCurrent(preview.cover(), model);
-        return sharedPage(preview.article(), model);
+        return sharedPage(preview, locale, model);
     }
 
     @PostMapping({"/{publicId}", "/{publicId}/media/cover", "/{publicId}/media/cover/{operation:remove}"})
     String updateShared(@PathVariable UUID publicId, @PathVariable(required = false) String operation,
                         @Valid @ModelAttribute("form") Shared form, BindingResult binding,
                         @RequestParam(required = false) String coverAction,
-                        Principal principal, Model model, HttpServletResponse response) {
+                        Principal principal, Locale locale, Model model, HttpServletResponse response) {
         long id = editor.internalId(publicId);
         String creator = principal.getName();
         SharedPreview current;
@@ -145,7 +145,7 @@ class BlogEditorController {
             current = editor.sharedPreview(id);
         }
         covers.showCurrent(current.cover(), model);
-        return sharedPage(current.article(), model);
+        return sharedPage(current, locale, model);
     }
 
     @GetMapping("/{publicId}/delete")
@@ -456,17 +456,21 @@ class BlogEditorController {
         return translationPage(id, language, principal, session, model);
     }
 
-    private String sharedPage(BlogArticle article, Model model) {
+    private String sharedPage(SharedPreview preview, Locale locale, Model model) {
+        BlogArticle article = preview == null ? null : preview.article();
         model.addAttribute("article", article);
         model.addAttribute("path", article == null ? ROOT + "/new" : sharedPath(article.id()));
         model.addAttribute("action", article == null ? ROOT : sharedPath(article.id()));
         model.addAttribute("coverActionPath", model.getAttribute("action"));
         model.addAttribute("coverSourcePath", ROOT + "/cover-source");
+        model.addAttribute("editions", preview == null ? List.of() : preview.editions());
+        model.addAttribute("articleTitle", preview == null ? null : preview.editions().stream()
+                .filter(edition -> edition.language() == TourLanguage.fromLocale(locale))
+                .map(LanguageEdition::title).filter(title -> title != null && !title.isBlank()).findFirst().orElse(null));
         if (article != null) {
             model.addAttribute("creatorLogin", editor.creatorLogin(article.id()));
             model.addAttribute("deletePath", sharedPath(article.id()) + "/delete");
         }
-        model.addAttribute("languages", TourLanguage.values());
         return "editor/blog-article";
     }
 

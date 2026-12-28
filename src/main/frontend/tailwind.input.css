@@ -288,7 +288,7 @@ a[href] {
     padding: var(--spacing-6);
     border: 1px solid var(--surface-border, #E5E7EB);
     border-radius: var(--radius-panel);
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 
   .site-header,
@@ -1431,11 +1431,11 @@ a[href] {
   .editor-page-heading h1 {
     flex: 1 1 16rem;
     min-inline-size: 0;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 
   .editor-main .editor-row a {
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 
   .editor-main fieldset {

@@ -1142,9 +1142,11 @@ class BlogControllerTests {
         assertThat(requireNonNull(editPage.selectFirst("form[data-cover-form]")).attr("action")).isEqualTo(shared);
         assertThat(editPage.select("input[type=hidden]").eachAttr("value"))
                 .doesNotContain(Long.toString(article.id()));
-        assertThat(editPage.select("nav.editor-actions a").eachAttr("href"))
+        assertThat(editPage.select(".staff-language-rail .staff-language-row a").eachAttr("href"))
                 .containsExactly(shared + "/translations/HY", shared + "/translations/EN",
-                        shared + "/translations/RU", shared + "/delete");
+                        shared + "/translations/RU");
+        assertThat(editPage.select(".staff-record-danger-card a.btn-danger-outline").eachAttr("href"))
+                .containsExactly(shared + "/delete");
         var translationPage = Jsoup.parse(mvc.perform(get(shared + "/translations/EN").with(user("editor"))
                         .param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
@@ -1163,6 +1165,70 @@ class BlogControllerTests {
 
         mvc.perform(get(EDITOR + "/" + article.id()).with(user("editor"))).andExpect(status().isNotFound());
         mvc.perform(get("/blog/" + article.id())).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void shouldRenderLocalizedArticleWorkbenchWithLivePublicationStates() throws Exception {
+        String path = mvc.perform(post(EDITOR).with(user("editor")).with(csrf())
+                        .cookie(new Cookie("language", "en")).param("articleDate", DATE.toString()))
+                .andExpect(status().isFound()).andReturn().getResponse().getRedirectedUrl();
+        var article = articles.findByPublicId(UUID.fromString(path.substring(EDITOR.length() + 1))).orElseThrow();
+        var armenian = new BlogTranslation(article, HY,
+                "Հայաստանով ճանապարհորդություն․ պատմություն և մշակույթ բացահայտելու ամբողջական ուղեցույց",
+                "Ամփոփում", "Բովանդակություն");
+        armenian.changeStatus(PUBLISHED);
+        var english = new BlogTranslation(article, EN,
+                "A Complete Guide to Armenia’s Historic Sites and Cultural Highlights", "Summary", "Body");
+        var russian = new BlogTranslation(article, RU,
+                "Подробный путеводитель по истории, культуре и самым интересным местам Армении", "Кратко", "Текст");
+        russian.changeStatus(WITHDRAWN);
+        translations.saveAll(List.of(armenian, english, russian));
+
+        Map<String, String> headings = Map.of(
+                "hy", "Հայաստանով ճանապարհորդություն․ պատմություն և մշակույթ բացահայտելու ամբողջական ուղեցույց",
+                "en", "A Complete Guide to Armenia’s Historic Sites and Cultural Highlights",
+                "ru", "Подробный путеводитель по истории, культуре и самым интересным местам Армении");
+        for (String language : List.of("hy", "en", "ru")) {
+            var bundle = ResourceBundle.getBundle("messages",
+                    language.equals("hy") ? Locale.ROOT : Locale.forLanguageTag(language));
+            var page = Jsoup.parse(mvc.perform(get(path).with(user("editor")).param("lang", language))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+
+            assertThat(page.selectFirst("h1").text()).isEqualTo(headings.get(language));
+            assertThat(page.selectFirst("title").text()).isEqualTo(headings.get(language));
+            assertThat(page.selectFirst("h1").text()).doesNotContain(article.publicId().toString());
+            assertThat(page.select(".staff-language-rail .staff-language-row").eachAttr("data-language"))
+                    .containsExactly("HY", "EN", "RU");
+            assertThat(page.select(".staff-language-row[data-language=HY] .staff-language-title").text())
+                    .isEqualTo(headings.get("hy"));
+            assertThat(page.select(".staff-language-row[data-language=EN] .staff-language-title").text())
+                    .isEqualTo(headings.get("en"));
+            assertThat(page.select(".staff-language-row[data-language=RU] .staff-language-title").text())
+                    .isEqualTo(headings.get("ru"));
+            assertThat(page.select(".staff-language-row[data-language=HY] [data-status]").text())
+                    .isEqualTo(bundle.getString("editor.status.PUBLISHED"));
+            assertThat(page.select(".staff-language-row[data-language=EN] [data-status]").text())
+                    .isEqualTo(bundle.getString("editor.status.DRAFT"));
+            assertThat(page.select(".staff-language-row[data-language=RU] [data-status]").text())
+                    .isEqualTo(bundle.getString("editor.status.WITHDRAWN"));
+            assertThat(page.select(".staff-record-danger-card").text()).contains("editor");
+            assertThat(page.select(".staff-record-danger-card a.btn-danger-outline").attr("href"))
+                    .isEqualTo(path + "/delete");
+            assertThat(page.select("button:not([type=submit]):not([type=button])")).isEmpty();
+        }
+
+        var articleWithoutEditions = articles.save(new BlogArticle(DATE));
+        var emptyRailPage = Jsoup.parse(mvc.perform(get(editorPath(articleWithoutEditions.id()))
+                        .with(user("editor")).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(emptyRailPage.select(".staff-language-rail .staff-language-row")).hasSize(3);
+        assertThat(emptyRailPage.select(".staff-language-row [data-status]").eachText())
+                .containsOnly(ResourceBundle.getBundle("messages", Locale.ENGLISH).getString("editor.status.NEW"));
+
+        var newArticlePage = Jsoup.parse(mvc.perform(get(EDITOR + "/new").with(user("editor"))
+                        .param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(newArticlePage.select(".staff-workbench-rail")).isEmpty();
     }
 
     private void assertEditorAccess(MockHttpServletRequestBuilder guest, MockHttpServletRequestBuilder agent,

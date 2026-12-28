@@ -27,7 +27,7 @@
             <div data-crop-tools hidden>
                 <label for="cover-zoom" th:text="#{editor.blog.cover.zoom}"></label>
                 <input data-crop-zoom id="cover-zoom" min="0" type="range" value="0">
-                <button class="underline" data-crop-reset th:text="#{editor.blog.cover.reset}"
+                <button class="btn-secondary" data-crop-reset th:text="#{editor.blog.cover.reset}"
                         type="button"></button>
             </div>
             <div>
@@ -42,9 +42,6 @@
                        th:value="${coverCanceled != true} ? ${form?.crop()?.width()}" type="number">
             </div>
         </fieldset>
-        <button class="underline" formnovalidate name="coverAction" th:text="#{editor.blog.cover.previewAction}"
-                type="submit"
-                value="preview"></button>
     </div>
     <p id="cover-error" role="alert" th:if="${coverError != null}" th:text="#{${coverError}}"></p>
     <div data-cover-preview th:if="${coverPreview != null and reloadRequired != true}">
@@ -77,18 +74,26 @@
             </label>
         </fieldset>
     </fieldset>
-    <th:block
-            th:if="${reloadRequired != true and (coverConfirmation != null or submittedCoverConfirmation != null)}">
-        <input name="coverConfirmation" th:value="${coverConfirmation ?: submittedCoverConfirmation}" type="hidden">
-        <button class="underline" formnovalidate name="coverAction" th:text="#{editor.blog.cover.cancel}" type="submit"
-                value="cancel"></button>
+    <th:block th:replace="~{staff/fragments :: formFooter(~{::coverActions})}">
+        <div class="staff-actions" th:fragment="coverActions">
+            <button class="btn-secondary" formnovalidate name="coverAction" th:if="${reloadRequired != true}"
+                    th:text="#{editor.blog.cover.previewAction}" type="submit" value="preview"></button>
+            <th:block
+                    th:if="${reloadRequired != true and (coverConfirmation != null or submittedCoverConfirmation != null)}">
+                <input name="coverConfirmation" th:value="${coverConfirmation ?: submittedCoverConfirmation}"
+                       type="hidden">
+                <button class="btn-secondary" formnovalidate name="coverAction"
+                        th:text="#{editor.blog.cover.cancel}" type="submit" value="cancel"></button>
+            </th:block>
+            <button class="btn-primary" data-cover-save name="coverAction" th:if="${reloadRequired != true}"
+                    th:text="${coverPreview != null} ? #{editor.blog.cover.confirm} : #{editor.save}"
+                    th:value="${coverPreview != null} ? 'confirm' : 'save'" type="submit"></button>
+            <button class="btn-danger-outline" name="coverAction"
+                    th:formaction="@{${coverActionPath + '/media/cover/remove'}}"
+                    th:if="${cover != null and coverPreview == null and reloadRequired != true}"
+                    th:text="#{editor.blog.cover.remove}" type="submit" value="remove"></button>
+        </div>
     </th:block>
-    <button class="button-primary" data-cover-save name="coverAction" th:if="${reloadRequired != true}"
-            th:text="${coverPreview != null} ? #{editor.blog.cover.confirm} : #{editor.save}"
-            th:value="${coverPreview != null} ? 'confirm' : 'save'" type="submit"></button>
-    <button class="underline" name="coverAction" th:formaction="@{${coverActionPath + '/media/cover/remove'}}"
-            th:if="${cover != null and coverPreview == null and reloadRequired != true}"
-            th:text="#{editor.blog.cover.remove}" type="submit" value="remove"></button>
 </th:block>
 </body>
 </html>
