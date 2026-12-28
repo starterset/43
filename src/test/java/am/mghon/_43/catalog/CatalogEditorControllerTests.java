@@ -246,6 +246,87 @@ class CatalogEditorControllerTests {
     }
 
     @Test
+    void shouldRenderTourWorkbenchWithLocalizedEditionRailAndRelatedResources() throws Exception {
+        when(queries.translation(3, TourLanguage.HY)).thenReturn(Optional.of(new TranslationValues(
+                TranslationStatus.DRAFT, new TranslationCopy("Հայերեն վերնագիր", "", "", "", ""))));
+        when(queries.translation(3, TourLanguage.EN)).thenReturn(Optional.of(new TranslationValues(
+                TranslationStatus.PUBLISHED, new TranslationCopy("Valley walk", "", "", "", ""))));
+        when(queries.creatorLogin(3)).thenReturn("vahe");
+        when(queries.assignedCountryCount(3)).thenReturn(2);
+
+        var document = Jsoup.parse(mvc.perform(get(TOUR_PATH).with(user("editor"))
+                        .cookie(new Cookie("language", "en")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+
+        assertThat(document.select(".staff-workbench-layout.has-rail")).hasSize(1);
+        assertThat(document.select(".staff-breadcrumbs li[aria-current=page]").text()).isEqualTo("Valley walk");
+        assertThat(document.select(".staff-page-header h1").text()).isEqualTo("Valley walk");
+        assertThat(document.select(".staff-form-footer")).hasSize(1);
+        assertThat(document.select(".staff-language-row")).hasSize(3);
+        assertThat(document.select(".staff-language-row[data-language=HY] [data-status=DRAFT]")).hasSize(1);
+        assertThat(document.select(".staff-language-row[data-language=EN] [data-status=PUBLISHED]")).hasSize(1);
+        assertThat(document.select(".staff-language-row[data-language=RU] [data-status=NEW]")).hasSize(1);
+        assertThat(document.select(".staff-language-row[data-language=HY] .staff-language-title").text())
+                .isEqualTo("Հայերեն վերնագիր");
+        assertThat(document.select(".staff-sub-resource-card")).hasSize(3);
+        assertThat(document.select(".staff-sub-resource-card").get(0).text()).contains("Seasonal rates", "1");
+        assertThat(document.select(".staff-sub-resource-card").get(1).text()).contains("Itinerary options", "1");
+        assertThat(document.select(".staff-sub-resource-card").get(2).text()).contains("Countries", "2");
+        assertThat(document.select(".staff-record-danger-card .staff-record-creator").text()).contains("vahe");
+        assertThat(document.select(".staff-record-danger-card .btn-danger-outline")).hasSize(1);
+    }
+
+    @Test
+    void shouldOmitTourWorkbenchRailWhenCreating() throws Exception {
+        var document = Jsoup.parse(mvc.perform(get(TOURS + "/new").with(user("editor"))
+                        .cookie(new Cookie("language", "en")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+
+        assertThat(document.select(".staff-page-header h1").text()).isEqualTo("New tour template");
+        assertThat(document.select(".staff-form-footer")).hasSize(1);
+        assertThat(document.select(".staff-workbench-rail, .staff-language-rail, .staff-sub-resource-card, .staff-record-danger-card"))
+                .isEmpty();
+    }
+
+    @Test
+    void shouldRenderTourSubResourcesWithSharedCardsBreadcrumbsAndSubmitTypes() throws Exception {
+        for (var page : List.of(Map.entry(RATES, "Seasonal rates"),
+                Map.entry(OPTIONS, "Itinerary options"))) {
+            var document = Jsoup.parse(mvc.perform(get(page.getKey()).with(user("editor"))
+                            .cookie(new Cookie("language", "en")))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+
+            assertThat(document.select(".staff-breadcrumbs a[href='" + TOUR_PATH + "']")).hasSize(1);
+            assertThat(document.select(".staff-page-header h1").text()).isEqualTo(page.getValue());
+            assertThat(document.select(".staff-card")).isNotEmpty();
+            assertThat(document.select(".staff-form-card")).hasSize(1);
+            assertThat(document.select(".staff-form-footer")).hasSize(1);
+            assertThat(document.select("button:not([type=submit])")).isEmpty();
+            assertThat(document.outerHtml()).doesNotContain("border-basalt/20");
+            if (page.getKey().equals(RATES)) {
+                assertThat(document.select("form[hx-select]")).isEmpty();
+            }
+        }
+    }
+
+    @Test
+    void shouldRenderTourCountryAssignmentsWithBreadcrumbAndSharedFormFooter() throws Exception {
+        when(templateRepository.findById(3L)).thenReturn(Optional.of(
+                new TourTemplate(TourPace.RELAXED, Set.of(), Set.of(5))));
+        when(countries.assignmentChoices()).thenReturn(List.of());
+        when(subregions.assignmentChoices()).thenReturn(List.of());
+
+        var document = Jsoup.parse(mvc.perform(get(TOUR_PATH + "/countries").with(user("editor"))
+                        .cookie(new Cookie("language", "en")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+
+        assertThat(document.select(".staff-breadcrumbs a[href='" + TOUR_PATH + "']")).hasSize(1);
+        assertThat(document.select(".staff-page-header h1").text()).isEqualTo("Assign countries");
+        assertThat(document.select(".staff-form-footer")).hasSize(1);
+        assertThat(document.select("button:not([type=submit])")).isEmpty();
+    }
+
+    @Test
     void shouldShowEditorLinksOnlyToStaffWithEditorRole() throws Exception {
         mvc.perform(get("/staff").with(user("agent")))
                 .andExpect(content().string(not(containsString("/staff/editor/"))));

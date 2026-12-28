@@ -424,19 +424,39 @@ class CatalogEditorController {
         return "editor/delete-confirmation";
     }
 
+    private String localizedTourTitle(long id, Locale locale) {
+        String title = queries.templateTitle(id, editorLanguage(locale));
+        return title == null || title.isBlank() ? null : title;
+    }
+
+    private List<TourLanguageEdition> tourEditions(long id) {
+        return Arrays.stream(TourLanguage.values()).map(language -> {
+            var translation = queries.translation(id, language);
+            if (translation.isEmpty()) {
+                return new TourLanguageEdition(language, null, null);
+            }
+            var values = translation.orElseThrow();
+            String title = values.copy().title();
+            return new TourLanguageEdition(language, values.status(), title.isBlank() ? null : title);
+        }).toList();
+    }
+
     private String tourPage(UUID publicId, Long id, Locale locale, Model model) {
         model.addAttribute("templatePublicId", publicId);
-        model.addAttribute("tourTitle", id == null ? null : queries.templateTitle(id, editorLanguage(locale)));
+        model.addAttribute("tourTitle", id == null ? null : localizedTourTitle(id, locale));
         model.addAttribute("path", publicId == null ? TOUR_URL + "/new" : tourPath(publicId));
         model.addAttribute("coverActionPath", model.getAttribute("path"));
         model.addAttribute("coverSourcePath", TOUR_URL + "/cover-source");
         if (publicId != null) {
             model.addAttribute("creatorLogin", queries.creatorLogin(id));
             model.addAttribute("deletePath", tourPath(publicId) + "/delete");
+            model.addAttribute("editions", tourEditions(id));
+            model.addAttribute("rateCount", queries.rates(id).size());
+            model.addAttribute("optionCount", options.list(id).size());
+            model.addAttribute("countryCount", queries.assignedCountryCount(id));
         }
         model.addAttribute("paces", TourPace.values());
         model.addAttribute("months", Month.values());
-        model.addAttribute("languages", TourLanguage.values());
         model.addAttribute("tagGroups", queries.tagGroups());
         addTagTypeLabels(locale, model);
         return "editor/tour";
@@ -751,7 +771,7 @@ class CatalogEditorController {
 
     private String ratesPage(long id, UUID publicId, UUID ratePublicId, Locale locale, Model model) {
         model.addAttribute("templatePublicId", publicId);
-        model.addAttribute("tourTitle", queries.templateTitle(id, editorLanguage(locale)));
+        model.addAttribute("tourTitle", localizedTourTitle(id, locale));
         model.addAttribute("rateId", ratePublicId);
         model.addAttribute("rates", queries.rates(id).stream().map(rate -> {
             RateValues values = RateValues.from(rate);
@@ -849,7 +869,7 @@ class CatalogEditorController {
         var entries = options.list(id);
         model.addAttribute("unmappedSwaps", options.unmappedSwaps(id, entries));
         model.addAttribute("templatePublicId", publicId);
-        model.addAttribute("tourTitle", queries.templateTitle(id, editorLanguage(locale)));
+        model.addAttribute("tourTitle", localizedTourTitle(id, locale));
         model.addAttribute("optionId", optionPublicId);
         model.addAttribute("optionKey", entries.stream().filter(option -> option.publicId().equals(optionPublicId))
                 .findFirst().map(TourOption::optionKey).orElse(null));
@@ -879,6 +899,9 @@ class CatalogEditorController {
     }
 
     public record RateRow(UUID publicId, RateValues values, String revision) {
+    }
+
+    private record TourLanguageEdition(TourLanguage language, TranslationStatus status, String title) {
     }
 
     public record WithdrawalLink(TourLanguage language, String href) {

@@ -349,7 +349,7 @@ class BlogControllerTests {
         mvc.perform(retryUploadRequest(path, revisionAfterPartialSave, files.subList(3, 5), retryId,
                         retryConfirmations, null, null, session))
                 .andExpect(status().isServiceUnavailable()).andExpect(header().exists("Retry-After"));
-        Thread.sleep(15_000);
+        Thread.sleep(16_000);
 
         var retried = mvc.perform(retryUploadRequest(path, revisionAfterPartialSave, files.subList(3, 5), retryId,
                         retryConfirmations, null, null, session))

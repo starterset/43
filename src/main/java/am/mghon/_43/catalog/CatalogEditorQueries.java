@@ -95,6 +95,11 @@ class CatalogEditorQueries {
         return translations.findByTemplateIdAndLanguage(id, language).map(TourTranslation::title).orElse(null);
     }
 
+    int assignedCountryCount(long templateId) {
+        return templates.findById(templateId).map(template -> template.countries().size())
+                .orElseThrow(() -> new CatalogEditException(NOT_FOUND));
+    }
+
     TemplateValues template(long id) {
         return templates.findById(id).map(TemplateValues::from)
                 .orElseThrow(() -> new CatalogEditException(NOT_FOUND));

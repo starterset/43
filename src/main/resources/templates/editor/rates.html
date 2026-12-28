@@ -1,81 +1,92 @@
 <!doctype html>
-<html th:replace="~{editor/layout :: page(#{editor.rates}, ~{::section})}" xmlns:th="http://www.thymeleaf.org">
-<section class="space-y-4">
-    <a class="underline" hx-boost="true" th:href="@{/staff/editor/tours/{id}(id=${templatePublicId})}"
-       th:text="${#strings.isEmpty(#strings.trim(tourTitle))} ? ${templatePublicId} : ${tourTitle}"></a>
-    <p th:if="${#lists.isEmpty(rates)}" th:text="#{editor.rates.empty}"></p>
-    <ul class="space-y-3" th:unless="${#lists.isEmpty(rates)}">
-        <li class="space-y-3 rounded-control border border-basalt/20 bg-white p-4" th:each="rate : ${rates}">
-            <dl class="grid gap-2 sm:grid-cols-3">
-                <div>
-                    <dt class="font-semibold" th:text="#{editor.field.startDate}"></dt>
-                    <dd th:text="${rate.values.startDate}"></dd>
-                </div>
-                <div>
-                    <dt class="font-semibold" th:text="#{editor.field.endDate}"></dt>
-                    <dd th:text="${rate.values.endDate}"></dd>
-                </div>
-                <div>
-                    <dt class="font-semibold" th:text="#{editor.field.amountAmd}"></dt>
-                    <dd th:text="${rate.values.amountAmd}"></dd>
-                </div>
-            </dl>
-            <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-4">
-                <a class="underline" hx-boost="true"
-                   th:href="@{/staff/editor/tours/{id}/rates/{rateId}(id=${templatePublicId},rateId=${rate.publicId})}"
-                   th:text="#{editor.edit}"></a>
-                <form method="post"
-                      th:action="@{/staff/editor/tours/{id}/rates/{rateId}/remove(id=${templatePublicId},rateId=${rate.publicId})}">
-                    <input name="revision" th:value="${rate.revision}" type="hidden">
-                    <button class="button-secondary" th:text="#{editor.remove}"></button>
-                </form>
+<html th:replace="~{staff/layout :: page(#{editor.rates}, ~{::section}, ${path}, 'editor-main staff-entity-workbench')}"
+      xmlns:th="http://www.thymeleaf.org">
+<section class="staff-entity-workbench-page"
+         th:with="tourPath=${'/staff/editor/tours/' + templatePublicId}, tourHeading=${#strings.isEmpty(#strings.trim(tourTitle))} ? #{editor.tour.edit} : ${tourTitle}">
+    <th:block
+            th:replace="~{staff/fragments :: breadcrumbs(${tourPath}, ${tourHeading}, #{editor.rates}, #{editor.rates})}"></th:block>
+    <th:block th:replace="~{staff/fragments :: pageHeader(null, #{editor.rates}, null)}"></th:block>
+    <div class="staff-workbench-layout">
+        <div class="staff-workbench-main">
+            <p th:if="${#lists.isEmpty(rates)}" th:text="#{editor.rates.empty}"></p>
+            <ul class="grid gap-3" th:unless="${#lists.isEmpty(rates)}">
+                <li class="staff-card" th:each="rate : ${rates}">
+                    <dl class="grid gap-2 sm:grid-cols-3">
+                        <div>
+                            <dt class="font-semibold" th:text="#{editor.field.startDate}"></dt>
+                            <dd th:text="${rate.values.startDate}"></dd>
+                        </div>
+                        <div>
+                            <dt class="font-semibold" th:text="#{editor.field.endDate}"></dt>
+                            <dd th:text="${rate.values.endDate}"></dd>
+                        </div>
+                        <div>
+                            <dt class="font-semibold" th:text="#{editor.field.amountAmd}"></dt>
+                            <dd th:text="${rate.values.amountAmd}"></dd>
+                        </div>
+                    </dl>
+                    <div class="staff-actions">
+                        <a hx-boost="true"
+                           th:href="@{/staff/editor/tours/{id}/rates/{rateId}(id=${templatePublicId},rateId=${rate.publicId})}"
+                           th:text="#{editor.edit}"></a>
+                        <form method="post"
+                              th:action="@{/staff/editor/tours/{id}/rates/{rateId}/remove(id=${templatePublicId},rateId=${rate.publicId})}">
+                            <input name="revision" th:value="${rate.revision}" type="hidden">
+                            <button class="btn-secondary" th:text="#{editor.remove}" type="submit"></button>
+                        </form>
+                    </div>
+                </li>
+            </ul>
+            <div th:if="${removal != null}" th:object="${removal}">
+                <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
             </div>
-        </li>
-    </ul>
-    <div th:if="${removal != null}" th:object="${removal}">
-        <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
-    </div>
-    <form class="space-y-4" hx-boost="true" hx-push-url="true" hx-select="main"
-          hx-swap="outerHTML" hx-target="closest main" method="post" th:action="@{${path}}" th:object="${form}">
-        <input th:field="*{revision}" th:if="${rateId != null}" type="hidden">
-        <fieldset class="space-y-4">
-            <legend class="font-semibold"
-                    th:text="${rateId == null} ? #{editor.rate.new} : #{editor.rate.edit}"></legend>
-            <th:block th:replace="~{editor/layout :: domainError}"></th:block>
-            <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
-            <div>
-                <label for="startDate" th:text="#{editor.field.startDate}"></label>
-                <input class="field" required
-                       th:field="*{startDate}"
-                       th:attr="aria-invalid=${#fields.hasErrors('startDate') or (errorFields != null and errorFields.contains('startDate')) ? true : null},
-                                aria-describedby=${#fields.hasErrors('startDate') ? 'editor-error-startDate' : ((errorFields != null and errorFields.contains('startDate')) ? 'editor-domain-error' : null)}"
-                       type="date">
-                <th:block th:replace="~{editor/layout :: fieldError('startDate')}"></th:block>
-            </div>
-            <div>
-                <label for="endDate" th:text="#{editor.field.endDate}"></label>
-                <input class="field" required
-                       th:field="*{endDate}"
-                       th:attr="aria-invalid=${#fields.hasErrors('endDate') or (errorFields != null and errorFields.contains('endDate')) ? true : null},
-                                aria-describedby=${#fields.hasErrors('endDate') ? 'editor-error-endDate' : ((errorFields != null and errorFields.contains('endDate')) ? 'editor-domain-error' : null)}"
-                       type="date">
-                <th:block th:replace="~{editor/layout :: fieldError('endDate')}"></th:block>
-            </div>
-            <div>
-                <label for="amountAmd" th:text="#{editor.field.amountAmd}"></label>
-                <input class="field" min="0" required th:attr="aria-invalid=${#fields.hasErrors('amountAmd') or (errorFields != null and errorFields.contains('amountAmd')) ? true : null},
-                                aria-describedby=${#fields.hasErrors('amountAmd') ? 'editor-error-amountAmd' : ((errorFields != null and errorFields.contains('amountAmd')) ? 'editor-domain-error' : null)}" th:field="*{amountAmd}"
-                       type="number">
-                <th:block th:replace="~{editor/layout :: fieldError('amountAmd')}"></th:block>
-            </div>
-        </fieldset>
-        <div class="editor-actions">
-            <button class="button-primary"
-                    th:text="${rateId == null} ? #{editor.add} : #{editor.save}"></button>
-            <a class="button-secondary" hx-boost="true"
-               th:href="@{/staff/editor/tours/{id}/rates(id=${templatePublicId})}"
-               th:if="${rateId != null}" th:text="#{editor.cancel}"></a>
+            <form class="staff-form-card" hx-boost="true" hx-push-url="true"
+                  hx-swap="outerHTML" hx-target="closest main" method="post" th:action="@{${path}}" th:object="${form}">
+                <input th:field="*{revision}" th:if="${rateId != null}" type="hidden">
+                <fieldset class="staff-form-field">
+                    <legend class="font-semibold"
+                            th:text="${rateId == null} ? #{editor.rate.new} : #{editor.rate.edit}"></legend>
+                    <th:block
+                            th:replace="~{staff/fragments :: flashBanner(${domainError}, 'error', 'editor-domain-error', ${path}, ${errorFields})}"></th:block>
+                    <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
+                    <div class="staff-form-field">
+                        <label for="startDate" th:text="#{editor.field.startDate}"></label>
+                        <input class="field" id="startDate" required
+                               th:attr="aria-invalid=${#fields.hasErrors('startDate') or (errorFields != null and errorFields.contains('startDate')) ? true : null},
+                                        aria-describedby=${#fields.hasErrors('startDate') ? 'editor-error-startDate' : ((errorFields != null and errorFields.contains('startDate')) ? 'editor-domain-error' : null)}"
+                               th:field="*{startDate}"
+                               type="date">
+                        <th:block th:replace="~{editor/layout :: fieldError('startDate')}"></th:block>
+                    </div>
+                    <div class="staff-form-field">
+                        <label for="endDate" th:text="#{editor.field.endDate}"></label>
+                        <input class="field" id="endDate" required
+                               th:attr="aria-invalid=${#fields.hasErrors('endDate') or (errorFields != null and errorFields.contains('endDate')) ? true : null},
+                                        aria-describedby=${#fields.hasErrors('endDate') ? 'editor-error-endDate' : ((errorFields != null and errorFields.contains('endDate')) ? 'editor-domain-error' : null)}"
+                               th:field="*{endDate}"
+                               type="date">
+                        <th:block th:replace="~{editor/layout :: fieldError('endDate')}"></th:block>
+                    </div>
+                    <div class="staff-form-field">
+                        <label for="amountAmd" th:text="#{editor.field.amountAmd}"></label>
+                        <input class="field" id="amountAmd" min="0" required th:attr="aria-invalid=${#fields.hasErrors('amountAmd') or (errorFields != null and errorFields.contains('amountAmd')) ? true : null},
+                                        aria-describedby=${#fields.hasErrors('amountAmd') ? 'editor-error-amountAmd' : ((errorFields != null and errorFields.contains('amountAmd')) ? 'editor-domain-error' : null)}"
+                               th:field="*{amountAmd}"
+                               type="number">
+                        <th:block th:replace="~{editor/layout :: fieldError('amountAmd')}"></th:block>
+                    </div>
+                </fieldset>
+                <th:block th:replace="~{staff/fragments :: formFooter(~{::rateActions})}">
+                    <div class="staff-actions" th:fragment="rateActions">
+                        <button class="btn-primary" th:text="${rateId == null} ? #{editor.add} : #{editor.save}"
+                                type="submit"></button>
+                        <a class="btn-secondary" hx-boost="true"
+                           th:href="@{/staff/editor/tours/{id}/rates(id=${templatePublicId})}"
+                           th:text="#{editor.cancel}"></a>
+                    </div>
+                </th:block>
+            </form>
         </div>
-    </form>
+    </div>
 </section>
 </html>

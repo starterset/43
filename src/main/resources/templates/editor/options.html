@@ -1,108 +1,128 @@
 <!doctype html>
-<html th:replace="~{editor/layout :: page(#{editor.options}, ~{::section})}" xmlns:th="http://www.thymeleaf.org">
-<section class="space-y-4">
-    <a class="underline" th:href="@{/staff/editor/tours/{id}(id=${templatePublicId})}"
-       th:text="${#strings.isEmpty(#strings.trim(tourTitle))} ? ${templatePublicId} : ${tourTitle}"></a>
-    <th:block th:replace="~{editor/layout :: domainError}"></th:block>
-    <div th:if="${removal != null}" th:object="${removal}">
-        <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
-    </div>
-    <p th:if="${#lists.isEmpty(options)}" th:text="#{editor.options.empty}"></p>
-    <ul class="space-y-2" th:unless="${unmappedSwaps.isEmpty()}">
-        <li th:each="swap : ${unmappedSwaps}">
-            <span th:text="#{editor.option.unmapped(${swap.optionKey},${swap.activityKey})}"></span>
-            <a class="underline"
-               th:href="@{/staff/editor/tours/{id}/translations/{lang}(id=${templatePublicId},lang=${swap.language})}"
-               th:text="#{editor.translation.language(#{${'language.' + #strings.toLowerCase(swap.language.name())}})}"></a>
-        </li>
-    </ul>
-    <ul class="space-y-2">
-        <li class="flex flex-col gap-2 rounded-control border border-basalt/20 bg-white p-4 sm:flex-row sm:flex-wrap sm:gap-4"
-            th:each="row : ${options}">
-            <span th:text="${row.option.label(language)}"></span>
-            <span th:text="${row.option.optionKey}"></span>
-            <span th:text="#{${'editor.option.kind.' + row.option.values().kind}}"></span>
-            <span th:text="#{editor.option.delta(${row.option.values().deltaAmd})}"></span>
-            <a class="underline"
-               th:href="@{/staff/editor/tours/{id}/options/{optionId}(id=${templatePublicId},optionId=${row.option.publicId})}"
-               th:text="#{editor.edit}"></a>
-            <form method="post"
-                  th:action="@{/staff/editor/tours/{id}/options/{optionId}/remove(id=${templatePublicId},optionId=${row.option.publicId})}">
-                <input name="revision" th:value="${row.revision}" type="hidden">
-                <button class="button-secondary" th:text="#{editor.remove}"></button>
+<html th:replace="~{staff/layout :: page(#{editor.options}, ~{::section}, ${path}, 'editor-main staff-entity-workbench')}"
+      xmlns:th="http://www.thymeleaf.org">
+<section class="staff-entity-workbench-page"
+         th:with="tourPath=${'/staff/editor/tours/' + templatePublicId}, tourHeading=${#strings.isEmpty(#strings.trim(tourTitle))} ? #{editor.tour.edit} : ${tourTitle}">
+    <th:block
+            th:replace="~{staff/fragments :: breadcrumbs(${tourPath}, ${tourHeading}, #{editor.options}, #{editor.options})}"></th:block>
+    <th:block th:replace="~{staff/fragments :: pageHeader(null, #{editor.options}, null)}"></th:block>
+    <div class="staff-workbench-layout">
+        <div class="staff-workbench-main">
+            <th:block
+                    th:replace="~{staff/fragments :: flashBanner(${domainError}, 'error', 'editor-domain-error', ${path}, ${errorFields})}"></th:block>
+            <div th:if="${removal != null}" th:object="${removal}">
+                <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
+            </div>
+            <p th:if="${#lists.isEmpty(options)}" th:text="#{editor.options.empty}"></p>
+            <ul class="grid gap-2" th:unless="${unmappedSwaps.isEmpty()}">
+                <li th:each="swap : ${unmappedSwaps}">
+                    <span th:text="#{editor.option.unmapped(${swap.optionKey},${swap.activityKey})}"></span>
+                    <a
+                            th:href="@{/staff/editor/tours/{id}/translations/{lang}(id=${templatePublicId},lang=${swap.language})}"
+                            th:text="#{editor.translation.language(#{${'language.' + #strings.toLowerCase(swap.language.name())}})}"></a>
+                </li>
+            </ul>
+            <ul class="grid gap-3" th:unless="${#lists.isEmpty(options)}">
+                <li class="staff-card" th:each="row : ${options}">
+                    <div class="grid gap-2 sm:grid-cols-2">
+                        <span th:text="${row.option.label(language)}"></span>
+                        <span th:text="${row.option.optionKey}"></span>
+                        <span th:text="#{${'editor.option.kind.' + row.option.values().kind}}"></span>
+                        <span th:text="#{editor.option.delta(${row.option.values().deltaAmd})}"></span>
+                    </div>
+                    <div class="staff-actions">
+                        <a
+                                th:href="@{/staff/editor/tours/{id}/options/{optionId}(id=${templatePublicId},optionId=${row.option.publicId})}"
+                                th:text="#{editor.edit}"></a>
+                        <form method="post"
+                              th:action="@{/staff/editor/tours/{id}/options/{optionId}/remove(id=${templatePublicId},optionId=${row.option.publicId})}">
+                            <input name="revision" th:value="${row.revision}" type="hidden">
+                            <button class="btn-secondary" th:text="#{editor.remove}" type="submit"></button>
+                        </form>
+                    </div>
+                </li>
+            </ul>
+            <form class="staff-form-card" method="post" th:action="@{${path}}" th:object="${form}">
+                <input th:field="*{revision}" th:if="${optionId != null}" type="hidden">
+                <fieldset class="staff-form-field">
+                    <legend class="font-semibold"
+                            th:text="${optionId == null} ? #{editor.option.new} : #{editor.option.edit}"></legend>
+                    <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
+                    <div class="staff-form-field" th:if="${optionId == null}">
+                        <label for="optionKey" th:text="#{editor.field.optionKey}"></label>
+                        <input class="field" id="optionKey" maxlength="100" required th:attr="aria-invalid=${#fields.hasErrors('optionKey') or (errorFields != null and errorFields.contains('optionKey')) ? true : null},
+                                        aria-describedby=${#fields.hasErrors('optionKey') ? 'editor-error-optionKey' : ((errorFields != null and errorFields.contains('optionKey')) ? 'editor-domain-error' : null)}"
+                               th:field="*{optionKey}"
+                               type="text">
+                        <th:block th:replace="~{editor/layout :: fieldError('optionKey')}"></th:block>
+                    </div>
+                    <p th:if="${optionKey != null}">
+                        <span th:text="#{editor.field.optionKey}"></span>
+                        <strong th:text="${optionKey}"></strong>
+                    </p>
+                    <div class="staff-form-field">
+                        <label for="kind" th:text="#{editor.field.kind}"></label>
+                        <select class="field" id="kind" required th:attr="aria-invalid=${#fields.hasErrors('kind') ? true : null},
+                                        aria-describedby=${#fields.hasErrors('kind') ? 'editor-error-kind' : null}"
+                                th:field="*{kind}">
+                            <option th:text="#{editor.choose}" value=""></option>
+                            <option th:each="kind : ${kinds}" th:text="#{${'editor.option.kind.' + kind}}"
+                                    th:value="${kind}"></option>
+                        </select>
+                        <th:block th:replace="~{editor/layout :: fieldError('kind')}"></th:block>
+                    </div>
+                    <div class="staff-form-field">
+                        <label for="activityKey" th:text="#{editor.field.activityKey}"></label>
+                        <input class="field" id="activityKey" maxlength="100" th:attr="aria-invalid=${#fields.hasErrors('activityKey') or (errorFields != null and errorFields.contains('activityKey')) ? true : null},
+                                        aria-describedby=${#fields.hasErrors('activityKey') ? 'activityKey-help editor-error-activityKey' : ((errorFields != null and errorFields.contains('activityKey')) ? 'activityKey-help editor-domain-error' : 'activityKey-help')}"
+                               th:field="*{activityKey}"
+                               type="text">
+                        <p id="activityKey-help" th:text="#{editor.field.activityKey.help}"></p>
+                        <th:block th:replace="~{editor/layout :: fieldError('activityKey')}"></th:block>
+                    </div>
+                    <div class="staff-form-field">
+                        <label for="hy" th:text="#{editor.field.hy}"></label>
+                        <input class="field" id="hy" required th:attr="aria-invalid=${#fields.hasErrors('hy') ? true : null},
+                                        aria-describedby=${#fields.hasErrors('hy') ? 'editor-error-hy' : null}"
+                               th:field="*{hy}"
+                               type="text">
+                        <th:block th:replace="~{editor/layout :: fieldError('hy')}"></th:block>
+                    </div>
+                    <div class="staff-form-field">
+                        <label for="en" th:text="#{editor.field.en}"></label>
+                        <input class="field" id="en" required th:attr="aria-invalid=${#fields.hasErrors('en') ? true : null},
+                                        aria-describedby=${#fields.hasErrors('en') ? 'editor-error-en' : null}"
+                               th:field="*{en}"
+                               type="text">
+                        <th:block th:replace="~{editor/layout :: fieldError('en')}"></th:block>
+                    </div>
+                    <div class="staff-form-field">
+                        <label for="ru" th:text="#{editor.field.ru}"></label>
+                        <input class="field" id="ru" required th:attr="aria-invalid=${#fields.hasErrors('ru') ? true : null},
+                                        aria-describedby=${#fields.hasErrors('ru') ? 'editor-error-ru' : null}"
+                               th:field="*{ru}"
+                               type="text">
+                        <th:block th:replace="~{editor/layout :: fieldError('ru')}"></th:block>
+                    </div>
+                    <div class="staff-form-field">
+                        <label for="deltaAmd" th:text="#{editor.field.deltaAmd}"></label>
+                        <input class="field" id="deltaAmd" required step="1" th:attr="aria-invalid=${#fields.hasErrors('deltaAmd') ? true : null},
+                                        aria-describedby=${#fields.hasErrors('deltaAmd') ? 'editor-error-deltaAmd' : null}"
+                               th:field="*{deltaAmd}"
+                               type="number">
+                        <th:block th:replace="~{editor/layout :: fieldError('deltaAmd')}"></th:block>
+                    </div>
+                </fieldset>
+                <th:block th:replace="~{staff/fragments :: formFooter(~{::optionActions})}">
+                    <div class="staff-actions" th:fragment="optionActions">
+                        <button class="btn-primary" th:text="${optionId == null} ? #{editor.add} : #{editor.save}"
+                                type="submit"></button>
+                        <a class="btn-secondary" th:href="@{/staff/editor/tours/{id}/options(id=${templatePublicId})}"
+                           th:text="#{editor.cancel}"></a>
+                    </div>
+                </th:block>
             </form>
-        </li>
-    </ul>
-    <form class="space-y-4" method="post" th:action="@{${path}}" th:object="${form}">
-        <input th:field="*{revision}" th:if="${optionId != null}" type="hidden">
-        <fieldset class="space-y-4">
-            <legend class="font-semibold"
-                    th:text="${optionId == null} ? #{editor.option.new} : #{editor.option.edit}"></legend>
-            <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
-            <div th:if="${optionId == null}">
-                <label for="optionKey" th:text="#{editor.field.optionKey}"></label>
-                <input class="field" maxlength="100" required th:attr="aria-invalid=${#fields.hasErrors('optionKey') or (errorFields != null and errorFields.contains('optionKey')) ? true : null},
-                                aria-describedby=${#fields.hasErrors('optionKey') ? 'editor-error-optionKey' : ((errorFields != null and errorFields.contains('optionKey')) ? 'editor-domain-error' : null)}" th:field="*{optionKey}"
-                       type="text">
-                <th:block th:replace="~{editor/layout :: fieldError('optionKey')}"></th:block>
-            </div>
-            <p th:if="${optionKey != null}">
-                <span th:text="#{editor.field.optionKey}"></span>
-                <strong th:text="${optionKey}"></strong>
-            </p>
-            <div>
-                <label for="kind" th:text="#{editor.field.kind}"></label>
-                <select class="field" required th:attr="aria-invalid=${#fields.hasErrors('kind') ? true : null},
-                                aria-describedby=${#fields.hasErrors('kind') ? 'editor-error-kind' : null}"
-                        th:field="*{kind}">
-                    <option th:text="#{editor.choose}" value=""></option>
-                    <option th:each="kind : ${kinds}" th:text="#{${'editor.option.kind.' + kind}}"
-                            th:value="${kind}"></option>
-                </select>
-                <th:block th:replace="~{editor/layout :: fieldError('kind')}"></th:block>
-            </div>
-            <div>
-                <label for="activityKey" th:text="#{editor.field.activityKey}"></label>
-                <input class="field" maxlength="100" th:attr="aria-invalid=${#fields.hasErrors('activityKey') or (errorFields != null and errorFields.contains('activityKey')) ? true : null},
-                                aria-describedby=${#fields.hasErrors('activityKey') ? 'editor-error-activityKey' : ((errorFields != null and errorFields.contains('activityKey')) ? 'editor-domain-error' : null)}" th:field="*{activityKey}"
-                       type="text">
-                <th:block th:replace="~{editor/layout :: fieldError('activityKey')}"></th:block>
-            </div>
-            <div>
-                <label for="hy" th:text="#{editor.field.hy}"></label>
-                <input class="field" required th:attr="aria-invalid=${#fields.hasErrors('hy') ? true : null},
-                                aria-describedby=${#fields.hasErrors('hy') ? 'editor-error-hy' : null}" th:field="*{hy}"
-                       type="text">
-                <th:block th:replace="~{editor/layout :: fieldError('hy')}"></th:block>
-            </div>
-            <div>
-                <label for="en" th:text="#{editor.field.en}"></label>
-                <input class="field" required th:attr="aria-invalid=${#fields.hasErrors('en') ? true : null},
-                                aria-describedby=${#fields.hasErrors('en') ? 'editor-error-en' : null}" th:field="*{en}"
-                       type="text">
-                <th:block th:replace="~{editor/layout :: fieldError('en')}"></th:block>
-            </div>
-            <div>
-                <label for="ru" th:text="#{editor.field.ru}"></label>
-                <input class="field" required th:attr="aria-invalid=${#fields.hasErrors('ru') ? true : null},
-                                aria-describedby=${#fields.hasErrors('ru') ? 'editor-error-ru' : null}" th:field="*{ru}"
-                       type="text">
-                <th:block th:replace="~{editor/layout :: fieldError('ru')}"></th:block>
-            </div>
-            <div>
-                <label for="deltaAmd" th:text="#{editor.field.deltaAmd}"></label>
-                <input class="field" required step="1" th:attr="aria-invalid=${#fields.hasErrors('deltaAmd') ? true : null},
-                                aria-describedby=${#fields.hasErrors('deltaAmd') ? 'editor-error-deltaAmd' : null}" th:field="*{deltaAmd}"
-                       type="number">
-                <th:block th:replace="~{editor/layout :: fieldError('deltaAmd')}"></th:block>
-            </div>
-        </fieldset>
-        <div class="editor-actions">
-            <button class="button-primary"
-                    th:text="${optionId == null} ? #{editor.add} : #{editor.save}"></button>
-            <a class="button-secondary" th:href="@{/staff/editor/tours/{id}/options(id=${templatePublicId})}"
-               th:if="${optionId != null}" th:text="#{editor.cancel}"></a>
         </div>
-    </form>
+    </div>
 </section>
 </html>
