@@ -28,6 +28,6 @@ class MediaUploadErrors {
     }
 
     String limitMessage(Locale locale) {
-        return messages.getMessage("editor.blog.cover.requestLimit", null, locale);
+        return messages.getMessage("editor.cover.requestLimit", null, locale);
     }
 }

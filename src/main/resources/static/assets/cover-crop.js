@@ -10,6 +10,8 @@
         const frame = controls.querySelector("[data-crop-frame]");
         const tools = controls.querySelector("[data-crop-tools]");
         const zoom = controls.querySelector("[data-crop-zoom]");
+        const coordinates = controls.querySelector("[data-crop-coordinates]");
+        const readout = controls.querySelector("[data-crop-readout]");
         const preview = form.querySelector("[data-cover-preview]");
         const previewButton = form.querySelector('[value="preview"]');
         const save = form.querySelector("[data-cover-save]");
@@ -26,6 +28,7 @@
             const selection = new DataTransfer();
             selection.items.add(retainedFile);
             file.files = selection.files;
+            coordinates.open = true;
             const reselect = preview?.querySelector("[data-cover-reselect]");
             if (reselect) reselect.hidden = true;
         }
@@ -52,10 +55,20 @@
             frame.hidden = !guide;
             tools.hidden = !guide;
             if (!guide) {
+                readout.textContent = "";
                 for (const input of [width, x, y]) input.removeAttribute("max");
                 return;
             }
-            const {maxWidth, cropWidth, cropHeight, right, bottom, left, top} = bounds();
+            const crop = bounds();
+            const {maxWidth, cropWidth, cropHeight, right, bottom, left, top} = crop;
+            const values = [left, top, cropWidth, cropHeight];
+            if (values.every(Number.isFinite)) {
+                const numberFormat = new Intl.NumberFormat(document.documentElement.lang || undefined);
+                readout.textContent = readout.dataset.readoutFormat.replace(/\{(\d)\}/g,
+                    (_, index) => numberFormat.format(values[Number(index)]));
+            } else {
+                readout.textContent = "";
+            }
             zoom.max = (maxWidth - 1280) / 16;
             zoom.value = (maxWidth - cropWidth) / 16;
             zoom.disabled = Number(zoom.max) === 0;
@@ -105,6 +118,7 @@
             if (resetCrop) reset();
             draw();
             const selected = file.files[0];
+            coordinates.open = Boolean(selected);
             if (!selected) return;
 
             const request = new AbortController();

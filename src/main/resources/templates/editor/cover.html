@@ -5,93 +5,104 @@
     <div th:if="${cover != null}">
         <img alt="" class="w-full" th:height="${cover.height()}"
              th:src="@{${cover.previewUrl()}}" th:width="${cover.width()}">
-        <p th:if="${coverAltMissing}" th:text="#{editor.blog.cover.altWarning}"></p>
+        <p th:if="${coverAltMissing}" th:text="#{editor.cover.altWarning}"></p>
     </div>
     <input name="coverFormId" th:if="${coverFormId != null}" th:value="${coverFormId}" type="hidden">
     <div data-cover-controls th:attr="data-source-url=@{${coverSourcePath}}"
          th:if="${reloadRequired != true}">
-        <label for="cover" th:text="#{editor.field.cover}"></label>
-        <input accept="image/jpeg,image/png" aria-describedby="cover-help" id="cover" name="cover"
+        <label for="cover" th:text="#{editor.cover.label}"></label>
+        <input accept="image/jpeg,image/png" id="cover" name="cover"
                th:attr="aria-invalid=${coverError != null ? true : null},
-                        aria-errormessage=${coverError != null ? 'cover-error' : null}"
+                        aria-describedby=${coverError != null ? 'cover-help cover-error' : 'cover-help'}"
                type="file">
-        <p id="cover-help" th:text="#{editor.blog.cover.help}"></p>
-        <p th:text="#{editor.blog.cover.original}"></p>
-        <p data-crop-request-error hidden role="alert" th:text="#{editor.blog.cover.requestError}"></p>
+        <p id="cover-help" th:text="#{editor.cover.help}"></p>
+        <p th:text="#{editor.cover.original}"></p>
+        <p data-crop-request-error hidden role="alert" th:text="#{editor.cover.requestError}"></p>
         <fieldset aria-describedby="cover-crop-help" class="space-y-2">
-            <legend th:text="#{editor.blog.cover.cropTitle}"></legend>
-            <p id="cover-crop-help" th:text="#{editor.blog.cover.cropHelp}"></p>
-            <canvas class="w-full border focus-visible:outline" data-crop-frame height="360" hidden
-                    style="touch-action: none"
-                    tabindex="0" th:aria-label="#{editor.blog.cover.frame}" width="640"></canvas>
+            <legend th:text="#{editor.cover.cropTitle}"></legend>
+            <p id="cover-crop-help" th:text="#{editor.cover.cropHelp}"></p>
+            <canvas aria-describedby="cover-crop-readout" aria-live="polite"
+                    class="staff-cover-crop-frame w-full border focus-visible:outline"
+                    data-crop-frame height="360" hidden role="img" tabindex="0"
+                    th:aria-label="#{editor.cover.frame}" width="640"></canvas>
             <div data-crop-tools hidden>
-                <label for="cover-zoom" th:text="#{editor.blog.cover.zoom}"></label>
-                <input data-crop-zoom id="cover-zoom" min="0" type="range" value="0">
-                <button class="btn-secondary" data-crop-reset th:text="#{editor.blog.cover.reset}"
+                <label for="cover-zoom" th:text="#{editor.cover.zoom}"></label>
+                <input class="staff-cover-crop-zoom" data-crop-zoom id="cover-zoom" min="0" type="range" value="0">
+                <button class="btn-secondary" data-crop-reset th:text="#{editor.cover.reset}"
                         type="button"></button>
             </div>
-            <div>
-                <label for="crop-x" th:text="#{editor.blog.cover.x}"></label>
-                <input class="field" data-crop-x id="crop-x" min="0" name="crop.x"
-                       th:value="${coverCanceled != true} ? ${form?.crop()?.x()}" type="number">
-                <label for="crop-y" th:text="#{editor.blog.cover.y}"></label>
-                <input class="field" data-crop-y id="crop-y" min="0" name="crop.y"
-                       th:value="${coverCanceled != true} ? ${form?.crop()?.y()}" type="number">
-                <label for="crop-width" th:text="#{editor.blog.cover.width}"></label>
-                <input class="field" data-crop-width id="crop-width" min="1280" name="crop.width" step="16"
-                       th:value="${coverCanceled != true} ? ${form?.crop()?.width()}" type="number">
-            </div>
+            <output aria-atomic="true" aria-live="polite" class="staff-cover-crop-readout"
+                    data-crop-readout id="cover-crop-readout" th:data-readout-format="#{editor.cover.readout}"></output>
+            <details data-crop-coordinates>
+                <summary th:text="#{editor.cover.coordinates}"></summary>
+                <div>
+                    <label for="crop-x" th:text="#{editor.cover.x}"></label>
+                    <input class="field" data-crop-x id="crop-x" min="0" name="crop.x"
+                           th:value="${coverCanceled != true} ? ${form?.crop()?.x()}" type="number">
+                    <label for="crop-y" th:text="#{editor.cover.y}"></label>
+                    <input class="field" data-crop-y id="crop-y" min="0" name="crop.y"
+                           th:value="${coverCanceled != true} ? ${form?.crop()?.y()}" type="number">
+                    <label for="crop-width" th:text="#{editor.cover.width}"></label>
+                    <input class="field" data-crop-width id="crop-width" min="1280" name="crop.width" step="16"
+                           th:value="${coverCanceled != true} ? ${form?.crop()?.width()}" type="number">
+                </div>
+            </details>
         </fieldset>
     </div>
     <p id="cover-error" role="alert" th:if="${coverError != null}" th:text="#{${coverError}}"></p>
     <div data-cover-preview th:if="${coverPreview != null and reloadRequired != true}">
-        <img alt="" class="w-full" th:alt="#{editor.blog.cover.preview}" th:src="@{${coverPreview}}">
-        <p th:text="#{editor.blog.cover.white}"></p>
-        <p data-cover-reselect th:text="#{editor.blog.cover.reselect}"></p>
+        <img alt="" class="w-full" th:alt="#{editor.cover.preview}" th:src="@{${coverPreview}}">
+        <p th:text="#{editor.cover.white}"></p>
+        <p data-cover-reselect th:text="#{editor.cover.reselect}"></p>
     </div>
     <fieldset class="space-y-4" data-cover-review
               th:disabled="${reloadRequired == true}"
               th:if="${publishedCoverReview != null and !publishedCoverReview.isEmpty()}">
-        <legend th:text="#{editor.blog.cover.reviewTitle}"></legend>
-        <p th:text="#{editor.blog.cover.reviewHelp}"></p>
+        <legend th:text="#{editor.cover.reviewTitle}"></legend>
+        <p th:text="#{editor.cover.reviewHelp}"></p>
         <fieldset class="space-y-2" th:attr="data-cover-language=${text.language().name()}"
                   th:each="text : ${publishedCoverReview}"
                   th:with="language=${text.language().name()}, field=${'coverReview[' + language + ']'}">
             <legend th:text="#{${'language.' + #strings.toLowerCase(language)}}"></legend>
             <label class="block">
-                <span th:text="#{editor.blog.cover.altLabel}"></span>
+                <span th:text="#{editor.cover.altLabel}"></span>
                 <textarea class="field" maxlength="250" th:id="${'cover-alt-' + language}"
                           th:name="${field + '.altText'}" th:text="${text.altText()}"></textarea>
             </label>
             <label class="block">
-                <span th:text="#{editor.blog.cover.captionLabel}"></span>
+                <span th:text="#{editor.cover.captionLabel}"></span>
                 <textarea class="field" maxlength="500" th:id="${'cover-caption-' + language}"
                           th:name="${field + '.caption'}" th:text="${text.caption()}"></textarea>
             </label>
             <label>
                 <input required th:name="${field + '.acknowledged'}" type="checkbox" value="true">
-                <span th:text="#{editor.blog.cover.acknowledge}"></span>
+                <span th:text="#{editor.cover.acknowledge}"></span>
             </label>
         </fieldset>
     </fieldset>
-    <th:block th:replace="~{staff/fragments :: formFooter(~{::coverActions})}">
-        <div class="staff-actions" th:fragment="coverActions">
-            <button class="btn-secondary" formnovalidate name="coverAction" th:if="${reloadRequired != true}"
-                    th:text="#{editor.blog.cover.previewAction}" type="submit" value="preview"></button>
-            <th:block
-                    th:if="${reloadRequired != true and (coverConfirmation != null or submittedCoverConfirmation != null)}">
-                <input name="coverConfirmation" th:value="${coverConfirmation ?: submittedCoverConfirmation}"
-                       type="hidden">
-                <button class="btn-secondary" formnovalidate name="coverAction"
-                        th:text="#{editor.blog.cover.cancel}" type="submit" value="cancel"></button>
-            </th:block>
+    <div class="staff-actions" th:if="${reloadRequired != true}">
+        <button class="btn-secondary" formnovalidate name="coverAction"
+                th:text="#{editor.cover.previewAction}" type="submit" value="preview"></button>
+        <th:block
+                th:if="${coverConfirmation != null or submittedCoverConfirmation != null}">
+            <input name="coverConfirmation" th:value="${coverConfirmation ?: submittedCoverConfirmation}"
+                   type="hidden">
+            <button class="btn-secondary" formnovalidate name="coverAction"
+                    th:text="#{editor.cover.cancel}" type="submit" value="cancel"></button>
+        </th:block>
+        <button class="btn-danger-outline" name="coverAction"
+                th:formaction="@{${coverActionPath + '/media/cover/remove'}}"
+                th:if="${cover != null and coverPreview == null}"
+                th:text="#{editor.cover.remove}" type="submit" value="remove"></button>
+    </div>
+</th:block>
+
+<th:block th:fragment="submitAction">
+    <th:block th:replace="~{staff/fragments :: formFooter(~{::coverSubmit})}">
+        <div class="staff-actions" th:fragment="coverSubmit">
             <button class="btn-primary" data-cover-save name="coverAction" th:if="${reloadRequired != true}"
-                    th:text="${coverPreview != null} ? #{editor.blog.cover.confirm} : #{editor.save}"
+                    th:text="${coverPreview != null} ? #{editor.cover.confirm} : #{editor.save}"
                     th:value="${coverPreview != null} ? 'confirm' : 'save'" type="submit"></button>
-            <button class="btn-danger-outline" name="coverAction"
-                    th:formaction="@{${coverActionPath + '/media/cover/remove'}}"
-                    th:if="${cover != null and coverPreview == null and reloadRequired != true}"
-                    th:text="#{editor.blog.cover.remove}" type="submit" value="remove"></button>
         </div>
     </th:block>
 </th:block>

@@ -27,6 +27,7 @@
             <th:block th:replace="~{editor/layout :: fieldError('order')}"></th:block>
         </div>
         <th:block th:replace="~{editor/cover :: controls}"></th:block>
+        <th:block th:replace="~{editor/cover :: submitAction}"></th:block>
     </form>
     <p th:if="${template != null}">
         <span th:text="#{editor.delete.createdBy}"></span>

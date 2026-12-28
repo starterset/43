@@ -3,9 +3,9 @@ package am.mghon._43.media;
 import jakarta.validation.constraints.Min;
 
 public record CoverCrop(
-        @Min(value = 0, message = "{editor.blog.cover.crop}") Integer x,
-        @Min(value = 0, message = "{editor.blog.cover.crop}") Integer y,
-        @Min(value = 1280, message = "{editor.blog.cover.crop}") Integer width) {
+        @Min(value = 0, message = "{editor.cover.crop}") Integer x,
+        @Min(value = 0, message = "{editor.cover.crop}") Integer y,
+        @Min(value = 1280, message = "{editor.cover.crop}") Integer width) {
     static final CoverCrop CENTERED = new CoverCrop(null, null, null);
 
     Rectangle resolve(int sourceWidth, int sourceHeight) {

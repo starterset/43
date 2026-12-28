@@ -143,15 +143,36 @@ class CatalogCoverEditorTests {
     void shouldCreateTheOwnerOnlyAfterApprovingItsCroppedCover(String section) throws Exception {
         String root = "/staff/editor/" + section;
         String create = section.equals("services") ? root : root + "/new";
-        String formId = Jsoup.parse(editorPage(root + "/new")).select("input[name=coverFormId]").val();
+        var formPage = Jsoup.parse(editorPage(root + "/new"));
+        var coverControls = formPage.selectFirst("[data-cover-controls]");
+        assertThat(coverControls).isNotNull();
+        assertThat(coverControls.select("[data-cover-save]")).isEmpty();
+        assertThat(formPage.select(".staff-form-footer [data-cover-save]")).hasSize(1);
+        assertThat(formPage.select("form button[name=coverAction][value=preview]")).hasSize(1);
+        assertThat(formPage.select("details[data-crop-coordinates]")).hasSize(1);
+        assertThat(formPage.selectFirst("details[data-crop-coordinates]").hasAttr("open")).isFalse();
+        assertThat(formPage.select("details[data-crop-coordinates] [data-crop-x], "
+                + "details[data-crop-coordinates] [data-crop-y], details[data-crop-coordinates] [data-crop-width]"))
+                .hasSize(3);
+        assertThat(formPage.select("canvas[data-crop-frame][role=img][aria-live=polite]"
+                + "[aria-describedby=cover-crop-readout]")).hasSize(1);
+        assertThat(formPage.select("[data-crop-readout][aria-live=polite]")).hasSize(1);
+        assertThat(formPage.select("form button:not([type=submit]):not([type=button])")).isEmpty();
+        String formId = formPage.select("input[name=coverFormId]").val();
         assertThat(formId).isNotBlank();
         String key = "cover-" + UUID.randomUUID();
         MockMultipartFile file = cover(Color.RED);
         long ownerCount = ownerCount(section);
         var invalid = new MockMultipartFile("cover", "bad.gif", "image/gif", new byte[]{1});
-        mvc.perform(create(create, key, formId, invalid).cookie(new Cookie("language", "ru")))
+        var invalidPage = Jsoup.parse(mvc.perform(create(create, key, formId, invalid)
+                        .cookie(new Cookie("language", "ru")))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("Выберите изображение в формате JPEG или PNG.")));
+                .andExpect(content().string(containsString("Выберите изображение в формате JPEG или PNG.")))
+                .andReturn().getResponse().getContentAsString());
+        var coverInput = invalidPage.selectFirst("#cover");
+        assertThat(coverInput.attr("aria-invalid")).isEqualTo("true");
+        assertThat(coverInput.attr("aria-describedby")).contains("cover-help", "cover-error");
+        assertThat(coverInput.hasAttr("aria-errormessage")).isFalse();
         mvc.perform(create(create, key, formId, file, "9999").cookie(new Cookie("language", "en")))
                 .andExpect(status().isOk()).andExpect(content().string(containsString("Choose a 16:9 crop")));
         assertThat(ownerCount(section)).isEqualTo(ownerCount);

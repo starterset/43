@@ -75,7 +75,7 @@ public class CoverEditor {
                 if (!uploading && submitted.isEmpty()) {
                     return Optional.of(new CoverChange(null, List.of(), false, true));
                 }
-                model.addAttribute("coverError", "editor.blog.cover.conflictingActions");
+                model.addAttribute("coverError", "editor.cover.conflictingActions");
             } else {
                 boolean confirming = "confirm".equals(action);
                 boolean acknowledged = confirming && reviewed.stream().allMatch(text ->
@@ -83,7 +83,7 @@ public class CoverEditor {
                 boolean previewOnly = current.detail().isPresent() && uploading
                         && (!confirming || (!reviewed.isEmpty() && !acknowledged));
                 if (previewOnly && confirming) {
-                    model.addAttribute("coverError", "editor.blog.cover.acknowledgmentRequired");
+                    model.addAttribute("coverError", "editor.cover.acknowledgmentRequired");
                 }
                 var metadata = reviewed.stream().map(text -> List.of(text.language(), text.altText(), text.caption()))
                         .toList();
@@ -140,12 +140,12 @@ public class CoverEditor {
             }
             return review;
         } catch (ImageUpload.InvalidImage error) {
-            model.addAttribute("coverError", "editor.blog.cover." + error.reason());
+            model.addAttribute("coverError", "editor.cover." + error.reason());
             return null;
         } catch (MediaUpload.ProcessingBusy error) {
             response.setStatus(503);
             response.setHeader("Retry-After", Integer.toString(error.retrySeconds()));
-            model.addAttribute("coverError", "editor.blog.cover.busy");
+            model.addAttribute("coverError", "editor.cover.busy");
             return null;
         }
     }
@@ -171,8 +171,8 @@ public class CoverEditor {
     }
 
     public record CoverLanguage(
-            @Size(max = 250, message = "{editor.blog.cover.altLength}") String altText,
-            @Size(max = 500, message = "{editor.blog.cover.captionLength}") String caption,
+            @Size(max = 250, message = "{editor.cover.altLength}") String altText,
+            @Size(max = 500, message = "{editor.cover.captionLength}") String caption,
             String acknowledged) {
         public CoverLanguage {
             altText = plainText(altText);

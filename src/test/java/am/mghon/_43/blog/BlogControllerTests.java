@@ -839,7 +839,7 @@ class BlogControllerTests {
                             .isNotInstanceOfAny(byte[].class, org.springframework.web.multipart.MultipartFile.class));
         }
         assertThat(preview.select("input[type=file]")).allSatisfy(input -> assertThat(input.hasAttr("value")).isFalse());
-        assertThat(preview.text()).contains(ResourceBundle.getBundle("messages", Locale.ROOT).getString("editor.blog.cover.original"));
+        assertThat(preview.text()).contains(ResourceBundle.getBundle("messages", Locale.ROOT).getString("editor.cover.original"));
 
         var canceled = mvc.perform(multipart(EDITOR).param("articleDate", DATE.toString())
                         .param("coverConfirmation", token).param("coverAction", "cancel")
@@ -1229,6 +1229,31 @@ class BlogControllerTests {
                         .param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(newArticlePage.select(".staff-workbench-rail")).isEmpty();
+    }
+
+    @Test
+    void shouldRenderNeutralAccessibleCoverControlsOutsideTheParentSaveFooter() throws Exception {
+        var page = Jsoup.parse(mvc.perform(get(EDITOR + "/new").with(user("editor")).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        var coverControls = page.selectFirst("[data-cover-controls]");
+
+        assertThat(coverControls).isNotNull();
+        assertThat(coverControls.select("[data-cover-save]")).isEmpty();
+        assertThat(page.select(".staff-form-footer [data-cover-save]")).hasSize(1);
+        assertThat(page.select("form button[name=coverAction][value=preview]")).hasSize(1);
+        assertThat(page.select("details[data-crop-coordinates]")).hasSize(1);
+        assertThat(page.selectFirst("details[data-crop-coordinates]").hasAttr("open")).isFalse();
+        assertThat(page.select("details[data-crop-coordinates] [data-crop-x], "
+                + "details[data-crop-coordinates] [data-crop-y], details[data-crop-coordinates] [data-crop-width]"))
+                .hasSize(3);
+        assertThat(page.select("canvas[data-crop-frame][role=img][aria-live=polite]"
+                + "[aria-describedby=cover-crop-readout]")).hasSize(1);
+        assertThat(page.select("[data-cover-controls] [style]")).isEmpty();
+        assertThat(page.select("[data-crop-readout][aria-live=polite]")).hasSize(1);
+        assertThat(page.select("form button:not([type=submit]):not([type=button])")).isEmpty();
+        var coverInput = page.selectFirst("#cover");
+        assertThat(coverInput.attr("aria-describedby")).isEqualTo("cover-help");
+        assertThat(coverInput.hasAttr("aria-errormessage")).isFalse();
     }
 
     private void assertEditorAccess(MockHttpServletRequestBuilder guest, MockHttpServletRequestBuilder agent,

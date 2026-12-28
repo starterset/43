@@ -22,6 +22,7 @@
                     <th:block th:replace="~{editor/layout :: fieldError('articleDate')}"></th:block>
                 </div>
                 <th:block th:replace="~{editor/cover :: controls}"></th:block>
+                <th:block th:replace="~{editor/cover :: submitAction}"></th:block>
             </form>
         </div>
         <aside class="staff-workbench-rail" th:if="${article != null}">

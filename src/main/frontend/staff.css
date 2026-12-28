@@ -266,6 +266,19 @@
     border-block-start: 1px solid var(--staff-border);
   }
 
+  .staff-shell .staff-cover-crop-frame {
+    touch-action: none;
+  }
+
+  .staff-shell .staff-cover-crop-zoom {
+    min-block-size: 2.75rem;
+  }
+
+  .staff-shell .staff-cover-crop-readout {
+    display: block;
+    font-size: 0.8125rem;
+  }
+
   .staff-shell .staff-filter-bar {
     display: flex;
     flex-wrap: wrap;

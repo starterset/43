@@ -57,6 +57,22 @@ class MessageBundleTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"messages.properties", "messages_en.properties", "messages_ru.properties"})
+    void shouldUseNeutralCoverImageCopyInEveryLocale(String bundle) throws IOException {
+        var properties = loadBundle(bundle);
+        var coverCopy = properties.stringPropertyNames().stream()
+                .filter(key -> key.startsWith("editor.cover."))
+                .map(properties::getProperty)
+                .toList();
+
+        assertThat(properties.stringPropertyNames())
+                .noneMatch(key -> key.equals("editor.field.cover") || key.startsWith("editor.blog.cover."));
+        assertThat(properties.getProperty("editor.cover.label")).isNotBlank();
+        assertThat(coverCopy).isNotEmpty().allSatisfy(copy -> assertThat(copy)
+                .doesNotContain("Article cover", "Հոդվածի շապիկ", "MiB", "МиБ", "ՄիԲ", "steps of 16"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"messages.properties", "messages_en.properties", "messages_ru.properties"})
     void shouldHaveTextForEveryMessageKey(String bundle) throws IOException {
         var properties = loadBundle(bundle);
         for (String key : properties.stringPropertyNames()) {
