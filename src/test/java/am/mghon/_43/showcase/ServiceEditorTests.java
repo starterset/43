@@ -139,6 +139,37 @@ class ServiceEditorTests {
     }
 
     @Test
+    void shouldRenderServiceWorkbenchWithLocalizedTitleAndLanguageStatusRail() throws Exception {
+        String shared = createService("editor");
+        String en = shared + "/translations/EN";
+        saveCompleteCopy(en, "Visa assistance", "editor");
+
+        String newHtml = mvc.perform(get(ROOT + "/new").param("lang", "en").with(user("editor")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var newPage = Jsoup.parse(newHtml);
+        assertThat(newPage.select(".staff-workbench-layout")).hasSize(1);
+        assertThat(newPage.select(".staff-workbench-layout.has-rail, .staff-workbench-rail")).isEmpty();
+        assertThat(newPage.select(".staff-form-footer")).hasSize(1);
+
+        String html = mvc.perform(get(shared).param("lang", "en").with(user("editor")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var page = Jsoup.parse(html);
+
+        assertThat(page.select("h1").text()).isEqualTo("Visa assistance");
+        assertThat(page.select(".staff-workbench-layout.has-rail")).hasSize(1);
+        assertThat(page.select(".staff-workbench-rail .staff-language-row[data-language=HY] [data-status=NEW]")).hasSize(1);
+        assertThat(page.select(".staff-workbench-rail .staff-language-row[data-language=EN] [data-status=DRAFT]")).hasSize(1);
+        assertThat(page.select(".staff-workbench-rail .staff-language-row[data-language=RU] [data-status=NEW]")).hasSize(1);
+        assertThat(page.select(".staff-workbench-rail .staff-record-danger-card")).hasSize(1);
+        assertThat(page.select(".staff-workbench-main form").text()).contains(editor.template(id(shared)).serviceKey());
+        assertThat(page.select(".staff-form-footer button[type=submit]")).hasSize(1);
+        assertThat(page.text()).doesNotContain("Article cover");
+        assertThat(page.select("button:not([type])")).isEmpty();
+        assertThat(page.select("nav[aria-label]")).hasSize(page.select("nav").size());
+        assertThat(page.select("nav[aria-label]").eachAttr("aria-label")).contains("Breadcrumb").doesNotHaveDuplicates();
+    }
+
+    @Test
     void shouldCreatePublishAndEditWithAnIncompleteSiblingThenWithdrawAndRepublishAtTheSameId() throws Exception {
         String shared = createService("both");
         UUID publicId = publicId(shared);

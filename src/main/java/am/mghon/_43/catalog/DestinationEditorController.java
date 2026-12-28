@@ -351,12 +351,32 @@ class DestinationEditorController {
         return "editor/delete-confirmation";
     }
 
+    private static String localizedTitle(DestinationForm form, TourLanguage language,
+                                         DestinationNames existingNames) {
+        String submittedName = form == null ? null : switch (language) {
+            case HY -> form.hy();
+            case EN -> form.en();
+            case RU -> form.ru();
+        };
+        if (submittedName != null && !submittedName.isBlank()) {
+            return submittedName.strip();
+        }
+        return existingNames == null ? null : existingNames.in(language);
+    }
+
+    private static DestinationForm destinationForm(Model model) {
+        return model.getAttribute("form") instanceof DestinationForm form ? form : null;
+    }
+
     private String creationPage(UUID regionId, UUID countryId, Locale locale, Model model) {
         var language = language(locale);
+        model.addAttribute("regionId", regionId);
+        model.addAttribute("countryId", countryId);
+        model.addAttribute("editing", false);
+        model.addAttribute("isSubregion", countryId != null);
         if (countryId != null) {
             model.addAttribute("path", subregionPath(regionId, countryId, "new"));
             model.addAttribute("titleKey", "editor.destination.newSubregion");
-            model.addAttribute("isSubregion", true);
             model.addAttribute("parentPath", countryPath(regionId, countryId));
             model.addAttribute("parentName", editor.country(regionId, countryId).names().in(language));
         } else {
@@ -367,6 +387,10 @@ class DestinationEditorController {
                 model.addAttribute("parentName", editor.region(regionId).names().in(language));
             }
         }
+        model.addAttribute("cancelPath", countryId != null ? countryPath(regionId, countryId)
+                : regionId != null ? regionPath(regionId) : DESTINATIONS);
+        model.addAttribute("breadcrumbs", breadcrumbs(regionId, countryId, language));
+        model.addAttribute("destinationTitle", localizedTitle(destinationForm(model), language, null));
         return "editor/destination";
     }
 
@@ -380,8 +404,14 @@ class DestinationEditorController {
         model.addAttribute("hasCover", state.cover() != null);
         var language = language(locale);
         model.addAttribute("language", language);
+        model.addAttribute("regionId", regionId);
+        model.addAttribute("countryId", countryId);
+        model.addAttribute("isSubregion", subregionId != null);
+        model.addAttribute("cancelPath", subregionId != null ? countryPath(regionId, countryId)
+                : countryId != null ? regionPath(regionId) : DESTINATIONS);
+        model.addAttribute("breadcrumbs", breadcrumbs(regionId, countryId, language));
+        model.addAttribute("destinationTitle", localizedTitle(destinationForm(model), language, state.names()));
         if (subregionId != null) {
-            model.addAttribute("isSubregion", true);
             model.addAttribute("titleKey", "editor.destination.editSubregion");
             model.addAttribute("parentPath", countryPath(regionId, countryId));
             model.addAttribute("parentName", editor.country(regionId, countryId).names().in(language));
@@ -399,6 +429,18 @@ class DestinationEditorController {
             model.addAttribute("parentName", editor.region(regionId).names().in(language));
         }
         return "editor/destination";
+    }
+
+    private List<Breadcrumb> breadcrumbs(UUID regionId, UUID countryId, TourLanguage language) {
+        var result = new java.util.ArrayList<Breadcrumb>();
+        if (regionId != null) {
+            result.add(new Breadcrumb(regionPath(regionId), editor.region(regionId).names().in(language)));
+        }
+        if (countryId != null) {
+            result.add(new Breadcrumb(countryPath(regionId, countryId),
+                    editor.country(regionId, countryId).names().in(language)));
+        }
+        return List.copyOf(result);
     }
 
     private String assignmentPage(UUID tourPublicId, long tourId, Locale locale, Model model) {
@@ -421,5 +463,8 @@ class DestinationEditorController {
         return subregionId == null
                 ? editor.country(regionId, countryId)
                 : editor.subregion(regionId, countryId, subregionId);
+    }
+
+    record Breadcrumb(String href, String label) {
     }
 }

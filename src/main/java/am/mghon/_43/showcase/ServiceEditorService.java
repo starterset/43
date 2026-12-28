@@ -159,6 +159,20 @@ public class ServiceEditorService {
     }
 
     @Transactional(readOnly = true)
+    List<LanguageEdition> languageEditions(long id) {
+        Map<TourLanguage, ServiceTranslation> saved = new EnumMap<>(TourLanguage.class);
+        translations.findByTemplateIdOrderByLanguageAsc(id)
+                .forEach(translation -> saved.put(translation.language(), translation));
+        return Arrays.stream(TourLanguage.values())
+                .map(language -> {
+                    ServiceTranslation translation = saved.get(language);
+                    return new LanguageEdition(language, translation == null ? null : translation.title(),
+                            translation == null ? null : translation.status());
+                })
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
     Optional<TranslationValues> translation(long id, TourLanguage language) {
         template(id);
         return currentTranslation(id, language).map(TranslationValues::from);
@@ -310,6 +324,9 @@ public class ServiceEditorService {
     }
 
     record SharedPreview(ServiceTemplate template, String revision, CoverState cover) {
+    }
+
+    record LanguageEdition(TourLanguage language, String title, TranslationStatus status) {
     }
 
     private StaffAccount resolveCreator(String creatorLogin) {

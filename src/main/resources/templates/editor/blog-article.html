@@ -27,7 +27,7 @@
         </div>
         <aside class="staff-workbench-rail" th:if="${article != null}">
             <th:block
-                    th:replace="~{staff/fragments :: languageRail(${editions}, ${path})}"></th:block>
+                    th:replace="~{staff/fragments :: languageRail(${editions}, ${path}, #{editor.blog.languageEditions})}"></th:block>
             <th:block
                     th:replace="~{staff/fragments :: recordDangerCard(${creatorLogin}, ${deletePath})}"></th:block>
         </aside>

@@ -10,11 +10,25 @@
      th:fragment="breadcrumbs(parentHref, parentLabel, currentLabel, fallbackCurrentLabel)">
     <ol role="list">
         <li><a th:href="@{${parentHref}}" th:text="${parentLabel}"></a></li>
-        <li aria-current="page" th:text="${currentLabel != null and !#strings.isEmpty(currentLabel) ? currentLabel : fallbackCurrentLabel}"></li>
+        <li aria-current="page"
+            th:text="${currentLabel != null and !#strings.isEmpty(currentLabel) ? currentLabel : fallbackCurrentLabel}"></li>
     </ol>
 </nav>
 
-<div role="alert" th:class="${'staff-alert-' + tone}" th:fragment="flashBanner(messageKey, tone, bannerId, reloadPath, fields)"
+<nav class="staff-breadcrumbs" th:aria-label="#{editor.breadcrumbs.label}"
+     th:fragment="hierarchyBreadcrumbs(ancestors, currentLabel, fallbackCurrentLabel)">
+    <ol role="list">
+        <li><a href="/staff/editor/destinations" th:text="#{editor.destinations}"></a></li>
+        <li th:each="ancestor : ${ancestors}">
+            <a th:href="@{${ancestor.href()}}" th:text="${ancestor.label()}"></a>
+        </li>
+        <li aria-current="page"
+            th:text="${currentLabel != null and !#strings.isEmpty(currentLabel) ? currentLabel : fallbackCurrentLabel}"></li>
+    </ol>
+</nav>
+
+<div role="alert" th:class="${'staff-alert-' + tone}"
+     th:fragment="flashBanner(messageKey, tone, bannerId, reloadPath, fields)"
      th:id="${bannerId}" th:if="${messageKey != null}">
     <p th:text="#{${messageKey}}"></p>
     <a class="btn-secondary" hx-boost="false" th:href="@{${reloadPath}}"
@@ -37,8 +51,9 @@
           th:text="#{${'editor.status.' + (edition.status() == null ? 'NEW' : edition.status().name())}}"></span>
 </span>
 
-<section class="staff-card staff-language-rail" th:fragment="languageRail(editions, basePath)">
-    <h2 th:text="#{editor.blog.languageEditions}"></h2>
+<nav class="staff-card staff-language-rail" th:aria-label="${label}"
+     th:fragment="languageRail(editions, basePath, label)">
+    <h2 th:text="${label}"></h2>
     <ul>
         <li class="staff-language-row" th:attr="data-language=${edition.language().name()}"
             th:each="edition : ${editions}">
@@ -47,9 +62,10 @@
             </a>
         </li>
     </ul>
-</section>
+</nav>
 
-<article class="staff-card staff-sub-resource-card" th:fragment="subResourceCard(title, description, href, actionLabel, count)">
+<article class="staff-card staff-sub-resource-card"
+         th:fragment="subResourceCard(title, description, href, actionLabel, count)">
     <h2 th:text="${title}"></h2>
     <p th:if="${description != null}" th:text="${description}"></p>
     <a th:href="@{${href}}">

@@ -96,17 +96,17 @@ class ServiceEditorController {
     }
 
     @GetMapping("/new")
-    String newService(Model model) {
+    String newService(Locale locale, Model model) {
         UUID formId = UUID.randomUUID();
         model.addAttribute("coverFormId", formId);
         model.addAttribute("form", new Create(null, null, null, null, null, formId));
-        return sharedPage(null, model);
+        return sharedPage(null, locale, model);
     }
 
     @PostMapping
     String create(@Valid @ModelAttribute("form") Create form, BindingResult binding,
                   @RequestParam(required = false) String coverAction,
-                  Principal principal, Model model, HttpServletResponse response) {
+                  Principal principal, Locale locale, Model model, HttpServletResponse response) {
         String creator = principal.getName();
         try {
             var review = covers.reviewCreation(ROOT, form, binding,
@@ -120,24 +120,24 @@ class ServiceEditorController {
         } catch (CatalogEditException error) {
             showError(error, model, response);
         }
-        return sharedPage(null, model);
+        return sharedPage(null, locale, model);
     }
 
     @GetMapping("/{id}")
-    String editShared(@PathVariable("id") String reference, Model model) {
+    String editShared(@PathVariable("id") String reference, Locale locale, Model model) {
         long id = internalId(reference);
         var current = editor.sharedPreview(id);
         model.addAttribute("form", new Shared(current.template().displayOrder(), current.revision(),
                 null, null, null, null));
         covers.showCurrent(current.cover(), model);
-        return sharedPage(current.template(), model);
+        return sharedPage(current.template(), locale, model);
     }
 
     @PostMapping({"/{id}", "/{id}/media/cover", "/{id}/media/cover/{operation:remove}"})
     String updateShared(@PathVariable("id") String reference, @PathVariable(required = false) String operation,
                         @Valid @ModelAttribute("form") Shared form, BindingResult binding,
                         @RequestParam(required = false) String coverAction,
-                        Principal principal, Model model, HttpServletResponse response) {
+                        Principal principal, Locale locale, Model model, HttpServletResponse response) {
         UUID publicId = parsePublicId(reference);
         long id = editor.template(publicId).id();
         String creator = principal.getName();
@@ -157,7 +157,7 @@ class ServiceEditorController {
             current = editor.sharedPreview(id);
         }
         covers.showCurrent(current.cover(), model);
-        return sharedPage(current.template(), model);
+        return sharedPage(current.template(), locale, model);
     }
 
     @GetMapping("/{id}/delete")
@@ -398,7 +398,7 @@ class ServiceEditorController {
         return translationPage(template, language, principal, session, model);
     }
 
-    private String sharedPage(ServiceTemplate template, Model model) {
+    private String sharedPage(ServiceTemplate template, Locale locale, Model model) {
         model.addAttribute("template", template);
         model.addAttribute("path", template == null ? ROOT + "/new" : sharedPath(template.publicId()));
         model.addAttribute("action", template == null ? ROOT : sharedPath(template.publicId()));
@@ -407,6 +407,14 @@ class ServiceEditorController {
         if (template != null) {
             model.addAttribute("creatorLogin", editor.creatorLogin(template.id()));
             model.addAttribute("deletePath", sharedPath(template.publicId()) + "/delete");
+            var editions = editor.languageEditions(template.id());
+            model.addAttribute("editions", editions);
+            TourLanguage currentLanguage = TourLanguage.fromLocale(locale);
+            model.addAttribute("serviceTitle", editions.stream()
+                    .filter(edition -> edition.language() == currentLanguage)
+                    .map(ServiceEditorService.LanguageEdition::title)
+                    .filter(title -> title != null && !title.isBlank())
+                    .findFirst().orElse(null));
         }
         model.addAttribute("languages", TourLanguage.values());
         return "editor/service";

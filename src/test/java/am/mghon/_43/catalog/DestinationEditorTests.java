@@ -9,6 +9,7 @@ import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
 import am.mghon._43.staff.StaffAccountService;
 import jakarta.servlet.http.Cookie;
+import org.jsoup.Jsoup;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -184,6 +185,60 @@ class DestinationEditorTests {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("href=\"" + country + "\"")))
                 .andExpect(content().string(containsString("action=\"" + subregion + "\"")));
+    }
+
+    @Test
+    void shouldRenderDestinationWorkbenchesWithLocalizedHierarchyAndNoPublicationStatus() throws Exception {
+        String region = create(DESTINATIONS, "Caucasus");
+        String country = create(region + "/countries", "Armenia");
+        String subregion = create(country + "/subregions", "Lori Valley");
+
+        var regionPage = Jsoup.parse(mvc.perform(get(region).param("lang", "en")
+                        .with(user("editor").roles("EDITOR")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(regionPage.select("h1").text()).isEqualTo("Caucasus");
+        assertThat(regionPage.select(".staff-workbench-layout.has-rail")).hasSize(1);
+        assertThat(regionPage.select(".staff-workbench-rail a[href='" + country + "']")).hasSize(1);
+        assertThat(regionPage.select(".staff-record-danger-card")).hasSize(1);
+        assertThat(regionPage.select(".staff-workbench-main form")).hasSize(1);
+        assertThat(regionPage.select(".staff-workbench-main form input[name=hy], "
+                + ".staff-workbench-main form input[name=en], .staff-workbench-main form input[name=ru]")).hasSize(3);
+        assertThat(regionPage.select(".staff-workbench-main form input[type=file][name=cover]").attr("aria-describedby"))
+                .contains("cover-hint");
+        assertThat(regionPage.select(".staff-form-footer a[href='" + DESTINATIONS + "']")).hasSize(1);
+        assertThat(regionPage.select("[data-status], .staff-language-rail")).isEmpty();
+
+        var countryPage = Jsoup.parse(mvc.perform(get(country).param("lang", "en")
+                        .with(user("editor").roles("EDITOR")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(countryPage.select("h1").text()).isEqualTo("Armenia");
+        assertThat(countryPage.select(".staff-breadcrumbs a[href='" + region + "']").text()).isEqualTo("Caucasus");
+        assertThat(countryPage.select(".staff-workbench-rail a[href='" + subregion + "']")).hasSize(1);
+        assertThat(countryPage.select(".staff-workbench-main form")).hasSize(1);
+        assertThat(countryPage.select(".staff-workbench-main form input[type=file][name=cover]")).hasSize(1);
+        assertThat(countryPage.select(".staff-form-footer a[href='" + region + "']")).hasSize(1);
+        assertThat(countryPage.select("[data-status], .staff-language-rail")).isEmpty();
+
+        var subregionPage = Jsoup.parse(mvc.perform(get(subregion).param("lang", "ru")
+                        .with(user("editor").roles("EDITOR")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(subregionPage.select("h1").text()).isEqualTo("Название");
+        assertThat(subregionPage.select(".staff-breadcrumbs a[href='" + region + "']")).hasSize(1);
+        assertThat(subregionPage.select(".staff-breadcrumbs a[href='" + country + "']")).hasSize(1);
+        assertThat(subregionPage.select(".staff-workbench-main form")).hasSize(1);
+        assertThat(subregionPage.select(".staff-workbench-main form input[type=file][name=cover]")).isEmpty();
+        assertThat(subregionPage.select(".staff-form-footer a[href='" + country + "']")).hasSize(1);
+        assertThat(subregionPage.select("[data-status], .staff-language-rail")).isEmpty();
+
+        var newRegionPage = Jsoup.parse(mvc.perform(get(DESTINATIONS + "/new").param("lang", "en")
+                        .with(user("editor").roles("EDITOR")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(newRegionPage.select(".staff-workbench-layout")).hasSize(1);
+        assertThat(newRegionPage.select(".staff-workbench-layout.has-rail, .staff-workbench-rail")).isEmpty();
+        assertThat(newRegionPage.select("button:not([type])")).isEmpty();
+        assertThat(regionPage.select("button:not([type])")).isEmpty();
+        assertThat(countryPage.select("button:not([type])")).isEmpty();
+        assertThat(subregionPage.select("button:not([type])")).isEmpty();
     }
 
     @Test
