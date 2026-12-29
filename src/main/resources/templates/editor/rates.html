@@ -26,13 +26,13 @@
                         </div>
                     </dl>
                     <div class="staff-actions">
-                        <a hx-boost="true"
+                        <a class="btn-secondary" hx-boost="true"
                            th:href="@{/staff/editor/tours/{id}/rates/{rateId}(id=${templatePublicId},rateId=${rate.publicId})}"
                            th:text="#{editor.edit}"></a>
                         <form method="post"
                               th:action="@{/staff/editor/tours/{id}/rates/{rateId}/remove(id=${templatePublicId},rateId=${rate.publicId})}">
                             <input name="revision" th:value="${rate.revision}" type="hidden">
-                            <button class="btn-secondary" th:text="#{editor.remove}" type="submit"></button>
+                            <button class="btn-danger-outline" th:text="#{editor.remove}" type="submit"></button>
                         </form>
                     </div>
                 </li>
@@ -41,13 +41,13 @@
                 <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
             </div>
             <form class="staff-form-card" hx-boost="true" hx-push-url="true"
-                  hx-swap="outerHTML" hx-target="closest main" method="post" th:action="@{${path}}" th:object="${form}">
+                  method="post" th:action="@{${path}}" th:object="${form}">
                 <input th:field="*{revision}" th:if="${rateId != null}" type="hidden">
                 <fieldset class="staff-form-field">
                     <legend class="font-semibold"
                             th:text="${rateId == null} ? #{editor.rate.new} : #{editor.rate.edit}"></legend>
                     <th:block
-                            th:replace="~{staff/fragments :: flashBanner(${domainError}, 'error', 'editor-domain-error', ${path}, ${errorFields})}"></th:block>
+                            th:replace="~{staff/fragments :: flashBanner(${domainError}, 'error', 'editor-domain-error', ${path}, ${reloadRequired}, ${errorFields})}"></th:block>
                     <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
                     <div class="staff-form-field">
                         <label for="startDate" th:text="#{editor.field.startDate}"></label>

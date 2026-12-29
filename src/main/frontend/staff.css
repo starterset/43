@@ -247,8 +247,19 @@
     color: var(--staff-border);
   }
 
-  .staff-shell .staff-form-card {
-    min-inline-size: 0;
+  .staff-shell .staff-breadcrumbs a {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .staff-shell .staff-breadcrumbs a:hover {
+    color: var(--color-basalt);
+  }
+
+  .staff-shell .staff-link {
+    color: var(--color-sevan);
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
 
   .staff-shell .staff-form-field {
@@ -296,6 +307,18 @@
     gap: 0.75rem;
   }
 
+  .staff-shell .staff-sub-resource-card > a:not(.btn-secondary) {
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--staff-border);
+    border-radius: 0.5rem;
+    background: var(--color-white);
+    font-weight: 600;
+  }
+
+  .staff-shell .staff-sub-resource-card > a:not(.btn-secondary):hover {
+    background: var(--color-alabaster);
+  }
+
   .staff-shell .staff-language-rail {
     display: grid;
     min-inline-size: 0;
@@ -318,6 +341,19 @@
 
   .staff-shell .staff-language-row > a {
     inline-size: 100%;
+    padding: 0.5rem 0.625rem;
+    border: 1px solid transparent;
+    border-radius: 0.5rem;
+  }
+
+  .staff-shell .staff-language-row > a:hover {
+    border-color: var(--staff-border);
+    background: var(--color-alabaster);
+  }
+
+  .staff-shell .staff-language-row > a:hover :where(.staff-language-code, .staff-language-title) {
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
 
   .staff-shell .staff-language-badge {
@@ -391,7 +427,7 @@
     gap: 0.25rem 0.375rem;
   }
 
-  @media (max-width: 64rem) {
+  @media (width < 64rem) {
     .staff-shell .staff-workbench-layout.has-rail {
       grid-template-columns: minmax(0, 1fr);
     }
@@ -430,6 +466,7 @@
     display: inline-flex;
     min-block-size: 2rem;
     align-items: center;
+    gap: 0.375rem;
     padding: 0.25rem 0.625rem;
     border: 1px solid var(--staff-border);
     border-radius: 999px;

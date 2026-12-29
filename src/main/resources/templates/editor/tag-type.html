@@ -7,8 +7,9 @@
     <th:block th:replace="~{staff/fragments :: pageHeader(null, #{editor.tagType.new}, null)}"></th:block>
     <div class="staff-workbench-layout">
         <div class="staff-workbench-main">
-            <th:block th:replace="~{editor/layout :: domainError}"></th:block>
             <form class="staff-form-card" method="post" th:action="@{${path}}" th:object="${form}">
+                <th:block
+                        th:replace="~{staff/fragments :: flashBanner(${domainError}, 'error', 'editor-domain-error', ${path}, ${reloadRequired}, ${errorFields})}"></th:block>
                 <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
                 <div class="staff-form-field">
                     <label for="code" th:text="#{editor.field.code}"></label>

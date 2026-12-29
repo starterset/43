@@ -1,15 +1,17 @@
 <!doctype html>
 <html th:replace="~{staff/layout :: page(${tag == null} ? #{editor.tag.new} : ${tag.label(language)}, ~{::section}, ${path}, 'editor-main staff-entity-workbench')}"
       xmlns:th="http://www.thymeleaf.org">
-<section class="staff-entity-workbench-page">
+<section class="staff-entity-workbench-page"
+         th:with="tagHeading=${tag == null} ? #{editor.tag.new} : ${tag.label(language)}">
     <th:block
-            th:replace="~{staff/fragments :: breadcrumbs('/staff/editor/tags', #{editor.tags}, ${tag != null ? tag.label(language) : null}, ${tag == null} ? #{editor.tag.new} : #{editor.tag.edit})}"></th:block>
+            th:replace="~{staff/fragments :: breadcrumbs('/staff/editor/tags', #{editor.tags}, ${tagHeading}, ${tagHeading})}"></th:block>
     <th:block
-            th:replace="~{staff/fragments :: pageHeader(${tag != null ? tag.label(language) : null}, ${tag == null} ? #{editor.tag.new} : #{editor.tag.edit}, null)}"></th:block>
+            th:replace="~{staff/fragments :: pageHeader(${tagHeading}, ${tagHeading}, null)}"></th:block>
     <div class="staff-workbench-layout" th:classappend="${tag != null and tag.categoryCode() != 'PACE'} ? 'has-rail'">
         <div class="staff-workbench-main">
-            <th:block th:replace="~{editor/layout :: domainError}"></th:block>
             <form class="staff-form-card" method="post" th:action="@{${path}}" th:object="${form}">
+                <th:block
+                        th:replace="~{staff/fragments :: flashBanner(${domainError}, 'error', 'editor-domain-error', ${path}, ${reloadRequired}, ${errorFields})}"></th:block>
                 <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
                 <div class="staff-form-field" th:if="${tag == null}">
                     <label for="code" th:text="#{editor.field.code}"></label>
@@ -82,7 +84,7 @@
         </div>
         <aside class="staff-workbench-rail" th:if="${tag != null and tag.categoryCode() != 'PACE'}">
             <th:block
-                    th:replace="~{staff/fragments :: recordDangerCard(${creatorLogin}, ${deletePath})}"></th:block>
+                    th:replace="~{staff/fragments :: recordDangerCard(null, ${deletePath}, false)}"></th:block>
         </aside>
     </div>
 </section>

@@ -36,7 +36,14 @@ class MessageBundleTests {
                 "nav.skipToContent", "home.title", "staff.title",
                 "staff.brand", "staff.uiLanguage", "staff.viewSite", "staff.menu",
                 "staff.sidebar", "staff.drawer", "staff.workspaceIntro", "staff.nav.operations",
-                "staff.nav.matcher", "editor.service.sections",
+                "staff.nav.matcher", "editor.languageEditions",
+                "editor.tour.sharedGuidance", "editor.service.sharedGuidance", "editor.blog.sharedGuidance",
+                "editor.rates.manage", "editor.options.manage",
+                "editor.media.altLength", "editor.media.captionLength",
+                "editor.destination.cover.bytes", "editor.destination.cover.type",
+                "editor.destination.cover.corrupt", "editor.destination.cover.dimensions",
+                "editor.destination.cover.orientation", "editor.destination.cover.encoding",
+                "editor.destination.cover.busy",
                 "pages.nav.header", "pages.nav.footer", "pages.nav.about", "pages.nav.contacts",
                 "pages.nav.staffLogin", "pages.nav.comingSoon", "pages.nav.privacy",
                 "pages.nav.cookiePolicy", "pages.nav.faq", "pages.nav.team",
@@ -60,7 +67,7 @@ class MessageBundleTests {
     void shouldUseNeutralCoverImageCopyInEveryLocale(String bundle) throws IOException {
         var properties = loadBundle(bundle);
         var coverCopy = properties.stringPropertyNames().stream()
-                .filter(key -> key.startsWith("editor.cover."))
+                .filter(key -> key.startsWith("editor.cover.") || key.startsWith("editor.destination.cover."))
                 .map(properties::getProperty)
                 .toList();
 

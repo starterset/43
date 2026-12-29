@@ -171,8 +171,8 @@ public class CoverEditor {
     }
 
     public record CoverLanguage(
-            @Size(max = 250, message = "{editor.cover.altLength}") String altText,
-            @Size(max = 500, message = "{editor.cover.captionLength}") String caption,
+            @Size(max = 250, message = "{editor.media.altLength}") String altText,
+            @Size(max = 500, message = "{editor.media.captionLength}") String caption,
             String acknowledged) {
         public CoverLanguage {
             altText = plainText(altText);

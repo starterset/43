@@ -90,6 +90,24 @@ class DestinationEditorTests {
                 .param("displayOrder", "3").cookie(new Cookie("language", "en"));
     }
 
+    private static byte[] jpegWithInvalidOrientation() throws Exception {
+        byte[] jpeg = image("jpeg", 16, 16);
+        byte[] exif = {
+                (byte) 0xFF, (byte) 0xE1, 0x00, 0x22,
+                'E', 'x', 'i', 'f', 0x00, 0x00,
+                'M', 'M', 0x00, 0x2A, 0x00, 0x00, 0x00, 0x08,
+                0x00, 0x01,
+                0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x09, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00
+        };
+        byte[] result = new byte[jpeg.length + exif.length];
+        result[0] = jpeg[0];
+        result[1] = jpeg[1];
+        System.arraycopy(exif, 0, result, 2, exif.length);
+        System.arraycopy(jpeg, 2, result, 2 + exif.length, jpeg.length - 2);
+        return result;
+    }
+
     private UUID publicId(String path) {
         return UUID.fromString(path.substring(path.lastIndexOf('/') + 1));
     }
@@ -197,6 +215,8 @@ class DestinationEditorTests {
                         .with(user("editor").roles("EDITOR")))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(regionPage.select("h1").text()).isEqualTo("Caucasus");
+        assertThat(regionPage.select(".staff-breadcrumbs li").eachText()).containsExactly("Destinations", "Caucasus");
+        assertThat(regionPage.select(".staff-breadcrumbs a").eachAttr("href")).containsExactly(DESTINATIONS);
         assertThat(regionPage.select(".staff-workbench-layout.has-rail")).hasSize(1);
         assertThat(regionPage.select(".staff-workbench-rail a[href='" + country + "']")).hasSize(1);
         assertThat(regionPage.select(".staff-record-danger-card")).hasSize(1);
@@ -212,7 +232,10 @@ class DestinationEditorTests {
                         .with(user("editor").roles("EDITOR")))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(countryPage.select("h1").text()).isEqualTo("Armenia");
-        assertThat(countryPage.select(".staff-breadcrumbs a[href='" + region + "']").text()).isEqualTo("Caucasus");
+        assertThat(countryPage.select(".staff-breadcrumbs li").eachText())
+                .containsExactly("Destinations", "Caucasus", "Armenia");
+        assertThat(countryPage.select(".staff-breadcrumbs a").eachAttr("href"))
+                .containsExactly(DESTINATIONS, region);
         assertThat(countryPage.select(".staff-workbench-rail a[href='" + subregion + "']")).hasSize(1);
         assertThat(countryPage.select(".staff-workbench-main form")).hasSize(1);
         assertThat(countryPage.select(".staff-workbench-main form input[type=file][name=cover]")).hasSize(1);
@@ -223,8 +246,9 @@ class DestinationEditorTests {
                         .with(user("editor").roles("EDITOR")))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(subregionPage.select("h1").text()).isEqualTo("Название");
-        assertThat(subregionPage.select(".staff-breadcrumbs a[href='" + region + "']")).hasSize(1);
-        assertThat(subregionPage.select(".staff-breadcrumbs a[href='" + country + "']")).hasSize(1);
+        assertThat(subregionPage.select(".staff-breadcrumbs a").eachAttr("href"))
+                .containsExactly(DESTINATIONS, region, country);
+        assertThat(subregionPage.select(".staff-breadcrumbs li[aria-current=page]").text()).isEqualTo("Название");
         assertThat(subregionPage.select(".staff-workbench-main form")).hasSize(1);
         assertThat(subregionPage.select(".staff-workbench-main form input[type=file][name=cover]")).isEmpty();
         assertThat(subregionPage.select(".staff-form-footer a[href='" + country + "']")).hasSize(1);
@@ -284,7 +308,13 @@ class DestinationEditorTests {
                         .file(upload(new byte[5 * 1024 * 1024 + 1]))
                         .with(user("editor").roles("EDITOR")).with(csrf()))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("Choose an image no larger than 5 MiB.")));
+                .andExpect(content().string(containsString("Choose an image no larger than 5 MB.")));
+        mvc.perform(destination(DESTINATIONS + "/new", "Submitted name")
+                        .file(upload(jpegWithInvalidOrientation()))
+                        .with(user("editor").roles("EDITOR")).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("The image has invalid orientation data. Choose another file.")))
+                .andExpect(content().string(not(containsString("??"))));
         mvc.perform(destination(DESTINATIONS + "/new", "Submitted name").file(upload(image("png", 8193, 1)))
                         .with(user("editor").roles("EDITOR")).with(csrf()))
                 .andExpect(status().isOk())

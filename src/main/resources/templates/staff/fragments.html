@@ -16,9 +16,9 @@
 </nav>
 
 <nav class="staff-breadcrumbs" th:aria-label="#{editor.breadcrumbs.label}"
-     th:fragment="hierarchyBreadcrumbs(ancestors, currentLabel, fallbackCurrentLabel)">
+     th:fragment="hierarchyBreadcrumbs(rootHref, rootLabel, ancestors, currentLabel, fallbackCurrentLabel)">
     <ol role="list">
-        <li><a href="/staff/editor/destinations" th:text="#{editor.destinations}"></a></li>
+        <li><a th:href="@{${rootHref}}" th:text="${rootLabel}"></a></li>
         <li th:each="ancestor : ${ancestors}">
             <a th:href="@{${ancestor.href()}}" th:text="${ancestor.label()}"></a>
         </li>
@@ -27,8 +27,9 @@
     </ol>
 </nav>
 
-<div role="alert" th:class="${'staff-alert-' + tone}"
-     th:fragment="flashBanner(messageKey, tone, bannerId, reloadPath, fields)"
+<div th:attr="role=${tone == 'error' or tone == 'warning' ? 'alert' : 'status'}"
+     th:class="${'staff-alert-' + tone}"
+     th:fragment="flashBanner(messageKey, tone, bannerId, reloadPath, reloadRequired, fields)"
      th:id="${bannerId}" th:if="${messageKey != null}">
     <p th:text="#{${messageKey}}"></p>
     <a class="btn-secondary" hx-boost="false" th:href="@{${reloadPath}}"
@@ -74,9 +75,10 @@
     </a>
 </article>
 
-<section class="staff-card staff-record-danger-card" th:fragment="recordDangerCard(creatorLogin, deletePath)">
+<section class="staff-card staff-record-danger-card"
+         th:fragment="recordDangerCard(creatorLogin, deletePath, showCreator)">
     <h2 th:text="#{editor.record.actions}"></h2>
-    <p class="staff-record-creator">
+    <p class="staff-record-creator" th:if="${showCreator != false}">
         <span th:text="#{editor.delete.createdBy}"></span>
         <span th:if="${creatorLogin != null}" th:text="${creatorLogin}"></span>
         <span th:if="${creatorLogin == null}" th:text="#{editor.delete.unknownCreator}"></span>

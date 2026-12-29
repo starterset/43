@@ -2,6 +2,7 @@ package am.mghon._43.catalog;
 
 import am.mghon._43.foundation.DeleteConfirmationForm;
 import am.mghon._43.foundation.EditorRevision;
+import am.mghon._43.foundation.LanguageEditionSummary;
 import am.mghon._43.media.*;
 import am.mghon._43.media.InlineImageService.GalleryAction;
 import jakarta.servlet.http.HttpServletResponse;
@@ -302,7 +303,7 @@ class CatalogEditorController {
         UUID formId = UUID.randomUUID();
         model.addAttribute("coverFormId", formId);
         model.addAttribute("form", new TemplateForm(null, null, null, false, null, null, null, null, formId, null));
-        return tourPage(null, null, locale, model);
+        return tourPage(null, null, null, locale, model);
     }
 
     @PostMapping("/tours/new")
@@ -322,7 +323,7 @@ class CatalogEditorController {
         } catch (CatalogEditException error) {
             showError(error, model);
         }
-        return tourPage(null, null, locale, model);
+        return tourPage(null, null, null, locale, model);
     }
 
     @GetMapping("/tours/{publicId}")
@@ -333,7 +334,7 @@ class CatalogEditorController {
         model.addAttribute("form", new TemplateForm(values.details().pace(), values.details().suitableMonths(),
                 values.tagIds(), values.details().featured(), current.revision(), null, null, null, null, null));
         covers.showCurrent(current.cover(), model);
-        return tourPage(publicId, id, locale, model);
+        return tourPage(publicId, id, current, locale, model);
     }
 
     @PostMapping({"/tours/{publicId}", "/tours/{publicId}/media/cover", "/tours/{publicId}/media/cover/{operation:remove}"})
@@ -362,7 +363,7 @@ class CatalogEditorController {
             current = tours.sharedPreview(id);
         }
         covers.showCurrent(current.cover(), model);
-        return tourPage(publicId, id, locale, model);
+        return tourPage(publicId, id, current, locale, model);
     }
 
     @GetMapping("/tours/{publicId}/delete")
@@ -429,28 +430,18 @@ class CatalogEditorController {
         return title == null || title.isBlank() ? null : title;
     }
 
-    private List<TourLanguageEdition> tourEditions(long id) {
-        return Arrays.stream(TourLanguage.values()).map(language -> {
-            var translation = queries.translation(id, language);
-            if (translation.isEmpty()) {
-                return new TourLanguageEdition(language, null, null);
-            }
-            var values = translation.orElseThrow();
-            String title = values.copy().title();
-            return new TourLanguageEdition(language, values.status(), title.isBlank() ? null : title);
-        }).toList();
-    }
-
-    private String tourPage(UUID publicId, Long id, Locale locale, Model model) {
+    private String tourPage(UUID publicId, Long id, SharedPreview preview, Locale locale, Model model) {
+        List<LanguageEditionSummary> editions = preview == null ? List.of() : preview.editions();
         model.addAttribute("templatePublicId", publicId);
-        model.addAttribute("tourTitle", id == null ? null : localizedTourTitle(id, locale));
+        model.addAttribute("tourTitle", preview == null ? null
+                : LanguageEditionSummary.titleFor(editions, editorLanguage(locale)));
         model.addAttribute("path", publicId == null ? TOUR_URL + "/new" : tourPath(publicId));
         model.addAttribute("coverActionPath", model.getAttribute("path"));
         model.addAttribute("coverSourcePath", TOUR_URL + "/cover-source");
         if (publicId != null) {
             model.addAttribute("creatorLogin", queries.creatorLogin(id));
             model.addAttribute("deletePath", tourPath(publicId) + "/delete");
-            model.addAttribute("editions", tourEditions(id));
+            model.addAttribute("editions", editions);
             model.addAttribute("rateCount", queries.rates(id).size());
             model.addAttribute("optionCount", options.list(id).size());
             model.addAttribute("countryCount", queries.assignedCountryCount(id));
@@ -899,9 +890,6 @@ class CatalogEditorController {
     }
 
     public record RateRow(UUID publicId, RateValues values, String revision) {
-    }
-
-    private record TourLanguageEdition(TourLanguage language, TranslationStatus status, String title) {
     }
 
     public record WithdrawalLink(TourLanguage language, String href) {

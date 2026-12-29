@@ -3,6 +3,7 @@ package am.mghon._43.catalog;
 import am.mghon._43.blog.BlogEditorFixtures;
 import am.mghon._43.blog.BlogEditorService;
 import am.mghon._43.blog.BlogService;
+import am.mghon._43.foundation.LanguageEditionSummary;
 import am.mghon._43.inquiry.InquiryDetailsRepository;
 import am.mghon._43.inquiry.InquiryRepository;
 import am.mghon._43.inquiry.InquiryWorkflowRepository;
@@ -247,10 +248,12 @@ class CatalogEditorControllerTests {
 
     @Test
     void shouldRenderTourWorkbenchWithLocalizedEditionRailAndRelatedResources() throws Exception {
-        when(queries.translation(3, TourLanguage.HY)).thenReturn(Optional.of(new TranslationValues(
-                TranslationStatus.DRAFT, new TranslationCopy("Հայերեն վերնագիր", "", "", "", ""))));
-        when(queries.translation(3, TourLanguage.EN)).thenReturn(Optional.of(new TranslationValues(
-                TranslationStatus.PUBLISHED, new TranslationCopy("Valley walk", "", "", "", ""))));
+        var editions = List.of(
+                new LanguageEditionSummary(TourLanguage.HY, TranslationStatus.DRAFT, "Հայերեն վերնագիր"),
+                new LanguageEditionSummary(TourLanguage.EN, TranslationStatus.PUBLISHED, "Valley walk"),
+                new LanguageEditionSummary(TourLanguage.RU, null, null));
+        when(tours.sharedPreview(3)).thenReturn(new SharedPreview(TEMPLATE, TEMPLATE_REVISION,
+                new CoverState(Optional.empty(), List.of(), Optional.empty()), editions));
         when(queries.creatorLogin(3)).thenReturn("vahe");
         when(queries.assignedCountryCount(3)).thenReturn(2);
 
@@ -258,10 +261,14 @@ class CatalogEditorControllerTests {
                         .cookie(new Cookie("language", "en")))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
 
+        verify(queries, never()).translation(anyLong(), any());
         assertThat(document.select(".staff-workbench-layout.has-rail")).hasSize(1);
         assertThat(document.select(".staff-breadcrumbs li[aria-current=page]").text()).isEqualTo("Valley walk");
         assertThat(document.select(".staff-page-header h1").text()).isEqualTo("Valley walk");
+        assertThat(document.select(".staff-page-description").text()).isNotBlank();
         assertThat(document.select(".staff-form-footer")).hasSize(1);
+        assertThat(document.select(".staff-form-footer a.btn-secondary[href='" + TOURS + "']")).hasSize(1);
+        assertThat(document.select(".staff-language-rail[aria-label='Language editions']")).hasSize(1);
         assertThat(document.select(".staff-language-row")).hasSize(3);
         assertThat(document.select(".staff-language-row[data-language=HY] [data-status=DRAFT]")).hasSize(1);
         assertThat(document.select(".staff-language-row[data-language=EN] [data-status=PUBLISHED]")).hasSize(1);
@@ -269,9 +276,12 @@ class CatalogEditorControllerTests {
         assertThat(document.select(".staff-language-row[data-language=HY] .staff-language-title").text())
                 .isEqualTo("Հայերեն վերնագիր");
         assertThat(document.select(".staff-sub-resource-card")).hasSize(3);
-        assertThat(document.select(".staff-sub-resource-card").get(0).text()).contains("Seasonal rates", "1");
-        assertThat(document.select(".staff-sub-resource-card").get(1).text()).contains("Itinerary options", "1");
-        assertThat(document.select(".staff-sub-resource-card").get(2).text()).contains("Countries", "2");
+        assertThat(document.select(".staff-sub-resource-card").get(0).text())
+                .contains("Seasonal rates", "Manage seasonal rates", "1");
+        assertThat(document.select(".staff-sub-resource-card").get(1).text())
+                .contains("Itinerary options", "Manage itinerary options", "1");
+        assertThat(document.select(".staff-sub-resource-card").get(2).text())
+                .contains("Countries", "Assign countries", "2");
         assertThat(document.select(".staff-record-danger-card .staff-record-creator").text()).contains("vahe");
         assertThat(document.select(".staff-record-danger-card .btn-danger-outline")).hasSize(1);
     }
@@ -299,12 +309,15 @@ class CatalogEditorControllerTests {
             assertThat(document.select(".staff-breadcrumbs a[href='" + TOUR_PATH + "']")).hasSize(1);
             assertThat(document.select(".staff-page-header h1").text()).isEqualTo(page.getValue());
             assertThat(document.select(".staff-card")).isNotEmpty();
+            assertThat(document.select(".staff-card a.btn-secondary")).isNotEmpty();
+            assertThat(document.select(".staff-card form button.btn-danger-outline[type=submit]")).isNotEmpty();
+            assertThat(document.select(".staff-card form button.btn-secondary")).isEmpty();
             assertThat(document.select(".staff-form-card")).hasSize(1);
             assertThat(document.select(".staff-form-footer")).hasSize(1);
             assertThat(document.select("button:not([type=submit])")).isEmpty();
             assertThat(document.outerHtml()).doesNotContain("border-basalt/20");
             if (page.getKey().equals(RATES)) {
-                assertThat(document.select("form[hx-select]")).isEmpty();
+                assertThat(document.select("form[hx-select], form[hx-target], form[hx-swap]")).isEmpty();
             }
         }
     }
@@ -488,6 +501,8 @@ class CatalogEditorControllerTests {
         assertThat(editTag.select(".staff-breadcrumbs [aria-current=page]").text()).isEqualTo(localizedTagName);
         assertThat(editTag.select(".staff-workbench-layout.has-rail .staff-record-danger-card"
                 + " a.btn-danger-outline").attr("href")).isEqualTo(TAG_PATH + "/delete");
+        assertThat(editTag.select(".staff-record-danger-card .staff-record-creator")).isEmpty();
+        assertThat(editTag.text()).doesNotContain("Unknown creator", "Created by");
         assertThat(editTag.select("form input[name=hy], form input[name=en], form input[name=ru]")).hasSize(3);
         assertThat(editTag.select(".staff-form-footer button[type=submit]")).hasSize(1);
         assertThat(editTag.select(".staff-form-footer a.btn-secondary").attr("href")).isEqualTo(TAGS);
@@ -569,12 +584,16 @@ class CatalogEditorControllerTests {
                 .andExpect(content().string(containsString("Check the values for the following fields.")));
 
         // Stale-edit conflict behavior remains unchanged and preserves submitted labels.
-        mvc.perform(submit(TAG_PATH).param("code", "walk").param("category", "INTEREST")
+        var staleTag = Jsoup.parse(mvc.perform(submit(TAG_PATH).param("code", "walk").param("category", "INTEREST")
                         .param("revision", "stale").param("hy", "Նոր").param("en", "New name").param("ru", "Новое"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Reload the page before trying again.")))
                 .andExpect(content().string(containsString("href=\"" + TAG_PATH + "\">Reload editor</a>")))
-                .andExpect(content().string(containsString("value=\"New name\"")));
+                .andExpect(content().string(containsString("value=\"New name\"")))
+                .andReturn().getResponse().getContentAsString());
+        assertThat(staleTag.select("#editor-domain-error.staff-alert-error[role=alert]")).hasSize(1);
+        assertThat(staleTag.select("#editor-domain-error a.btn-secondary[href='" + TAG_PATH + "']")).hasSize(1);
+        assertThat(staleTag.select(".panel, .button-secondary")).isEmpty();
 
         verifyNoMoreInteractions(tags);
     }
@@ -835,9 +854,12 @@ class CatalogEditorControllerTests {
 
         // Stale revision returns 409
         doThrow(new CatalogEditException(STALE_EDIT)).when(tours).deleteTemplate(3L, "stale");
-        mvc.perform(submit(deletePath).param("revision", "stale"))
+        var staleTourDelete = Jsoup.parse(mvc.perform(submit(deletePath).param("revision", "stale"))
                 .andExpect(status().isConflict())
-                .andExpect(content().string(containsString("Reload the confirmation page")));
+                .andExpect(content().string(containsString("Reload the confirmation page")))
+                .andReturn().getResponse().getContentAsString());
+        assertThat(staleTourDelete.select("#editor-domain-error.staff-alert-error[role=alert]")).hasSize(1);
+        assertThat(staleTourDelete.select("#editor-domain-error a.btn-secondary[href='" + deletePath + "']")).hasSize(1);
 
         // Blocked by inquiry returns 409 with withdrawal offer and published translation link
         when(tours.deletePreview(3L, TourLanguage.EN)).thenReturn(
@@ -952,9 +974,12 @@ class CatalogEditorControllerTests {
         when(tags.deletePreview(7L, TourLanguage.EN)).thenReturn(new TagEditorService.TagDeletePreview(
                 7L, "walk", "Walking", false, "c".repeat(64), List.of()));
         doThrow(new CatalogEditException(STALE_EDIT)).when(tags).deleteTag(7L, "stale");
-        mvc.perform(submit(deletePath).param("revision", "stale"))
+        var staleTagDelete = Jsoup.parse(mvc.perform(submit(deletePath).param("revision", "stale"))
                 .andExpect(status().isConflict())
-                .andExpect(content().string(containsString("Reload the confirmation page")));
+                .andExpect(content().string(containsString("Reload the confirmation page")))
+                .andReturn().getResponse().getContentAsString());
+        assertThat(staleTagDelete.select("#editor-domain-error.staff-alert-error[role=alert]")).hasSize(1);
+        assertThat(staleTagDelete.select("#editor-domain-error a.btn-secondary[href='" + deletePath + "']")).hasSize(1);
 
         // Not found returns 404
         doThrow(new CatalogEditException(NOT_FOUND)).when(tags).deleteTag(7L, "gone");

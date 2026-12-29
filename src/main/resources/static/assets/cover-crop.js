@@ -51,7 +51,7 @@
             return {maxWidth, cropWidth, cropHeight, right, bottom, left, top};
         }
 
-        function draw() {
+        function draw(announce = true) {
             frame.hidden = !guide;
             tools.hidden = !guide;
             if (!guide) {
@@ -59,15 +59,16 @@
                 for (const input of [width, x, y]) input.removeAttribute("max");
                 return;
             }
-            const crop = bounds();
-            const {maxWidth, cropWidth, cropHeight, right, bottom, left, top} = crop;
-            const values = [left, top, cropWidth, cropHeight];
-            if (values.every(Number.isFinite)) {
-                const numberFormat = new Intl.NumberFormat(document.documentElement.lang || undefined);
-                readout.textContent = readout.dataset.readoutFormat.replace(/\{(\d)\}/g,
-                    (_, index) => numberFormat.format(values[Number(index)]));
-            } else {
-                readout.textContent = "";
+            const {maxWidth, cropWidth, cropHeight, right, bottom, left, top} = bounds();
+            if (announce) {
+                const values = [left, top, cropWidth, cropHeight];
+                if (values.every(Number.isFinite)) {
+                    const numberFormat = new Intl.NumberFormat(document.documentElement.lang || undefined);
+                    readout.textContent = readout.dataset.readoutFormat.replace(/\{(\d)\}/g,
+                        (_, index) => numberFormat.format(values[Number(index)]));
+                } else {
+                    readout.textContent = "";
+                }
             }
             zoom.max = (maxWidth - 1280) / 16;
             zoom.value = (maxWidth - cropWidth) / 16;
@@ -93,12 +94,12 @@
             form.dispatchEvent(new CustomEvent("staff:form-dirty", {bubbles: true}));
         }
 
-        function pan(left, top) {
+        function pan(left, top, announce = true) {
             const {right, bottom} = bounds();
             x.value = limit(left, right);
             y.value = limit(top, bottom);
             invalidatePreview();
-            draw();
+            draw(announce);
             markDirty();
         }
 
@@ -182,10 +183,12 @@
             if (!drag || !frame.hasPointerCapture(event.pointerId)) return;
             const {cropWidth, cropHeight} = bounds();
             pan(drag.left + (drag.clientX - event.clientX) * cropWidth / frame.clientWidth,
-                drag.top + (drag.clientY - event.clientY) * cropHeight / frame.clientHeight);
+                drag.top + (drag.clientY - event.clientY) * cropHeight / frame.clientHeight, false);
         });
         frame.addEventListener("lostpointercapture", () => {
+            if (!drag) return;
             drag = null;
+            draw(true);
         });
         frame.addEventListener("keydown", event => {
             const direction = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[event.key];

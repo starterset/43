@@ -1,6 +1,7 @@
 package am.mghon._43.catalog;
 
 import am.mghon._43.foundation.EditorRevision;
+import am.mghon._43.foundation.LanguageEditionSummary;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.inquiry.InquiryRepository;
 import am.mghon._43.media.*;
@@ -375,7 +376,10 @@ public class TourEditorService {
         var template = templates.findById(id).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
         var allTranslations = translations.findByTemplateIdOrderByLanguage(id);
         var cover = media.coverState(TOUR, id, publishedLanguages(allTranslations));
-        return new SharedPreview(TemplateValues.from(template), wholeObjectRevision(template, allTranslations, cover), cover);
+        var editions = LanguageEditionSummary.build(allTranslations, TourTranslation::language,
+                TourTranslation::status, TourTranslation::title);
+        return new SharedPreview(TemplateValues.from(template), wholeObjectRevision(template, allTranslations, cover),
+                cover, editions);
     }
 
     @Transactional(readOnly = true)
@@ -465,7 +469,11 @@ public class TourEditorService {
                 optionSnapshots, cover.revision());
     }
 
-    public record SharedPreview(TemplateValues values, String revision, CoverState cover) {
+    public record SharedPreview(TemplateValues values, String revision, CoverState cover,
+                                List<LanguageEditionSummary> editions) {
+        public SharedPreview(TemplateValues values, String revision, CoverState cover) {
+            this(values, revision, cover, LanguageEditionSummary.empty());
+        }
     }
 
     private StaffAccount resolveCreator(String creatorLogin) {

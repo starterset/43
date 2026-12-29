@@ -4,6 +4,7 @@ import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.catalog.TranslationStatus;
 import am.mghon._43.foundation.EditorRevision;
+import am.mghon._43.foundation.LanguageEditionSummary;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.media.*;
 import am.mghon._43.media.InlineImageService.GalleryAction;
@@ -69,16 +70,9 @@ public class BlogEditorService {
                 .map(BlogTranslation::language).toList();
     }
 
-    private static List<LanguageEdition> languageEditions(List<BlogTranslation> allTranslations) {
-        EnumMap<TourLanguage, LanguageEdition> editions = new EnumMap<>(TourLanguage.class);
-        for (TourLanguage language : TourLanguage.values()) {
-            editions.put(language, new LanguageEdition(language, null, null));
-        }
-        for (BlogTranslation translation : allTranslations) {
-            editions.put(translation.language(), new LanguageEdition(translation.language(), translation.status(),
-                    translation.title()));
-        }
-        return List.copyOf(editions.values());
+    private static List<LanguageEditionSummary> languageEditions(List<BlogTranslation> allTranslations) {
+        return LanguageEditionSummary.build(allTranslations, BlogTranslation::language,
+                BlogTranslation::status, BlogTranslation::title);
     }
 
     private String wholeObjectRevision(BlogArticle article, List<BlogTranslation> allTranslations,
@@ -403,10 +397,8 @@ public class BlogEditorService {
     record TranslationPreview(Optional<TranslationValues> values, String revision) {
     }
 
-    record SharedPreview(BlogArticle article, String revision, CoverState cover, List<LanguageEdition> editions) {
-    }
-
-    record LanguageEdition(TourLanguage language, TranslationStatus status, String title) {
+    record SharedPreview(BlogArticle article, String revision, CoverState cover,
+                         List<LanguageEditionSummary> editions) {
     }
 
     record DeletePreview(long id, String title, String creatorLogin, String revision) {

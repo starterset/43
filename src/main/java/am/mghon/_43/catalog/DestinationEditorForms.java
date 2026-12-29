@@ -6,7 +6,6 @@ import jakarta.validation.constraints.Size;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.Set;
-import java.util.UUID;
 
 final class DestinationEditorForms {
     private DestinationEditorForms() {
@@ -28,6 +27,15 @@ final class DestinationEditorForms {
 
         DestinationNames names() {
             return new DestinationNames(hy.strip(), en.strip(), ru.strip());
+        }
+
+        String nameIn(TourLanguage language) {
+            String value = switch (language) {
+                case HY -> hy;
+                case EN -> en;
+                case RU -> ru;
+            };
+            return value == null || value.isBlank() ? null : value.strip();
         }
     }
 

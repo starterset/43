@@ -156,17 +156,21 @@ class ServiceEditorTests {
         var page = Jsoup.parse(html);
 
         assertThat(page.select("h1").text()).isEqualTo("Visa assistance");
+        assertThat(page.select(".staff-page-description").text()).isNotBlank();
         assertThat(page.select(".staff-workbench-layout.has-rail")).hasSize(1);
+        assertThat(page.select(".staff-language-rail[aria-label='Language editions']")).hasSize(1);
         assertThat(page.select(".staff-workbench-rail .staff-language-row[data-language=HY] [data-status=NEW]")).hasSize(1);
         assertThat(page.select(".staff-workbench-rail .staff-language-row[data-language=EN] [data-status=DRAFT]")).hasSize(1);
         assertThat(page.select(".staff-workbench-rail .staff-language-row[data-language=RU] [data-status=NEW]")).hasSize(1);
         assertThat(page.select(".staff-workbench-rail .staff-record-danger-card")).hasSize(1);
         assertThat(page.select(".staff-workbench-main form").text()).contains(editor.template(id(shared)).serviceKey());
         assertThat(page.select(".staff-form-footer button[type=submit]")).hasSize(1);
-        assertThat(page.text()).doesNotContain("Article cover");
+        assertThat(page.select(".staff-form-footer a.btn-secondary[href='" + ROOT + "']")).hasSize(1);
+        assertThat(page.text()).doesNotContain("Article cover", "Service sections");
         assertThat(page.select("button:not([type])")).isEmpty();
         assertThat(page.select("nav[aria-label]")).hasSize(page.select("nav").size());
-        assertThat(page.select("nav[aria-label]").eachAttr("aria-label")).contains("Breadcrumb").doesNotHaveDuplicates();
+        assertThat(page.select("nav[aria-label]").eachAttr("aria-label")).contains("Breadcrumb", "Language editions")
+                .doesNotHaveDuplicates();
     }
 
     @Test

@@ -231,8 +231,11 @@ class StaffIntegrationTests {
 
         assertThat(stylesheet).doesNotContain("form.space-y-4", "form.space-y-2", ".editor-nav-group h2",
                 ".editor-main .editor-stale", ".staff-workspace-nav", ".staff-workspace-group",
-                ".staff-login{", ".editor-workspace", ".editor-nav{", ".staff-auth-sr-only");
+                ".staff-login{", ".editor-workspace", ".editor-nav{", ".staff-auth-sr-only",
+                "@media (max-width:64rem)", "@media (max-width: 64rem)");
         assertThat(stylesheet).containsPattern("@media\\s*\\(min-width:\\s*64rem\\)");
+        assertThat(stylesheet).containsPattern("\\.staff-shell \\[data-status\\]\\{[^}]*gap:\\s*\\.?375rem");
+        assertThat(stylesheet).containsPattern("\\.staff-shell \\.staff-breadcrumbs a\\{[^}]*text-decoration:underline");
         assertThat(stylesheet).contains(
                 "@layer staff{",
                 ".staff-shell{", ".staff-shell .staff-brand[aria-current=page]{",
@@ -404,8 +407,8 @@ class StaffIntegrationTests {
         var serviceDoc = Jsoup.parse(serviceHtml);
         assertThat(serviceDoc.select("nav:not([aria-label])")).isEmpty();
         assertThat(serviceDoc.select("nav[aria-label]").eachAttr("aria-label"))
-                .contains("Service sections")
-                .doesNotContain("Template sections")
+                .contains("Language editions")
+                .doesNotContain("Service sections", "Template sections")
                 .doesNotHaveDuplicates();
 
         for (String path : List.of(tagPath, "/staff/editor/questionnaire/questions/new")) {

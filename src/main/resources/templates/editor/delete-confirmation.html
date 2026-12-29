@@ -2,7 +2,8 @@
 <html th:replace="~{editor/layout :: page(#{editor.delete.heading}, ~{::section})}"
       xmlns:th="http://www.thymeleaf.org">
 <section class="space-y-4">
-    <th:block th:replace="~{editor/layout :: domainError}"></th:block>
+    <th:block
+            th:replace="~{staff/fragments :: flashBanner(${domainError}, 'error', 'editor-domain-error', ${path}, ${reloadRequired}, ${errorFields})}"></th:block>
     <div class="panel space-y-2">
         <p class="font-semibold">
             <span th:text="#{${itemTypeKey}}"></span>

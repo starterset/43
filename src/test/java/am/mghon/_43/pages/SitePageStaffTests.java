@@ -276,6 +276,9 @@ class SitePageStaffTests {
                 .param("phone", "+37410123456")).andReturn();
 
         assertStale(stale, original, SHARED, "stale@example.org");
+        var stalePage = Jsoup.parse(html(stale));
+        assertThat(stalePage.select("#editor-domain-error.staff-alert-error[role=alert]")).hasSize(1);
+        assertThat(stalePage.select("#editor-domain-error a.btn-secondary[href='" + SHARED + "']")).hasSize(1);
         assertThat(html(stale)).contains("value=\"+37410123456\"");
         assertThat(editor.contacts().email()).isEqualTo(EMAIL);
         assertThat(editor.contacts().phone()).isNull();

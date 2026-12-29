@@ -353,13 +353,9 @@ class DestinationEditorController {
 
     private static String localizedTitle(DestinationForm form, TourLanguage language,
                                          DestinationNames existingNames) {
-        String submittedName = form == null ? null : switch (language) {
-            case HY -> form.hy();
-            case EN -> form.en();
-            case RU -> form.ru();
-        };
-        if (submittedName != null && !submittedName.isBlank()) {
-            return submittedName.strip();
+        String submittedName = form == null ? null : form.nameIn(language);
+        if (submittedName != null) {
+            return submittedName;
         }
         return existingNames == null ? null : existingNames.in(language);
     }
@@ -377,15 +373,9 @@ class DestinationEditorController {
         if (countryId != null) {
             model.addAttribute("path", subregionPath(regionId, countryId, "new"));
             model.addAttribute("titleKey", "editor.destination.newSubregion");
-            model.addAttribute("parentPath", countryPath(regionId, countryId));
-            model.addAttribute("parentName", editor.country(regionId, countryId).names().in(language));
         } else {
             model.addAttribute("path", regionId == null ? DESTINATIONS + "/new" : countryPath(regionId, "new"));
             model.addAttribute("titleKey", regionId == null ? "editor.destination.newRegion" : "editor.destination.newCountry");
-            if (regionId != null) {
-                model.addAttribute("parentPath", regionPath(regionId));
-                model.addAttribute("parentName", editor.region(regionId).names().in(language));
-            }
         }
         model.addAttribute("cancelPath", countryId != null ? countryPath(regionId, countryId)
                 : regionId != null ? regionPath(regionId) : DESTINATIONS);
@@ -409,24 +399,19 @@ class DestinationEditorController {
         model.addAttribute("isSubregion", subregionId != null);
         model.addAttribute("cancelPath", subregionId != null ? countryPath(regionId, countryId)
                 : countryId != null ? regionPath(regionId) : DESTINATIONS);
-        model.addAttribute("breadcrumbs", breadcrumbs(regionId, countryId, language));
+        UUID ancestorRegionId = countryId != null ? regionId : null;
+        UUID ancestorCountryId = subregionId != null ? countryId : null;
+        model.addAttribute("breadcrumbs", breadcrumbs(ancestorRegionId, ancestorCountryId, language));
         model.addAttribute("destinationTitle", localizedTitle(destinationForm(model), language, state.names()));
         if (subregionId != null) {
             model.addAttribute("titleKey", "editor.destination.editSubregion");
-            model.addAttribute("parentPath", countryPath(regionId, countryId));
-            model.addAttribute("parentName", editor.country(regionId, countryId).names().in(language));
         } else if (countryId == null) {
             model.addAttribute("titleKey", "editor.destination.editRegion");
-            model.addAttribute("regionId", regionId);
             model.addAttribute("countries", editor.countries(regionId));
         } else {
             model.addAttribute("titleKey", "editor.destination.editCountry");
-            model.addAttribute("regionId", regionId);
-            model.addAttribute("countryId", countryId);
             model.addAttribute("countryDetailMissing", state.cover() != null && !editor.hasCountryDetail(countryId));
             model.addAttribute("subregions", editor.subregions(regionId, countryId));
-            model.addAttribute("parentPath", regionPath(regionId));
-            model.addAttribute("parentName", editor.region(regionId).names().in(language));
         }
         return "editor/destination";
     }

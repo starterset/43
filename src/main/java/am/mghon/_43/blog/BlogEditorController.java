@@ -4,6 +4,7 @@ import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.foundation.DeleteConfirmationForm;
 import am.mghon._43.foundation.EditorRevision;
+import am.mghon._43.foundation.LanguageEditionSummary;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.media.*;
 import am.mghon._43.media.InlineImageService.GalleryAction;
@@ -464,9 +465,8 @@ class BlogEditorController {
         model.addAttribute("coverActionPath", model.getAttribute("action"));
         model.addAttribute("coverSourcePath", ROOT + "/cover-source");
         model.addAttribute("editions", preview == null ? List.of() : preview.editions());
-        model.addAttribute("articleTitle", preview == null ? null : preview.editions().stream()
-                .filter(edition -> edition.language() == TourLanguage.fromLocale(locale))
-                .map(LanguageEdition::title).filter(title -> title != null && !title.isBlank()).findFirst().orElse(null));
+        model.addAttribute("articleTitle", preview == null ? null
+                : LanguageEditionSummary.titleFor(preview.editions(), TourLanguage.fromLocale(locale)));
         if (article != null) {
             model.addAttribute("creatorLogin", editor.creatorLogin(article.id()));
             model.addAttribute("deletePath", sharedPath(article.id()) + "/delete");

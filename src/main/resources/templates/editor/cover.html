@@ -22,7 +22,7 @@
             <legend th:text="#{editor.cover.cropTitle}"></legend>
             <p id="cover-crop-help" th:text="#{editor.cover.cropHelp}"></p>
             <canvas aria-describedby="cover-crop-readout" aria-live="polite"
-                    class="staff-cover-crop-frame w-full border focus-visible:outline"
+                    class="staff-cover-crop-frame w-full border"
                     data-crop-frame height="360" hidden role="img" tabindex="0"
                     th:aria-label="#{editor.cover.frame}" width="640"></canvas>
             <div data-crop-tools hidden>
@@ -33,7 +33,8 @@
             </div>
             <output aria-atomic="true" aria-live="polite" class="staff-cover-crop-readout"
                     data-crop-readout id="cover-crop-readout" th:data-readout-format="#{editor.cover.readout}"></output>
-            <details data-crop-coordinates>
+            <details data-crop-coordinates
+                     th:open="${coverCanceled != true and (#fields.hasErrors('crop.*') or coverError == 'editor.cover.crop' or form?.crop()?.x() != null or form?.crop()?.y() != null or form?.crop()?.width() != null)}">
                 <summary th:text="#{editor.cover.coordinates}"></summary>
                 <div>
                     <label for="crop-x" th:text="#{editor.cover.x}"></label>
@@ -97,12 +98,13 @@
     </div>
 </th:block>
 
-<th:block th:fragment="submitAction">
+<th:block th:fragment="submitAction(cancelHref)">
     <th:block th:replace="~{staff/fragments :: formFooter(~{::coverSubmit})}">
         <div class="staff-actions" th:fragment="coverSubmit">
             <button class="btn-primary" data-cover-save name="coverAction" th:if="${reloadRequired != true}"
                     th:text="${coverPreview != null} ? #{editor.cover.confirm} : #{editor.save}"
                     th:value="${coverPreview != null} ? 'confirm' : 'save'" type="submit"></button>
+            <a class="btn-secondary" th:href="@{${cancelHref}}" th:text="#{editor.cancel}"></a>
         </div>
     </th:block>
 </th:block>

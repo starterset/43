@@ -11,7 +11,7 @@
         <div class="staff-workbench-main">
             <form class="staff-form-card" method="post" th:action="@{${path}}" th:object="${form}">
                 <th:block
-                        th:replace="~{staff/fragments :: flashBanner(${domainError}, 'error', 'editor-domain-error', ${path}, ${errorFields})}"></th:block>
+                        th:replace="~{staff/fragments :: flashBanner(${domainError}, 'error', 'editor-domain-error', ${path}, ${reloadRequired}, ${errorFields})}"></th:block>
                 <input th:field="*{revision}" type="hidden">
                 <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
                 <fieldset class="staff-form-field">

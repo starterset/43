@@ -27,8 +27,8 @@ public record BodyReplacementForm(
     }
 
     public record ReviewText(
-            @Size(max = 250, message = "{editor.cover.altLength}") String altText,
-            @Size(max = 500, message = "{editor.cover.captionLength}") String caption,
+            @Size(max = 250, message = "{editor.media.altLength}") String altText,
+            @Size(max = 500, message = "{editor.media.captionLength}") String caption,
             @Pattern(regexp = "true|false", message = "{editor.validation.invalid}")
             String acknowledged) {
         public ReviewText {

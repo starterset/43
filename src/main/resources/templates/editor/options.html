@@ -9,7 +9,7 @@
     <div class="staff-workbench-layout">
         <div class="staff-workbench-main">
             <th:block
-                    th:replace="~{staff/fragments :: flashBanner(${domainError}, 'error', 'editor-domain-error', ${path}, ${errorFields})}"></th:block>
+                    th:replace="~{staff/fragments :: flashBanner(${domainError}, 'error', 'editor-domain-error', ${path}, ${reloadRequired}, ${errorFields})}"></th:block>
             <div th:if="${removal != null}" th:object="${removal}">
                 <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
             </div>
@@ -17,9 +17,9 @@
             <ul class="grid gap-2" th:unless="${unmappedSwaps.isEmpty()}">
                 <li th:each="swap : ${unmappedSwaps}">
                     <span th:text="#{editor.option.unmapped(${swap.optionKey},${swap.activityKey})}"></span>
-                    <a
-                            th:href="@{/staff/editor/tours/{id}/translations/{lang}(id=${templatePublicId},lang=${swap.language})}"
-                            th:text="#{editor.translation.language(#{${'language.' + #strings.toLowerCase(swap.language.name())}})}"></a>
+                    <a class="staff-link"
+                       th:href="@{/staff/editor/tours/{id}/translations/{lang}(id=${templatePublicId},lang=${swap.language})}"
+                       th:text="#{editor.translation.language(#{${'language.' + #strings.toLowerCase(swap.language.name())}})}"></a>
                 </li>
             </ul>
             <ul class="grid gap-3" th:unless="${#lists.isEmpty(options)}">
@@ -31,13 +31,13 @@
                         <span th:text="#{editor.option.delta(${row.option.values().deltaAmd})}"></span>
                     </div>
                     <div class="staff-actions">
-                        <a
-                                th:href="@{/staff/editor/tours/{id}/options/{optionId}(id=${templatePublicId},optionId=${row.option.publicId})}"
-                                th:text="#{editor.edit}"></a>
+                        <a class="btn-secondary"
+                           th:href="@{/staff/editor/tours/{id}/options/{optionId}(id=${templatePublicId},optionId=${row.option.publicId})}"
+                           th:text="#{editor.edit}"></a>
                         <form method="post"
                               th:action="@{/staff/editor/tours/{id}/options/{optionId}/remove(id=${templatePublicId},optionId=${row.option.publicId})}">
                             <input name="revision" th:value="${row.revision}" type="hidden">
-                            <button class="btn-secondary" th:text="#{editor.remove}" type="submit"></button>
+                            <button class="btn-danger-outline" th:text="#{editor.remove}" type="submit"></button>
                         </form>
                     </div>
                 </li>

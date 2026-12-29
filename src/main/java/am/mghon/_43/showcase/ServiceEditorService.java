@@ -4,6 +4,7 @@ import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.catalog.TranslationStatus;
 import am.mghon._43.foundation.EditorRevision;
+import am.mghon._43.foundation.LanguageEditionSummary;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.inquiry.InquiryRepository;
 import am.mghon._43.media.*;
@@ -159,20 +160,6 @@ public class ServiceEditorService {
     }
 
     @Transactional(readOnly = true)
-    List<LanguageEdition> languageEditions(long id) {
-        Map<TourLanguage, ServiceTranslation> saved = new EnumMap<>(TourLanguage.class);
-        translations.findByTemplateIdOrderByLanguageAsc(id)
-                .forEach(translation -> saved.put(translation.language(), translation));
-        return Arrays.stream(TourLanguage.values())
-                .map(language -> {
-                    ServiceTranslation translation = saved.get(language);
-                    return new LanguageEdition(language, translation == null ? null : translation.title(),
-                            translation == null ? null : translation.status());
-                })
-                .toList();
-    }
-
-    @Transactional(readOnly = true)
     Optional<TranslationValues> translation(long id, TourLanguage language) {
         template(id);
         return currentTranslation(id, language).map(TranslationValues::from);
@@ -188,7 +175,9 @@ public class ServiceEditorService {
         var template = template(id);
         var allTranslations = translations.findByTemplateIdOrderByLanguageAsc(id);
         var cover = media.coverState(SERVICE, id, publishedLanguages(allTranslations));
-        return new SharedPreview(template, wholeObjectRevision(template, allTranslations, cover), cover);
+        var editions = LanguageEditionSummary.build(allTranslations, ServiceTranslation::language,
+                ServiceTranslation::status, ServiceTranslation::title);
+        return new SharedPreview(template, wholeObjectRevision(template, allTranslations, cover), cover, editions);
     }
 
     @Transactional
@@ -323,10 +312,8 @@ public class ServiceEditorService {
         }
     }
 
-    record SharedPreview(ServiceTemplate template, String revision, CoverState cover) {
-    }
-
-    record LanguageEdition(TourLanguage language, String title, TranslationStatus status) {
+    record SharedPreview(ServiceTemplate template, String revision, CoverState cover,
+                         List<LanguageEditionSummary> editions) {
     }
 
     private StaffAccount resolveCreator(String creatorLogin) {

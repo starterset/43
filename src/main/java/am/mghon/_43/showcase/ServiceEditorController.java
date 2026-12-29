@@ -4,6 +4,7 @@ import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.foundation.DeleteConfirmationForm;
 import am.mghon._43.foundation.EditorRevision;
+import am.mghon._43.foundation.LanguageEditionSummary;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.media.*;
 import am.mghon._43.media.InlineImageService.GalleryAction;
@@ -130,7 +131,7 @@ class ServiceEditorController {
         model.addAttribute("form", new Shared(current.template().displayOrder(), current.revision(),
                 null, null, null, null));
         covers.showCurrent(current.cover(), model);
-        return sharedPage(current.template(), locale, model);
+        return sharedPage(current, locale, model);
     }
 
     @PostMapping({"/{id}", "/{id}/media/cover", "/{id}/media/cover/{operation:remove}"})
@@ -157,7 +158,7 @@ class ServiceEditorController {
             current = editor.sharedPreview(id);
         }
         covers.showCurrent(current.cover(), model);
-        return sharedPage(current.template(), locale, model);
+        return sharedPage(current, locale, model);
     }
 
     @GetMapping("/{id}/delete")
@@ -398,25 +399,20 @@ class ServiceEditorController {
         return translationPage(template, language, principal, session, model);
     }
 
-    private String sharedPage(ServiceTemplate template, Locale locale, Model model) {
+    private String sharedPage(SharedPreview preview, Locale locale, Model model) {
+        ServiceTemplate template = preview == null ? null : preview.template();
         model.addAttribute("template", template);
         model.addAttribute("path", template == null ? ROOT + "/new" : sharedPath(template.publicId()));
         model.addAttribute("action", template == null ? ROOT : sharedPath(template.publicId()));
         model.addAttribute("coverActionPath", model.getAttribute("action"));
         model.addAttribute("coverSourcePath", ROOT + "/cover-source");
-        if (template != null) {
+        if (preview != null) {
             model.addAttribute("creatorLogin", editor.creatorLogin(template.id()));
             model.addAttribute("deletePath", sharedPath(template.publicId()) + "/delete");
-            var editions = editor.languageEditions(template.id());
-            model.addAttribute("editions", editions);
-            TourLanguage currentLanguage = TourLanguage.fromLocale(locale);
-            model.addAttribute("serviceTitle", editions.stream()
-                    .filter(edition -> edition.language() == currentLanguage)
-                    .map(ServiceEditorService.LanguageEdition::title)
-                    .filter(title -> title != null && !title.isBlank())
-                    .findFirst().orElse(null));
+            model.addAttribute("editions", preview.editions());
+            model.addAttribute("serviceTitle",
+                    LanguageEditionSummary.titleFor(preview.editions(), TourLanguage.fromLocale(locale)));
         }
-        model.addAttribute("languages", TourLanguage.values());
         return "editor/service";
     }
 

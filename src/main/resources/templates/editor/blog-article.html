@@ -1,17 +1,18 @@
 <!doctype html>
 <html th:replace="~{staff/layout :: page(${article == null} ? #{editor.blog.new} : (${articleTitle} ?: #{editor.blog.edit}), ~{::section}, ${path}, 'editor-main staff-entity-workbench')}"
       xmlns:th="http://www.thymeleaf.org">
-<section class="staff-entity-workbench-page">
+<section class="staff-entity-workbench-page"
+         th:with="articleHeading=${article == null} ? #{editor.blog.new} : (${articleTitle} ?: #{editor.blog.edit})">
     <th:block
-            th:replace="~{staff/fragments :: breadcrumbs('/staff/editor/blog', #{editor.blog}, ${articleTitle}, ${article == null} ? #{editor.blog.new} : #{editor.blog.edit})}"></th:block>
+            th:replace="~{staff/fragments :: breadcrumbs('/staff/editor/blog', #{editor.blog}, ${articleHeading}, ${articleHeading})}"></th:block>
     <th:block
-            th:replace="~{staff/fragments :: pageHeader(${articleTitle}, ${article == null} ? #{editor.blog.new} : #{editor.blog.edit}, #{editor.blog.sharedGuidance})}"></th:block>
+            th:replace="~{staff/fragments :: pageHeader(${articleHeading}, ${articleHeading}, #{editor.blog.sharedGuidance})}"></th:block>
     <div class="staff-workbench-layout" th:classappend="${article != null} ? 'has-rail'">
         <div class="staff-workbench-main">
             <form class="staff-form-card" data-cover-form enctype="multipart/form-data" hx-boost="false" method="post"
                   th:action="@{${action}}" th:object="${form}">
                 <th:block
-                        th:replace="~{staff/fragments :: flashBanner(${domainError}, 'error', 'editor-domain-error', ${path}, ${errorFields})}"></th:block>
+                        th:replace="~{staff/fragments :: flashBanner(${domainError}, 'error', 'editor-domain-error', ${path}, ${reloadRequired}, ${errorFields})}"></th:block>
                 <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
                 <input th:field="*{revision}" th:if="${article != null}" type="hidden">
                 <div class="staff-form-field">
@@ -22,14 +23,14 @@
                     <th:block th:replace="~{editor/layout :: fieldError('articleDate')}"></th:block>
                 </div>
                 <th:block th:replace="~{editor/cover :: controls}"></th:block>
-                <th:block th:replace="~{editor/cover :: submitAction}"></th:block>
+                <th:block th:replace="~{editor/cover :: submitAction('/staff/editor/blog')}"></th:block>
             </form>
         </div>
         <aside class="staff-workbench-rail" th:if="${article != null}">
             <th:block
-                    th:replace="~{staff/fragments :: languageRail(${editions}, ${path}, #{editor.blog.languageEditions})}"></th:block>
+                    th:replace="~{staff/fragments :: languageRail(${editions}, ${path}, #{editor.languageEditions})}"></th:block>
             <th:block
-                    th:replace="~{staff/fragments :: recordDangerCard(${creatorLogin}, ${deletePath})}"></th:block>
+                    th:replace="~{staff/fragments :: recordDangerCard(${creatorLogin}, ${deletePath}, true)}"></th:block>
         </aside>
     </div>
 </section>

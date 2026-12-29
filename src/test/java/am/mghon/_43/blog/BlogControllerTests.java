@@ -1235,25 +1235,26 @@ class BlogControllerTests {
     void shouldRenderNeutralAccessibleCoverControlsOutsideTheParentSaveFooter() throws Exception {
         var page = Jsoup.parse(mvc.perform(get(EDITOR + "/new").with(user("editor")).param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-        var coverControls = page.selectFirst("[data-cover-controls]");
+        CoverControlAssertions.assertDecoupledAccessibleCoverControls(page, EDITOR);
 
-        assertThat(coverControls).isNotNull();
-        assertThat(coverControls.select("[data-cover-save]")).isEmpty();
-        assertThat(page.select(".staff-form-footer [data-cover-save]")).hasSize(1);
-        assertThat(page.select("form button[name=coverAction][value=preview]")).hasSize(1);
-        assertThat(page.select("details[data-crop-coordinates]")).hasSize(1);
-        assertThat(page.selectFirst("details[data-crop-coordinates]").hasAttr("open")).isFalse();
-        assertThat(page.select("details[data-crop-coordinates] [data-crop-x], "
-                + "details[data-crop-coordinates] [data-crop-y], details[data-crop-coordinates] [data-crop-width]"))
-                .hasSize(3);
-        assertThat(page.select("canvas[data-crop-frame][role=img][aria-live=polite]"
-                + "[aria-describedby=cover-crop-readout]")).hasSize(1);
-        assertThat(page.select("[data-cover-controls] [style]")).isEmpty();
-        assertThat(page.select("[data-crop-readout][aria-live=polite]")).hasSize(1);
-        assertThat(page.select("form button:not([type=submit]):not([type=button])")).isEmpty();
-        var coverInput = page.selectFirst("#cover");
-        assertThat(coverInput.attr("aria-describedby")).isEqualTo("cover-help");
-        assertThat(coverInput.hasAttr("aria-errormessage")).isFalse();
+        long id = articles.save(new BlogArticle(DATE)).id();
+        String shared = editorPath(id);
+        String original = revision(shared);
+        var invalidCrop = Jsoup.parse(mvc.perform(multipart(shared)
+                        .param("articleDate", DATE.toString())
+                        .param("revision", original)
+                        .param("crop.width", "100")
+                        .with(user("editor")).with(csrf()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(invalidCrop.select("details[data-crop-coordinates][open]")).hasSize(1);
+
+        var stale = Jsoup.parse(mvc.perform(multipart(shared)
+                        .param("articleDate", DATE.plusDays(1).toString())
+                        .param("revision", "stale")
+                        .with(user("editor")).with(csrf()))
+                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString());
+        assertThat(stale.select(".staff-form-footer [data-cover-save]")).isEmpty();
+        assertThat(stale.select(".staff-form-footer a.btn-secondary[href='" + EDITOR + "']")).hasSize(1);
     }
 
     private void assertEditorAccess(MockHttpServletRequestBuilder guest, MockHttpServletRequestBuilder agent,

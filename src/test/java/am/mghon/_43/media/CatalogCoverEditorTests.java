@@ -144,20 +144,7 @@ class CatalogCoverEditorTests {
         String root = "/staff/editor/" + section;
         String create = section.equals("services") ? root : root + "/new";
         var formPage = Jsoup.parse(editorPage(root + "/new"));
-        var coverControls = formPage.selectFirst("[data-cover-controls]");
-        assertThat(coverControls).isNotNull();
-        assertThat(coverControls.select("[data-cover-save]")).isEmpty();
-        assertThat(formPage.select(".staff-form-footer [data-cover-save]")).hasSize(1);
-        assertThat(formPage.select("form button[name=coverAction][value=preview]")).hasSize(1);
-        assertThat(formPage.select("details[data-crop-coordinates]")).hasSize(1);
-        assertThat(formPage.selectFirst("details[data-crop-coordinates]").hasAttr("open")).isFalse();
-        assertThat(formPage.select("details[data-crop-coordinates] [data-crop-x], "
-                + "details[data-crop-coordinates] [data-crop-y], details[data-crop-coordinates] [data-crop-width]"))
-                .hasSize(3);
-        assertThat(formPage.select("canvas[data-crop-frame][role=img][aria-live=polite]"
-                + "[aria-describedby=cover-crop-readout]")).hasSize(1);
-        assertThat(formPage.select("[data-crop-readout][aria-live=polite]")).hasSize(1);
-        assertThat(formPage.select("form button:not([type=submit]):not([type=button])")).isEmpty();
+        CoverControlAssertions.assertDecoupledAccessibleCoverControls(formPage, root);
         String formId = formPage.select("input[name=coverFormId]").val();
         assertThat(formId).isNotBlank();
         String key = "cover-" + UUID.randomUUID();
