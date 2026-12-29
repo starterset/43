@@ -41,33 +41,16 @@ Staff sign in at `/staff/login`.
 
 ## Local frontend assets
 
-The compiled Tailwind stylesheet and HTMX are packaged in the JAR. Run this
-command from the repository root to regenerate them with the pinned packages.
-Tailwind scans templates relative to the checked-in input. The command builds
-twice and compares the CSS byte for byte before copying it into the assets.
+The compiled Tailwind stylesheet and HTMX are packaged in the JAR. Use [tools/build-css.sh](../tools/build-css.sh)
+from the repository root:
 
-```sh
-(
-    set -eu
-    asset_dir="$(mktemp -d)"
-    trap 'rm -rf "$asset_dir"' EXIT
-    npm install --prefix "$asset_dir" --no-audit --no-fund \
-        tailwindcss@4.3.5 @tailwindcss/cli@4.3.5 htmx.org@2.0.11
-
-    assets=src/main/resources/static/assets
-    tailwind_cli="$asset_dir/node_modules/.bin/tailwindcss"
-    tailwind_input=src/main/frontend/tailwind.input.css
-    export NODE_PATH="$asset_dir/node_modules"
-    "$tailwind_cli" --input "$tailwind_input" --output "$asset_dir/tailwind-first.css" --minify
-    "$tailwind_cli" --input "$tailwind_input" --output "$asset_dir/tailwind-second.css" --minify
-    cmp "$asset_dir/tailwind-first.css" "$asset_dir/tailwind-second.css"
-
-    cp "$asset_dir/tailwind-first.css" "$assets/tailwind.css"
-    cp "$asset_dir/node_modules/htmx.org/dist/htmx.min.js" "$assets/"
-    cp "$asset_dir/node_modules/htmx.org/LICENSE" "$assets/htmx.LICENSE"
-    cp "$asset_dir/node_modules/tailwindcss/LICENSE" "$assets/tailwind.LICENSE"
-)
-```
+- `bash tools/build-css.sh` — rebuilds `src/main/resources/static/assets/tailwind.css` using pinned
+  `tailwindcss@4.3.5` and `@tailwindcss/cli@4.3.5`, verifies two-pass byte parity, and caches packages under
+  `.gradle/tailwind-4.3.5` (override with `TAILWIND_CACHE_DIR`).
+- `bash tools/build-css.sh --check` — verifies two-pass determinism and byte-for-byte freshness against the checked-in
+  CSS without modifying files (also enforced in CI).
+- `bash tools/build-css.sh --with-htmx` — also refreshes pinned `htmx.org@2.0.11` and the Tailwind/HTMX `LICENSE`
+  files.
 
 ## Shared navigation checks
 

@@ -21,6 +21,7 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -36,10 +37,13 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
 import static am.mghon._43.catalog.TourLanguage.*;
@@ -81,6 +85,8 @@ class BlogControllerTests {
     MediaService media;
     @Autowired
     MediaRetryList retryLists;
+    @MockitoBean
+    Clock clock;
     @MockitoSpyBean
     MediaPreviewConfirmation previewConfirmations;
     @Autowired
@@ -332,6 +338,8 @@ class BlogControllerTests {
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean(),
                 org.mockito.ArgumentMatchers.any());
 
+        var now = new AtomicReference<>(Instant.parse("2026-12-22T00:00:00Z"));
+        org.mockito.Mockito.when(clock.instant()).thenAnswer(invocation -> now.get());
         var interrupted = mvc.perform(inlineUploadRequest(path, originalRevision, files, "confirm", previewTokens)
                         .session(session).header("HX-Request", "true"))
                 .andExpect(status().isServiceUnavailable())
@@ -349,7 +357,7 @@ class BlogControllerTests {
         mvc.perform(retryUploadRequest(path, revisionAfterPartialSave, files.subList(3, 5), retryId,
                         retryConfirmations, null, null, session))
                 .andExpect(status().isServiceUnavailable()).andExpect(header().exists("Retry-After"));
-        Thread.sleep(16_000);
+        now.updateAndGet(time -> time.plusSeconds(15));
 
         var retried = mvc.perform(retryUploadRequest(path, revisionAfterPartialSave, files.subList(3, 5), retryId,
                         retryConfirmations, null, null, session))
@@ -400,6 +408,8 @@ class BlogControllerTests {
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean(),
                 org.mockito.ArgumentMatchers.any());
 
+        var now = new AtomicReference<>(Instant.parse("2026-12-22T00:00:00Z"));
+        org.mockito.Mockito.when(clock.instant()).thenAnswer(invocation -> now.get());
         var interrupted = mvc.perform(inlineUploadRequest(path, revision, files, "preview", null).session(session)
                         .header("HX-Request", "true"))
                 .andExpect(status().isServiceUnavailable()).andExpect(header().exists("Retry-After")).andReturn();
@@ -415,7 +425,7 @@ class BlogControllerTests {
         mvc.perform(retryUploadRequest(path, revision, files.subList(3, 5), retryId, null, previewTokens,
                         previewFilenames, session).header("HX-Request", "true"))
                 .andExpect(status().isServiceUnavailable()).andExpect(header().exists("Retry-After"));
-        Thread.sleep(1_100);
+        now.updateAndGet(time -> time.plusSeconds(1));
 
         var retried = mvc.perform(retryUploadRequest(path, revision, files.subList(3, 5), retryId, null,
                         previewTokens, previewFilenames, session).header("HX-Request", "true"))
@@ -1108,6 +1118,9 @@ class BlogControllerTests {
 
     @BeforeEach
     void createStaffAccounts() {
+        var system = Clock.systemUTC();
+        org.mockito.Mockito.when(clock.getZone()).thenReturn(system.getZone());
+        org.mockito.Mockito.when(clock.instant()).thenAnswer(invocation -> system.instant());
         List.of(StaffAccountFixtures.editor(), StaffAccountFixtures.agent(),
                 StaffAccountFixtures.editorAndAgent()).forEach(staffAccounts::save);
     }

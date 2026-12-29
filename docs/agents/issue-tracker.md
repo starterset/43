@@ -3,7 +3,7 @@
 Use `gh` for issues and specs in `starterset/43`. Verify the target with
 `gh repo view --json nameWithOwner` before filing the first issue in a session.
 
-Publish with `gh issue create`. Fetch with `gh issue view <number> --comments`.
+Publish with `gh issue create`. Fetch with `gh issue view <number> --json title,state,labels,body,comments`.
 Use `gh issue list` to filter by state and label. Use `gh issue edit` to change
 labels or assignees.
 
@@ -14,6 +14,12 @@ Work can start when all blockers are closed.
 **PRs as a request surface: no.**
 
 ## Closing an issue
+
+**Implementation sub-tickets** (child issues under a parent slice): verify the ticket's acceptance criteria and
+`bash ./gradlew testClasses test check`, then close via commit keyword (`Fixes #<n>`) or a short comment without
+updating `docs/PLAN.md` or `docs/verification/` per sub-ticket.
+
+**Parent slices and milestones:**
 
 1. Check each acceptance criterion. Distinguish passed checks, explicit waivers and outstanding work.
    Record who accepted each waiver and what remains unverified. Keep unmet requirements open unless
@@ -27,7 +33,8 @@ Work can start when all blockers are closed.
    milestone-specific reporting requirements, including
    the [media release checks](../frontend/README.md#media-evidence-before-f8).
 5. Before closing, use `gh issue comment` to explain the resolution. Link the implementation, evidence,
-   exceptions and follow-ups. Keep ticket-specific troubleshooting on the issue.
+   exceptions and follow-ups. Keep ticket-specific troubleshooting on the issue. Avoid `fix #<parent>` auto-close on
+   code-fix commits until acceptance evidence is recorded.
 6. Close the issue and check which dependents are ready. Update the plan if readiness changed.
 
 When reconciling closed issues, correct stale guidance and preserve the original acceptance record.

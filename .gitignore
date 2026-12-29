@@ -46,4 +46,6 @@ bin/
 ### AI ###
 .agents
 .playwright-cli/
-.impeccable/
+.impeccable/*
+!.impeccable/config.json
+/.impeccable/config.json

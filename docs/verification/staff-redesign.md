@@ -45,3 +45,51 @@ Implementation landed on `master` in commits `dbcc410` through `03489a9` (review
   rerun for S1 closure.
 - Full HY/EN/RU rendered browser, keyboard and WCAG 2.2 AA verification across staff workflows remains required in
   Slice S7 and integrated F7 acceptance before F8.
+
+## Slice S2 verification evidence
+
+[Issue #55](https://github.com/starterset/43/issues/55) (with implementation tickets
+[#56](https://github.com/starterset/43/issues/56), [#57](https://github.com/starterset/43/issues/57),
+[#58](https://github.com/starterset/43/issues/58), [#59](https://github.com/starterset/43/issues/59) and
+[#60](https://github.com/starterset/43/issues/60)) delivers Slice S2 of the
+[staff redesign](../staff-ui-consistency-plan.md#slice-s2--shared-archetype-fragments-cover-decoupling--entity-workbench-unification).
+
+Implementation landed on `master` in commits `f161b74` (`#56`), `3cebe9f` (`#57`), `3a80a82` (`#58`), `e2ad8ab` (`#59`),
+`69cd2d0` (`#60`) and `dee863d` (`#55` code-review fixes).
+
+### Automated and build checks (passed at `dee863d`)
+
+- **Full Gradle verification:** On 2026-12-29, `bash ./gradlew testClasses test check` passed with JDK 25 and
+  PostgreSQL 17 Testcontainers: 49 test suites, 991 tests, 0 failures, 0 errors, 0 skipped.
+    - `BlogControllerTests`, `CatalogEditorControllerTests`, `DestinationEditorTests`, `ServiceEditorTests`,
+      `SitePageStaffTests`, `CatalogCoverEditorTests`, `StaffIntegrationTests` and `MessageBundleTests` verify:
+        - Shared archetype fragments (`staff/fragments.html`) and 2-column workbench with sticky `20–22rem` right rail
+          across `blog-article`, `tour`, `service` and `destination` (region, country and subregion forms), omitting
+          empty rails on creation, tag, tag-type and shared Contacts forms.
+        - Unified breadcrumbs without self-links, localized human `<h1>` free of raw database keys, shared
+          `LanguageEditionSummary` rail (`Not created`, `Draft`, `Published`, `Withdrawn` with non-color cues) on
+          edition-backed entities only (absent on destinations and tags), and live tour sub-resource links and counts
+          (`Rates`, `Options`, `Countries`).
+        - Decoupled `.staff-form-footer` with Cancel, neutral plain-language cover copy (zero `Article cover`,
+          `Հոդվածի շապիկ`, `MiB`, `ՄիԲ`, `МиБ` or `steps of 16` across `hy`, `en` and `ru`), progressive `<details>`
+          crop disclosure, accessible `<canvas>` with polite `aria-live` readout, `aria-describedby` and `aria-invalid`,
+          and destination cover parity on regions and countries (omitted on subregions).
+        - Destructive-action grammar (`.btn-danger` and zero `.btn-primary` on delete confirmation;
+          `.btn-danger-outline` on delete/remove triggers), `.staff-card` on rates and options, unified `#staff-main`
+          HTMX target without per-template `hx-select`/`hx-target` overrides, unique `<nav aria-label>` landmarks
+          (`Language editions`), explicit `type="submit"`, and `@media (width < 64rem)` / `overflow-wrap: break-word`
+          CSS rules.
+- **Deterministic asset build:** On 2026-12-29, two pinned `tailwindcss@4.3.5` minified builds of
+  `src/main/frontend/tailwind.input.css` matched each other and `src/main/resources/static/assets/tailwind.css`
+  byte-for-byte.
+
+### Browser checks and closure status
+
+- Pre-`dee863d` Playwright Chromium checks in `hy`, `en` and `ru` (JS on and off) ran during `#57`, `#58`, `#59` and
+  `#60`. Ticket `#56` did not run authenticated browser verification due to missing local credentials.
+- A post-`dee863d` live browser rerun across `hy`, `en` and `ru` at `1280px`, `1440px` and narrow stacked widths
+  (confirming zero HY/RU rail clipping, crop `<details>` reveal / `aria-live` updates, and unsaved-changes / 409 input
+  retention) was **not** executed after `dee863d`.
+- Issue `#55` closed on 2026-12-29 via `dee863d` (`fix #55`) based on the passed 991-test suite, deterministic Tailwind
+  build parity and pre-`dee863d` ticket browser checks. Full HY/EN/RU rendered browser, keyboard and WCAG 2.2 AA
+  verification across staff workflows remains required in Slice S7 and integrated F7 acceptance before F8.

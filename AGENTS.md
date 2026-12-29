@@ -9,22 +9,25 @@
 - Work on one plan slice at a time. Open only files relevant to the task. List the files you plan to change
   before editing, and keep diffs focused on the slice.
 - ADRs in docs/adr/ are binding. If the implementation contradicts one, stop and ask instead of working around it.
-- Keep final summaries under 10 lines. Commit only when asked.
-- Leave `build/`, `target/`, `.idea/`, `.github/workflows/`, `application-prod.*`, and secrets untouched.
+- Keep final summaries under 10 lines. Commit only when asked; `/implement` runs may commit on the current branch before
+  running `/code-review` and commit review fixes on top.
+- Leave `build/`, `.idea/`, `application-prod.*`, and secrets untouched; edit `.github/workflows/` only when a task
+  explicitly asks for CI changes.
 
 ## Build, test, and run
 
-Set `JAVA_HOME` to a JDK 25 installation. Run commands from the repo root using the pinned Gradle wrapper.
-On Windows, replace `bash ./gradlew` with `gradlew.bat`.
+Set `JAVA_HOME` to a JDK 25 installation and run commands from the repo root (on Windows, replace `bash ./gradlew`
+with `gradlew.bat`):
 
-| Purpose | Command |
-| --- | --- |
-| Build | `bash ./gradlew build` |
-| Run all tests | `bash ./gradlew test` |
-| Run one test class | `bash ./gradlew test --tests "am.mghon._43.ApplicationTests"` |
-| Run one test method | `bash ./gradlew test --tests "am.mghon._43.ApplicationTests.contextLoads"` |
-| Verify after Java changes | `bash ./gradlew testClasses test check` |
-| Run the application | `bash ./gradlew bootRun` |
+- Verify after Java changes: `bash ./gradlew testClasses test check`
+- Run fast unit and non-DB tests: `bash ./gradlew fastTest`
+- Run targeted tests: `bash ./gradlew test --tests "am.mghon._43.ApplicationTests"` (or `.methodName`)
+- Run the app locally: `bash ./gradlew bootRun`
+- When editing CSS or frontend templates: run `bash tools/build-css.sh` (verify with `--check`; details in
+  [docs/FOUNDATION.md](docs/FOUNDATION.md#local-frontend-assets)).
+- When running local browser checks: run `bash tools/verify-browser.sh` (details in
+  [docs/verification/local-browser.md](docs/verification/local-browser.md)).
+- During code review (Standards axis): check [CODING_STANDARDS.md](CODING_STANDARDS.md) alongside this file.
 
 ## Stack and package conventions
 
@@ -76,18 +79,10 @@ On Windows, replace `bash ./gradlew` with `gradlew.bat`.
 
 ## IDE tools (IntelliJ MCP)
 
-The IntelliJ MCP server is connected. Prefer it over shell commands when the IDE can do the job:
-
-- **Finding code:** use Search / Code Insight for symbols, usages, and type hierarchy instead of grep.
-- **IDE & Refactoring:** Always use JetBrains MCP tools (e.g., `search`, `refactoring`, `code_insight`, `analysis`) to
-  inspect symbols, find usages, or refactor code. Do NOT use `grep`, `find`, or `sed` in the terminal for code
-  navigation.
-- **Renames and moves:** use Refactoring tools, not manual edits or sed, so references update correctly.
-- **After editing:** run Code Analysis on changed files and fix errors and warnings before finishing.
-- **Debugging:** use the Debugger tools when a failure isn't explained by logs or stack traces.
-- **Formatting:** use the Formatting tool rather than hand-formatting.
-- **Git:** use Version Control / Change List for status and diffs. Do not commit or push unless asked.
-- **Shell:** use the terminal only for things the IDE tools don't cover.
+- Use JetBrains MCP tools only when they appear in your active tool list (for example, `get_file_problems` once per
+  edited file after changes, and `reformat_file` for formatting).
+- When an IDE tool is absent or unavailable, use standard file-read, workspace search, and `git` tools directly instead
+  of probing unadvertised MCP tool names.
 
 ## Agent skills
 

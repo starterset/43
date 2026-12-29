@@ -45,11 +45,37 @@ dependencies {
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
-tasks.named('test') {
-	useJUnitPlatform()
-	testLogging {
+def configureTestOutput = { Test testTask ->
+	testTask.testLogging {
 		events 'failed'
-		exceptionFormat 'short'
+		exceptionFormat 'full'
+		showCauses = true
+		showExceptions = true
+		showStackTraces = true
 		showStandardStreams = false
 	}
+	testTask.afterSuite { desc, result ->
+		if (!desc.parent) {
+			testTask.logger.lifecycle(
+					"${testTask.name}: tests=${result.testCount} passed=${result.successfulTestCount} " +
+							"failed=${result.failedTestCount} skipped=${result.skippedTestCount}"
+			)
+		}
+	}
+}
+
+tasks.named('test') {
+	useJUnitPlatform()
+	configureTestOutput(it)
+}
+
+tasks.register('fastTest', Test) {
+	description = 'Runs unit, contract, and non-PostgreSQL MVC tests (excludes @PostgresIntegrationTest).'
+	group = 'verification'
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+	useJUnitPlatform {
+		excludeTags 'postgres'
+	}
+	configureTestOutput(it)
 }

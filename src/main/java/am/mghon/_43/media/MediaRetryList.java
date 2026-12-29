@@ -16,11 +16,7 @@ public class MediaRetryList {
     private static final Duration LIFETIME = Duration.ofMinutes(30);
     private final Clock clock;
 
-    public MediaRetryList() {
-        this(Clock.systemUTC());
-    }
-
-    MediaRetryList(Clock clock) {
+    public MediaRetryList(Clock clock) {
         this.clock = clock;
     }
 

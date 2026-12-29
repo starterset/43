@@ -24,7 +24,10 @@ F6 and F7 still require integrated acceptance.
 Staff S1 ([#49](https://github.com/starterset/43/issues/49); tickets
 [#50](https://github.com/starterset/43/issues/50)–[#54](https://github.com/starterset/43/issues/54)) was accepted on
 2026-12-28 ([evidence](verification/staff-redesign.md#slice-s1-verification-evidence)).
-Staff S2 is unblocked. Follow the [staff redesign](staff-ui-consistency-plan.md) in S1–S7 order within F7.
+Staff S2 ([#55](https://github.com/starterset/43/issues/55); tickets
+[#56](https://github.com/starterset/43/issues/56)–[#60](https://github.com/starterset/43/issues/60)) was closed on
+2026-12-29 ([evidence](verification/staff-redesign.md#slice-s2-verification-evidence)).
+Staff S3 is unblocked. Follow the [staff redesign](staff-ui-consistency-plan.md) in S1–S7 order within F7.
 
 ## Media delivery
 
