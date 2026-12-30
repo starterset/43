@@ -2,7 +2,7 @@ package am.mghon._43.media;
 
 import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.TourLanguage;
-import am.mghon._43.catalog.TranslationStatus;
+import am.mghon._43.catalog.LanguageEditionStatus;
 import am.mghon._43.foundation.EditorRevision;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -22,14 +22,14 @@ public class MediaService {
     private final MediaImageRepository images;
     private final MediaVariantRepository variants;
     private final MediaStorage storage;
-    private final MediaTranslationRepository translations;
+    private final MediaLanguageEditionRepository languageEditions;
 
     MediaService(MediaImageRepository images, MediaVariantRepository variants, MediaStorage storage,
-                 MediaTranslationRepository translations) {
+                 MediaLanguageEditionRepository languageEditions) {
         this.images = images;
         this.variants = variants;
         this.storage = storage;
-        this.translations = translations;
+        this.languageEditions = languageEditions;
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -79,7 +79,7 @@ public class MediaService {
         }
         var image = images.save(new MediaImage(owner, ownerId, current.size(), prepared, Instant.now()));
         storage.store(image, prepared);
-        translations.save(new MediaTranslation(image, language, alt, caption));
+        languageEditions.save(new MediaLanguageEdition(image, language, alt, caption));
         return image.id;
     }
 
@@ -126,7 +126,7 @@ public class MediaService {
         checkBodyReplacementDuplicate(owner, ownerId, imageId, prepared.sourceDigest());
         var previous = new LinkedHashMap<TourLanguage, BodyText>();
         for (var entry : reviewed.entrySet()) {
-            var old = translations.findById(new MediaTranslation.Id(imageId, entry.getKey()));
+            var old = languageEditions.findById(new MediaLanguageEdition.Id(imageId, entry.getKey()));
             previous.put(entry.getKey(), new BodyText(old.map(text -> text.altText).orElse(""),
                     old.map(text -> text.caption == null ? "" : text.caption).orElse("")));
             BodyText text = entry.getValue();
@@ -137,7 +137,7 @@ public class MediaService {
         }
         image.recordUpload(prepared, Instant.now());
         storage.replace(image, prepared);
-        reviewed.forEach((language, text) -> translations.save(new MediaTranslation(image, language,
+        reviewed.forEach((language, text) -> languageEditions.save(new MediaLanguageEdition(image, language,
                 plainText(text.altText()), optionalPlainText(text.caption()))));
         return Map.copyOf(previous);
     }
@@ -193,8 +193,8 @@ public class MediaService {
             if (image == null) {
                 throw new CatalogEditException(INVALID_VALUE, field);
             }
-            var id = new MediaTranslation.Id(image.id, language);
-            var previous = translations.findById(id);
+            var id = new MediaLanguageEdition.Id(image.id, language);
+            var previous = languageEditions.findById(id);
             String alt = altChanges.containsKey(imageId) ? plainText(altChanges.get(imageId))
                     : previous.map(text -> text.altText).orElse("");
             String caption = captionChanges.containsKey(imageId) ? optionalPlainText(captionChanges.get(imageId))
@@ -204,8 +204,8 @@ public class MediaService {
             }
             changes.put(image, new LocalizedBodyText(alt, caption));
         }
-        changes.forEach((image, text) -> translations.save(
-                new MediaTranslation(image, language, text.altText(), text.caption())));
+        changes.forEach((image, text) -> languageEditions.save(
+                new MediaLanguageEdition(image, language, text.altText(), text.caption())));
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -264,7 +264,7 @@ public class MediaService {
     }
 
     private BodyImage bodyImage(MediaImage image, TourLanguage language) {
-        var localized = translations.findById(new MediaTranslation.Id(image.id, language));
+        var localized = languageEditions.findById(new MediaLanguageEdition.Id(image.id, language));
         var bodyVariants = variants.findVariants(image.id).stream()
                 .filter(variant -> variant.kind() == MediaVariantKind.INLINE_SMALL
                         || variant.kind() == MediaVariantKind.INLINE).toList();
@@ -285,7 +285,7 @@ public class MediaService {
         var snapshot = bodyImages(owner, ownerId).stream()
                 .map(image -> Arrays.asList(image.id, image.displayOrder, image.role, image.sourceSha256,
                         image.modifiedAt, variants.findVariants(image.id),
-                        translations.findByIdImageIdOrderByIdLanguage(image.id).stream()
+                        languageEditions.findByIdImageIdOrderByIdLanguage(image.id).stream()
                                 .map(text -> Arrays.asList(text.id.language(), text.altText,
                                         captionOverrides.containsKey(new BodyCaptionKey(image.id, text.id.language()))
                                                 ? optionalPlainText(captionOverrides.get(
@@ -375,7 +375,7 @@ public class MediaService {
         image.recordUpload(cover, Instant.now());
         storage.replace(image, cover);
         for (var text : reviewed) {
-            translations.save(new MediaTranslation(image, text.language(), text.altText(),
+            languageEditions.save(new MediaLanguageEdition(image, text.language(), text.altText(),
                     text.caption().isEmpty() ? null : text.caption()));
         }
     }
@@ -428,7 +428,7 @@ public class MediaService {
         }
         var image = current.orElseThrow();
         var allVariants = variants.findVariants(image.id);
-        var metadata = translations.findByIdImageIdOrderByIdLanguage(image.id);
+        var metadata = languageEditions.findByIdImageIdOrderByIdLanguage(image.id);
         var stored = metadata.stream().collect(Collectors.toMap(text -> text.id.language(),
                 text -> new CoverText(text.id.language(), text.altText, text.caption == null ? "" : text.caption)));
         var publishedText = published.stream()
@@ -484,22 +484,22 @@ public class MediaService {
     }
 
     public String altText(long imageId, TourLanguage language) {
-        return translations.findAlt(imageId, language).orElse("");
+        return languageEditions.findAlt(imageId, language).orElse("");
     }
 
     public String coverCaption(long imageId, TourLanguage language) {
-        return translations.findCaption(imageId, language).orElse("");
+        return languageEditions.findCaption(imageId, language).orElse("");
     }
 
     public record CoverText(TourLanguage language, String altText, String caption) {
     }
 
     Optional<VariantMetadata> publicVariant(UUID publicId, MediaVariantKind kind, String digest) {
-        return variants.findPublic(publicId, kind, digest, MediaImage.Role.COVER, TranslationStatus.PUBLISHED);
+        return variants.findPublic(publicId, kind, digest, MediaImage.Role.COVER, LanguageEditionStatus.PUBLISHED);
     }
 
     Optional<VariantMetadata> publicBodyVariant(UUID publicId, MediaVariantKind kind, String digest) {
-        return variants.findPublic(publicId, kind, digest, MediaImage.Role.BODY, TranslationStatus.PUBLISHED);
+        return variants.findPublic(publicId, kind, digest, MediaImage.Role.BODY, LanguageEditionStatus.PUBLISHED);
     }
 
     Optional<VariantMetadata> preview(long id, MediaVariantKind kind) {

@@ -28,7 +28,7 @@ public class DestinationEditorService {
     private final CountryRepository countries;
     private final SubregionRepository subregions;
     private final TourTemplateRepository tours;
-    private final TourTranslationRepository translations;
+    private final TourLanguageEditionRepository languageEditions;
     private final QuestionnaireQuestionRepository questions;
     private final StaffAccountRepository staffAccounts;
     private final MediaService media;
@@ -37,7 +37,7 @@ public class DestinationEditorService {
 
     DestinationEditorService(RegionRepository regions, CountryRepository countries,
                              SubregionRepository subregions, TourTemplateRepository tours,
-                             TourTranslationRepository translations,
+                             TourLanguageEditionRepository languageEditions,
                              QuestionnaireQuestionRepository questions,
                              StaffAccountRepository staffAccounts,
                              MediaService media, MediaUpload uploads,
@@ -46,7 +46,7 @@ public class DestinationEditorService {
         this.countries = countries;
         this.subregions = subregions;
         this.tours = tours;
-        this.translations = translations;
+        this.languageEditions = languageEditions;
         this.questions = questions;
         this.staffAccounts = staffAccounts;
         this.media = media;
@@ -614,7 +614,7 @@ public class DestinationEditorService {
             }
         }
         if (selectedCountries.isEmpty()
-                && translations.existsByTemplateIdAndStatus(tourId, TranslationStatus.PUBLISHED)) {
+                && languageEditions.existsByTemplateIdAndStatus(tourId, LanguageEditionStatus.PUBLISHED)) {
             throw new CatalogEditException(REQUIRED_FOR_PUBLICATION, "countries");
         }
         // Remove dropped subregions before dropping countries to honor RESTRICT on (tour_template_id, country_id).

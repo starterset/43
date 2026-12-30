@@ -98,7 +98,7 @@ class ApplicationTests {
     @MockitoBean
     private TourOptionRepository tourOptions;
     @MockitoBean
-    private TourTranslationRepository tourTranslations;
+    private TourLanguageEditionRepository tourLanguageEditions;
     @MockitoBean
     private RegionRepository regions;
     @MockitoBean

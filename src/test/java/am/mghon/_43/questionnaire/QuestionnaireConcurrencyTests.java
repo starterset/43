@@ -53,7 +53,7 @@ class QuestionnaireConcurrencyTests {
     @Autowired
     TourTemplateRepository templates;
     @Autowired
-    TourTranslationRepository translations;
+    TourLanguageEditionRepository translations;
     @Autowired
     RegionRepository regions;
     @Autowired
@@ -121,7 +121,7 @@ class QuestionnaireConcurrencyTests {
                 Set.copyOf(tags.findByCodeIn(Set.of("cultural-heritage"))), Set.of(5));
         template.assignCountries(Set.of(country));
         templates.save(template);
-        translations.save(new TourTranslation(template, TourLanguage.EN, TranslationStatus.PUBLISHED,
+        translations.save(new TourLanguageEdition(template, TourLanguage.EN, LanguageEditionStatus.PUBLISHED,
                 "Heritage day trip", "Summary", "Travelers", "Experience", "Itinerary"));
         try (var client = HttpClient.newBuilder().cookieHandler(new CookieManager()).build()) {
             assertThat(get(client, "").statusCode()).isEqualTo(302);

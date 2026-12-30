@@ -70,7 +70,7 @@ class QuestionnaireControllerTests {
     @Autowired
     TourEditorService tourEditor;
     @Autowired
-    TourTranslationRepository translations;
+    TourLanguageEditionRepository translations;
     @Autowired
     TagRepository tags;
     @Autowired
@@ -340,8 +340,8 @@ class QuestionnaireControllerTests {
         for (int index = 0; index < 6; index++) {
             var tour = publish("Tour " + index, "cultural-heritage", TourLanguage.EN);
             feature(tour);
-            publishTranslation(tour, "Շրջագայություն " + index, TourLanguage.HY);
-            publishTranslation(tour, "Тур " + index, TourLanguage.RU);
+            publishLanguageEdition(tour, "Շրջագայություն " + index, TourLanguage.HY);
+            publishLanguageEdition(tour, "Тур " + index, TourLanguage.RU);
             if (index % 2 == 0) {
                 tour.assignCountries(Set.of(covered));
             }
@@ -776,8 +776,8 @@ class QuestionnaireControllerTests {
     void shouldKeepQuoteAndRenderItineraryOptionsInEachLanguageWhenBaseIsUnknown(boolean enhanced) throws Exception {
         fixture.load();
         var tour = publish("Heritage trip", "cultural-heritage", TourLanguage.EN);
-        publishTranslation(tour, "Ուղևորություն", TourLanguage.HY);
-        publishTranslation(tour, "Поездка", TourLanguage.RU);
+        publishLanguageEdition(tour, "Ուղևորություն", TourLanguage.HY);
+        publishLanguageEdition(tour, "Поездка", TourLanguage.RU);
         tourOptions.create(tour.id(), "village", new TourOption.Values(TourOption.Kind.SUBSTITUTION, "forest-trail",
                 "Գյուղ", "Village walk", "Деревня", -15000));
         tourOptions.create(tour.id(), "lake", new TourOption.Values(TourOption.Kind.EXTRA,
@@ -856,7 +856,7 @@ class QuestionnaireControllerTests {
         accounts.save(StaffAccountFixtures.editor());
         var tour = publish("Heritage", "cultural-heritage", TourLanguage.EN);
         for (var language : List.of(TourLanguage.RU, TourLanguage.HY)) {
-            translations.save(new TourTranslation(tour, language, TranslationStatus.PUBLISHED, "Title", "Summary",
+            translations.save(new TourLanguageEdition(tour, language, LanguageEditionStatus.PUBLISHED, "Title", "Summary",
                     "Travelers", "Experience", language == TourLanguage.RU ? "Лесная тропа" : "Անտառային արահետ"));
         }
         tourOptions.create(tour.id(), "village", new TourOption.Values(TourOption.Kind.SUBSTITUTION,
@@ -874,7 +874,7 @@ class QuestionnaireControllerTests {
     void shouldRejectAnEarlierResultsLinkWhenTheSameTourAppearsInAnotherLanguage() throws Exception {
         fixture.load();
         var tour = publish("Heritage trip", "cultural-heritage", TourLanguage.EN);
-        publishTranslation(tour, "Поездка", TourLanguage.RU);
+        publishLanguageEdition(tour, "Поездка", TourLanguage.RU);
         var session = completeQuestionnaire();
         var englishPage = mvc.perform(get(RESULTS).session(session).cookie(ENGLISH)).andExpect(status().isOk()).andReturn();
         mvc.perform(get(RESULTS).session(session).param("lang", "ru")).andExpect(status().isOk());
@@ -928,7 +928,7 @@ class QuestionnaireControllerTests {
     void shouldKeepTheFirstCompletionWhenAnAnswerIsRevisedOrTheLanguageChanges() throws Exception {
         fixture.load();
         var heritage = publish("Heritage day trip", "cultural-heritage", TourLanguage.EN);
-        publishTranslation(heritage, "Поездка к памятникам", TourLanguage.RU);
+        publishLanguageEdition(heritage, "Поездка к памятникам", TourLanguage.RU);
         publish("Nature day trip", "natural-landscapes", TourLanguage.EN);
         var session = enter();
         for (int number = 1; number <= 6; number++) {
@@ -1677,12 +1677,12 @@ class QuestionnaireControllerTests {
                     new DestinationNames("Երկիր", "Country", "Страна"), 1, null));
         }
         template.assignCountries(Set.of(defaultDestination));
-        publishTranslation(template, title, language);
+        publishLanguageEdition(template, title, language);
         return template;
     }
 
-    private void publishTranslation(TourTemplate template, String title, TourLanguage language) {
-        translations.save(new TourTranslation(template, language, TranslationStatus.PUBLISHED,
+    private void publishLanguageEdition(TourTemplate template, String title, TourLanguage language) {
+        translations.save(new TourLanguageEdition(template, language, LanguageEditionStatus.PUBLISHED,
                 title, "Summary", "Travelers", "Experience", switch (language) {
             case EN -> "Day 1: [[forest-trail|Forest trail]]";
             case RU -> "[[forest-trail|Лесная тропа]]";

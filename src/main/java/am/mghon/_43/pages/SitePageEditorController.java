@@ -15,8 +15,8 @@ import java.util.List;
 
 import static am.mghon._43.catalog.CatalogEditException.Code.NOT_FOUND;
 import static am.mghon._43.catalog.CatalogEditException.Code.STALE_EDIT;
-import static am.mghon._43.catalog.TranslationStatus.PUBLISHED;
-import static am.mghon._43.catalog.TranslationStatus.WITHDRAWN;
+import static am.mghon._43.catalog.LanguageEditionStatus.PUBLISHED;
+import static am.mghon._43.catalog.LanguageEditionStatus.WITHDRAWN;
 import static am.mghon._43.pages.SitePage.ABOUT;
 import static am.mghon._43.pages.SitePage.CONTACTS;
 import static am.mghon._43.pages.SitePageEditorForms.*;
@@ -27,7 +27,7 @@ import static am.mghon._43.pages.SitePageEditorService.*;
 class SitePageEditorController {
     static final String ROOT = "/staff/editor/pages";
     private static final String CONTACTS_PATH = ROOT + "/contacts";
-    private static final String TRANSLATION_PATH = "/{key}/translations/{language}";
+    private static final String LANGUAGE_EDITION_PATH = "/{key}/translations/{language}";
 
     private final SitePageEditorService editor;
 
@@ -41,7 +41,7 @@ class SitePageEditorController {
         return "editor/page-contacts";
     }
 
-    private static String translationPath(String key, TourLanguage language) {
+    private static String languageEditionPath(String key, TourLanguage language) {
         return ROOT + "/" + key + "/translations/" + language.name();
     }
 
@@ -92,52 +92,52 @@ class SitePageEditorController {
         return contactsPage(model);
     }
 
-    @GetMapping(TRANSLATION_PATH)
-    String editTranslation(@PathVariable String key, @PathVariable TourLanguage language, Model model) {
-        return translationPage(key, language, model);
+    @GetMapping(LANGUAGE_EDITION_PATH)
+    String editLanguageEdition(@PathVariable String key, @PathVariable TourLanguage language, Model model) {
+        return languageEditionPage(key, language, model);
     }
 
-    @PostMapping(TRANSLATION_PATH)
-    String saveTranslation(@PathVariable String key, @PathVariable TourLanguage language,
-                           @Valid @ModelAttribute("form") Translation form, BindingResult binding,
+    @PostMapping(LANGUAGE_EDITION_PATH)
+    String saveLanguageEdition(@PathVariable String key, @PathVariable TourLanguage language,
+                           @Valid @ModelAttribute("form") LanguageEditionForm form, BindingResult binding,
                            Model model, HttpServletResponse response) {
         if (!binding.hasErrors()) {
             try {
-                editor.saveTranslation(key, language, form.revision(), form.copy(key));
-                return "redirect:" + translationPath(key, language);
+                editor.saveLanguageEdition(key, language, form.revision(), form.copy(key));
+                return "redirect:" + languageEditionPath(key, language);
             } catch (CatalogEditException error) {
                 showError(error, model, response);
             }
         }
-        return translationPage(key, language, model);
+        return languageEditionPage(key, language, model);
     }
 
-    @PostMapping(TRANSLATION_PATH + "/{action:publish|withdraw}")
+    @PostMapping(LANGUAGE_EDITION_PATH + "/{action:publish|withdraw}")
     String transition(@PathVariable String key, @PathVariable TourLanguage language, @PathVariable String action,
                       @Valid @ModelAttribute("transition") Transition form, BindingResult binding,
                       Model model, HttpServletResponse response) {
         if (!binding.hasErrors()) {
             try {
                 editor.transition(key, language, form.revision(), "publish".equals(action) ? PUBLISHED : WITHDRAWN);
-                return "redirect:" + translationPath(key, language);
+                return "redirect:" + languageEditionPath(key, language);
             } catch (CatalogEditException error) {
                 showError(error, model, response);
             }
         }
-        return translationPage(key, language, model);
+        return languageEditionPage(key, language, model);
     }
 
-    private String translationPage(String key, TourLanguage language, Model model) {
-        var current = editor.translation(key, language);
-        String revision = translationRevision(current);
+    private String languageEditionPage(String key, TourLanguage language, Model model) {
+        var current = editor.languageEdition(key, language);
+        String revision = languageEditionRevision(current);
         if (Boolean.TRUE.equals(model.getAttribute("reloadRequired"))
                 && model.getAttribute("transition") instanceof Transition transition) {
             revision = transition.revision();
         }
         if (!model.containsAttribute("form")) {
-            var copy = current.map(TranslationValues::copy)
-                    .orElseGet(() -> new SitePageTranslation.Copy(null, null, null, null, null, null));
-            model.addAttribute("form", new Translation(copy.title(), copy.curators(), copy.selection(), copy.intro(),
+            var copy = current.map(LanguageEditionValues::copy)
+                    .orElseGet(() -> new SitePageLanguageEdition.Copy(null, null, null, null, null, null));
+            model.addAttribute("form", new LanguageEditionForm(copy.title(), copy.curators(), copy.selection(), copy.intro(),
                     copy.address(), copy.hours(), revision));
         }
         model.addAttribute("templatePath", ROOT);
@@ -145,8 +145,8 @@ class SitePageEditorController {
         model.addAttribute("copyFields", ABOUT.equals(key) ? List.of("curators", "selection")
                 : List.of("intro", "address", "hours"));
         model.addAttribute("language", language);
-        model.addAttribute("path", translationPath(key, language));
-        model.addAttribute("translationStatus", current.map(TranslationValues::status).orElse(null));
+        model.addAttribute("path", languageEditionPath(key, language));
+        model.addAttribute("translationStatus", current.map(LanguageEditionValues::status).orElse(null));
         model.addAttribute("currentRevision", revision);
         return "editor/translation";
     }

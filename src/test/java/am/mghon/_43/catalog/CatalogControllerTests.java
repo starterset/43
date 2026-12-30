@@ -56,7 +56,7 @@ class CatalogControllerTests {
     @Autowired
     TourTemplateRepository templates;
     @Autowired
-    TourTranslationRepository translations;
+    TourLanguageEditionRepository translations;
     @Autowired
     SeasonalRateRepository rates;
     @Autowired
@@ -146,7 +146,7 @@ class CatalogControllerTests {
         translation.changeCopy(title, "<p>A <b>guided</b> walk &amp; picnic</p><script>hidden()</script>",
                 translation.whomItSuits(), translation.signatureExperience(), translation.itinerary());
         var noCountry = homeTemplate(Set.of(), Set.of());
-        translations.save(CatalogFixtures.translation(noCountry, TourLanguage.EN, TranslationStatus.PUBLISHED,
+        translations.save(CatalogFixtures.languageEdition(noCountry, TourLanguage.EN, LanguageEditionStatus.PUBLISHED,
                 "Unassigned tour"));
 
         var section = homeTours("en", null);
@@ -167,11 +167,11 @@ class CatalogControllerTests {
         var interest = tags.save(new Tag("home-interest", TagCategory.INTEREST, "Պատմություն", "History", "История"));
         var first = homeTemplate(Set.of(interest), Set.of(destination));
         var second = homeTemplate(Set.of(interest), Set.of(destination));
-        translations.save(CatalogFixtures.translation(second, TourLanguage.EN, TranslationStatus.PUBLISHED, "Z Walk"));
-        translations.save(CatalogFixtures.translation(first, TourLanguage.EN, TranslationStatus.PUBLISHED, "Z Walk"));
+        translations.save(CatalogFixtures.languageEdition(second, TourLanguage.EN, LanguageEditionStatus.PUBLISHED, "Z Walk"));
+        translations.save(CatalogFixtures.languageEdition(first, TourLanguage.EN, LanguageEditionStatus.PUBLISHED, "Z Walk"));
         for (int index = 1; index <= 3; index++) {
             var tour = homeTemplate(Set.of(), Set.of(destination));
-            translations.save(CatalogFixtures.translation(tour, TourLanguage.EN, TranslationStatus.PUBLISHED,
+            translations.save(CatalogFixtures.languageEdition(tour, TourLanguage.EN, LanguageEditionStatus.PUBLISHED,
                     "A Tour " + index));
         }
 
@@ -209,9 +209,9 @@ class CatalogControllerTests {
         var interest = tags.save(new Tag("home-nature", TagCategory.INTEREST, "Բնություն", "Nature", "Природа"));
         var group = tags.save(new Tag("home-group", TagCategory.GROUP_TYPE, "Խումբ", "Group", "Группа"));
         var tour = homeTemplate(Set.of(interest, group), Set.of(lastCovered, destination, firstCovered));
-        translations.save(CatalogFixtures.translation(tour, TourLanguage.HY, TranslationStatus.PUBLISHED, "Բնության շրջագայություն"));
-        translations.save(CatalogFixtures.translation(tour, TourLanguage.EN, TranslationStatus.PUBLISHED, "Nature tour"));
-        translations.save(CatalogFixtures.translation(tour, TourLanguage.RU, TranslationStatus.PUBLISHED, "Тур на природу"));
+        translations.save(CatalogFixtures.languageEdition(tour, TourLanguage.HY, LanguageEditionStatus.PUBLISHED, "Բնության շրջագայություն"));
+        translations.save(CatalogFixtures.languageEdition(tour, TourLanguage.EN, LanguageEditionStatus.PUBLISHED, "Nature tour"));
+        translations.save(CatalogFixtures.languageEdition(tour, TourLanguage.RU, LanguageEditionStatus.PUBLISHED, "Тур на природу"));
 
         assertThat(homeTours("hy", null).select("a[href='/?interest=home-nature#tours']").eachText()).containsExactly("Բնություն");
         assertThat(homeTours("ru", null).select("a[href='/?interest=home-nature#tours']").eachText()).containsExactly("Природа");
@@ -231,7 +231,7 @@ class CatalogControllerTests {
         var earlierCountry = countries.save(new Country(destination.region(), "earlier-covered", names, 8, cover));
         var laterCountry = countries.save(new Country(destination.region(), "later-covered", names, 2, cover));
         var tour = homeTemplate(Set.of(), Set.of(destination, laterCountry, earlierCountry));
-        translations.save(CatalogFixtures.translation(tour, TourLanguage.EN, TranslationStatus.PUBLISHED,
+        translations.save(CatalogFixtures.languageEdition(tour, TourLanguage.EN, LanguageEditionStatus.PUBLISHED,
                 "Country fallback trip"));
         String expectedCover = "/tours/regions/" + destination.region().publicId() + "/countries/"
                 + earlierCountry.publicId() + "/cover";
@@ -556,7 +556,7 @@ class CatalogControllerTests {
         var tag = tags.save(new Tag("untranslated-tag"));
         var tour = templates.save(new TourTemplate(TourPace.ACTIVE, Set.of(tag), Set.of()));
         tour.assignCountries(Set.of(destination));
-        translations.save(CatalogFixtures.translation(tour, TourLanguage.EN, TranslationStatus.PUBLISHED, "Tour"));
+        translations.save(CatalogFixtures.languageEdition(tour, TourLanguage.EN, LanguageEditionStatus.PUBLISHED, "Tour"));
         mvc.perform(get(tourPath(tour.id())).param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString("untranslated-tag"))));
@@ -565,7 +565,7 @@ class CatalogControllerTests {
     @Test
     void shouldExcludePublishedTourWithoutAnAssignedCountry() throws Exception {
         var tour = templates.save(new TourTemplate(TourPace.RELAXED, Set.of(), Set.of(5)));
-        translations.save(CatalogFixtures.translation(tour, TourLanguage.EN, TranslationStatus.PUBLISHED,
+        translations.save(CatalogFixtures.languageEdition(tour, TourLanguage.EN, LanguageEditionStatus.PUBLISHED,
                 "Unassigned Tour"));
 
         assertOmittedFromList(tour.id(), "en");
@@ -588,8 +588,8 @@ class CatalogControllerTests {
         templates.saveAndFlush(tour);
         String armenianTitle = "Անտառի արահետը";
         String englishTitle = "Woodland trail";
-        translations.save(CatalogFixtures.translation(tour, TourLanguage.HY, TranslationStatus.DRAFT, armenianTitle));
-        translations.save(CatalogFixtures.translation(tour, TourLanguage.EN, TranslationStatus.DRAFT, englishTitle));
+        translations.save(CatalogFixtures.languageEdition(tour, TourLanguage.HY, LanguageEditionStatus.DRAFT, armenianTitle));
+        translations.save(CatalogFixtures.languageEdition(tour, TourLanguage.EN, LanguageEditionStatus.DRAFT, englishTitle));
         long id = tour.id();
 
         changePublication(id, TourLanguage.HY, "publish");

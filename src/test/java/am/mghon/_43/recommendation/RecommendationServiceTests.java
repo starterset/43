@@ -20,23 +20,23 @@ import java.util.Set;
 import static am.mghon._43.catalog.TagCategory.PACE;
 import static am.mghon._43.catalog.TourLanguage.EN;
 import static am.mghon._43.catalog.TourPace.RELAXED;
-import static am.mghon._43.catalog.TranslationStatus.PUBLISHED;
+import static am.mghon._43.catalog.LanguageEditionStatus.PUBLISHED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
 class RecommendationServiceTests {
-    private final TourTranslationRepository translations = mock(TourTranslationRepository.class);
+    private final TourLanguageEditionRepository translations = mock(TourLanguageEditionRepository.class);
     private final QuestionnaireScoringWeightRepository weights = mock(QuestionnaireScoringWeightRepository.class);
     private final TagRepository tags = mock(TagRepository.class);
     private final CatalogPricing pricing = mock(CatalogPricing.class);
     private final RecommendationService service = new RecommendationService(translations, weights, tags, pricing);
 
-    private static TourTranslation translation(long id) {
+    private static TourLanguageEdition languageEdition(long id) {
         var template = mock(TourTemplate.class);
         when(template.id()).thenReturn(id);
         when(template.pace()).thenReturn(RELAXED);
         when(template.tags()).thenReturn(Set.of());
-        return new TourTranslation(template, EN, PUBLISHED, "Title", "Summary", "Who it suits",
+        return new TourLanguageEdition(template, EN, PUBLISHED, "Title", "Summary", "Who it suits",
                 "Signature experience", "Itinerary");
     }
 
@@ -45,7 +45,7 @@ class RecommendationServiceTests {
         var pace = new TagKey(PACE, "relaxed");
         var profile = new TravelerProfile(List.of(new AnswerMapping(pace, BigDecimal.ONE)), Optional.empty());
         var date = LocalDate.of(2027, 5, 10);
-        var published = List.of(translation(4L), translation(3L), translation(2L), translation(1L));
+        var published = List.of(languageEdition(4L), languageEdition(3L), languageEdition(2L), languageEdition(1L));
         when(translations.findByLanguageAndStatusAndTemplateCountriesIsNotEmpty(EN, PUBLISHED)).thenReturn(published);
         when(weights.findAll()).thenReturn(List.of(
                 new QuestionnaireScoringWeight(new QuestionnaireTagKey(PACE, "relaxed"), BigDecimal.ONE)));

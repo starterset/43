@@ -68,7 +68,7 @@ class BaselineStartupTests {
     @Autowired
     TagRepository tags;
     @Autowired
-    TourTranslationRepository translations;
+    TourLanguageEditionRepository translations;
     @Autowired
     TourTemplateRepository templates;
     @Autowired

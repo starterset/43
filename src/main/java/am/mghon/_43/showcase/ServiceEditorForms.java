@@ -32,11 +32,11 @@ final class ServiceEditorForms {
             Map<TourLanguage, @Valid CoverLanguage> coverReview) implements CoverEditor.Form {
     }
 
-    record Translation(String title, String summary, String description, String callToAction,
+    record LanguageEditionForm(String title, String summary, String description, String callToAction,
                        Map<UUID, String> inlineAltTexts, Map<UUID, String> inlineCaptions,
                        Map<UUID, String> captionConflictChoices,
                        @NotBlank(message = "{editor.validation.required}") String revision) {
-        Translation {
+        LanguageEditionForm {
             inlineAltTexts = inlineAltTexts == null ? Map.of() : inlineAltTexts;
             inlineCaptions = inlineCaptions == null ? Map.of() : inlineCaptions;
             captionConflictChoices = captionConflictChoices == null ? Map.of() : captionConflictChoices;
@@ -46,11 +46,11 @@ final class ServiceEditorForms {
             return new ServiceEditorService.Copy(title, summary, description, callToAction);
         }
 
-        Translation(String title, String summary, String description, String callToAction, String revision) {
+        LanguageEditionForm(String title, String summary, String description, String callToAction, String revision) {
             this(title, summary, description, callToAction, Map.of(), Map.of(), Map.of(), revision);
         }
 
-        Translation(String title, String summary, String description, String callToAction,
+        LanguageEditionForm(String title, String summary, String description, String callToAction,
                     Map<UUID, String> inlineAltTexts, Map<UUID, String> inlineCaptions, String revision) {
             this(title, summary, description, callToAction, inlineAltTexts, inlineCaptions, Map.of(), revision);
         }

@@ -31,7 +31,7 @@ import java.util.*;
 import java.util.stream.Stream;
 
 import static am.mghon._43.catalog.TourLanguage.*;
-import static am.mghon._43.catalog.TranslationStatus.PUBLISHED;
+import static am.mghon._43.catalog.LanguageEditionStatus.PUBLISHED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -59,14 +59,14 @@ class ExternalIdentifierContractTest {
     private final CountryRepository countries;
     private final TagRepository tags;
     private final TourTemplateRepository templates;
-    private final TourTranslationRepository translations;
+    private final TourLanguageEditionRepository translations;
     private final JdbcClient jdbc;
     private final InlineImageRenderer inlineImageRenderer;
 
     @Autowired
     ExternalIdentifierContractTest(MockMvc mvc, QuestionnaireFixtureLoader fixture, QuestionnaireQuestionRepository questions,
                                    RegionRepository regions, CountryRepository countries, TagRepository tags,
-                                   TourTemplateRepository templates, TourTranslationRepository translations,
+                                   TourTemplateRepository templates, TourLanguageEditionRepository translations,
                                    JdbcClient jdbc, InlineImageRenderer inlineImageRenderer) {
         this.mvc = mvc;
         this.fixture = fixture;
@@ -158,7 +158,7 @@ class ExternalIdentifierContractTest {
             var tour = candidates.get(i);
             tour.assignCountries(Set.of(i == 0 ? georgia : armenia));
             templates.save(tour);
-            translations.save(new TourTranslation(tour, EN, i == 1 ? TranslationStatus.WITHDRAWN : PUBLISHED,
+            translations.save(new TourLanguageEdition(tour, EN, i == 1 ? LanguageEditionStatus.WITHDRAWN : PUBLISHED,
                     "Heritage " + i, "Summary", "Audience", "Experience", "Forest trail"));
         }
 
@@ -400,7 +400,7 @@ class ExternalIdentifierContractTest {
         var tour = templates.findById(identifiers.tour().id()).orElseThrow();
         for (var language : List.of(HY, EN, RU)) {
             String code = language.name().toLowerCase(Locale.ROOT);
-            translations.saveAndFlush(new TourTranslation(tour, language, PUBLISHED,
+            translations.saveAndFlush(new TourLanguageEdition(tour, language, PUBLISHED,
                     "Identifier tour " + code, "Summary", "Audience", "Experience", "Itinerary"));
             jdbc.sql("""
                             INSERT INTO service_translation

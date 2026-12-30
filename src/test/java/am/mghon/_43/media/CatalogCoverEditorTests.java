@@ -241,7 +241,7 @@ class CatalogCoverEditorTests {
         assertThat(after.imageId()).isEqualTo(before.imageId());
         assertThat(after.digest()).isNotEqualTo(before.digest());
         assertThat(media.altText(after.imageId(), TourLanguage.EN)).isEqualTo("Updated alt");
-        var text = em.find(MediaTranslation.class, new MediaTranslation.Id(after.imageId(), TourLanguage.EN));
+        var text = em.find(MediaLanguageEdition.class, new MediaLanguageEdition.Id(after.imageId(), TourLanguage.EN));
         assertThat(text.caption).isEqualTo("New caption");
         assertThat(em.find(MediaVariantPayload.class, before.payloadId())).isNull();
         assertMissing(before.publicUrl());
@@ -275,7 +275,7 @@ class CatalogCoverEditorTests {
         var cover = currentCover(shared);
         String delete = shared + "/delete";
         Inquiry inquiry = transactions.execute(_ -> {
-            em.persist(new MediaTranslation(em.getReference(MediaImage.class, cover.imageId()),
+            em.persist(new MediaLanguageEdition(em.getReference(MediaImage.class, cover.imageId()),
                     TourLanguage.EN, "Cover", null));
             var linked = BeanUtils.instantiateClass(Inquiry.class);
             ReflectionTestUtils.setField(linked, "publicId", UUID.randomUUID());
@@ -327,8 +327,8 @@ class CatalogCoverEditorTests {
 
     private void assertRemoved(long id) {
         assertThat(em.find(MediaImage.class, id)).isNull();
-        assertThat(em.find(MediaTranslation.class, new MediaTranslation.Id(id, TourLanguage.EN))).isNull();
-        assertThat(em.find(MediaTranslation.class, new MediaTranslation.Id(id, TourLanguage.RU))).isNull();
+        assertThat(em.find(MediaLanguageEdition.class, new MediaLanguageEdition.Id(id, TourLanguage.EN))).isNull();
+        assertThat(em.find(MediaLanguageEdition.class, new MediaLanguageEdition.Id(id, TourLanguage.RU))).isNull();
         assertThat(em.createQuery("select count(v) from MediaVariant v where v.image.id = :id", Long.class)
                 .setParameter("id", id).getSingleResult()).isZero();
         assertThat(em.createQuery("select count(p) from MediaVariantPayload p where p.imageId = :id", Long.class)
@@ -359,7 +359,7 @@ class CatalogCoverEditorTests {
         transactions.executeWithoutResult(_ -> {
             var tour = em.getReference(TourTemplate.class, id(shared));
             for (TourLanguage language : Set.of(TourLanguage.EN, TourLanguage.RU)) {
-                em.persist(new TourTranslation(tour, language, TranslationStatus.PUBLISHED,
+                em.persist(new TourLanguageEdition(tour, language, LanguageEditionStatus.PUBLISHED,
                         "Title", "Summary", "Audience", "Experience", "Itinerary"));
             }
         });

@@ -10,7 +10,7 @@ import java.util.stream.Stream;
 
 import static am.mghon._43.catalog.CatalogEditException.Code.NOT_FOUND;
 import static am.mghon._43.catalog.TourEditorService.TemplateValues;
-import static am.mghon._43.catalog.TourEditorService.TranslationValues;
+import static am.mghon._43.catalog.TourEditorService.LanguageEditionValues;
 
 @Service
 @Transactional(readOnly = true)
@@ -18,15 +18,15 @@ class CatalogEditorQueries {
     private final TagRepository tags;
     private final TagTypeRepository tagTypes;
     private final TourTemplateRepository templates;
-    private final TourTranslationRepository translations;
+    private final TourLanguageEditionRepository languageEditions;
     private final SeasonalRateRepository rates;
 
     CatalogEditorQueries(TagRepository tags, TagTypeRepository tagTypes, TourTemplateRepository templates,
-                         TourTranslationRepository translations, SeasonalRateRepository rates) {
+                         TourLanguageEditionRepository languageEditions, SeasonalRateRepository rates) {
         this.tags = tags;
         this.tagTypes = tagTypes;
         this.templates = templates;
-        this.translations = translations;
+        this.languageEditions = languageEditions;
         this.rates = rates;
     }
 
@@ -74,8 +74,8 @@ class CatalogEditorQueries {
     }
 
     List<TemplateRow> templates(TourLanguage language) {
-        var titles = translations.findEditorTitles(language).stream().collect(Collectors.toMap(
-                TourTranslationRepository.EditorTitle::getTemplateId, TourTranslationRepository.EditorTitle::getTitle));
+        var titles = languageEditions.findEditorTitles(language).stream().collect(Collectors.toMap(
+                TourLanguageEditionRepository.EditorTitle::getTemplateId, TourLanguageEditionRepository.EditorTitle::getTitle));
         return templates.findAll(Sort.by("id")).stream()
                 .map(template -> new TemplateRow(template.publicId(), titles.getOrDefault(template.id(), "")))
                 .toList();
@@ -92,7 +92,7 @@ class CatalogEditorQueries {
     }
 
     String templateTitle(long id, TourLanguage language) {
-        return translations.findByTemplateIdAndLanguage(id, language).map(TourTranslation::title).orElse(null);
+        return languageEditions.findByTemplateIdAndLanguage(id, language).map(TourLanguageEdition::title).orElse(null);
     }
 
     int assignedCountryCount(long templateId) {
@@ -110,9 +110,9 @@ class CatalogEditorQueries {
         return template.createdBy() == null ? null : template.createdBy().login();
     }
 
-    Optional<TranslationValues> translation(long templateId, TourLanguage language) {
+    Optional<LanguageEditionValues> languageEdition(long templateId, TourLanguage language) {
         requireTemplate(templateId);
-        return translations.findByTemplateIdAndLanguage(templateId, language).map(TranslationValues::from);
+        return languageEditions.findByTemplateIdAndLanguage(templateId, language).map(LanguageEditionValues::from);
     }
 
     List<SeasonalRate> rates(long templateId) {

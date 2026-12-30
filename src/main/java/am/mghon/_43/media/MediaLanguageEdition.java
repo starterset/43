@@ -5,7 +5,7 @@ import jakarta.persistence.*;
 
 @Entity
 @Table(name = "media_translation")
-class MediaTranslation {
+class MediaLanguageEdition {
     @EmbeddedId
     Id id;
     @MapsId("imageId")
@@ -15,10 +15,10 @@ class MediaTranslation {
     String altText;
     String caption;
 
-    protected MediaTranslation() {
+    protected MediaLanguageEdition() {
     }
 
-    MediaTranslation(MediaImage image, TourLanguage language, String altText, String caption) {
+    MediaLanguageEdition(MediaImage image, TourLanguage language, String altText, String caption) {
         this.id = new Id(image.id, language);
         this.image = image;
         this.altText = altText;

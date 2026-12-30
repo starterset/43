@@ -4,7 +4,7 @@ import jakarta.persistence.*;
 
 @Entity
 @Table(name = "tour_translation")
-public class TourTranslation {
+public class TourLanguageEdition {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -19,7 +19,7 @@ public class TourTranslation {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    private TranslationStatus status;
+    private LanguageEditionStatus status;
 
     @Column(nullable = false)
     private String title;
@@ -36,10 +36,10 @@ public class TourTranslation {
     @Column(nullable = false)
     private String itinerary;
 
-    protected TourTranslation() {
+    protected TourLanguageEdition() {
     }
 
-    public TourTranslation(TourTemplate template, TourLanguage language, TranslationStatus status,
+    public TourLanguageEdition(TourTemplate template, TourLanguage language, LanguageEditionStatus status,
                            String title, String summary, String whomItSuits, String signatureExperience,
                            String itinerary) {
         this.template = template;
@@ -56,7 +56,7 @@ public class TourTranslation {
         this.itinerary = itinerary;
     }
 
-    void changeStatus(TranslationStatus status) {
+    void changeStatus(LanguageEditionStatus status) {
         this.status = status;
     }
 
@@ -72,7 +72,7 @@ public class TourTranslation {
         return language;
     }
 
-    public TranslationStatus status() {
+    public LanguageEditionStatus status() {
         return status;
     }
 

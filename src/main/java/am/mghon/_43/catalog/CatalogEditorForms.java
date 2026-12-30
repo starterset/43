@@ -94,28 +94,28 @@ final class CatalogEditorForms {
         }
     }
 
-    public record TranslationForm(
+    public record LanguageEditionForm(
             String title, String summary, String whomItSuits, String signatureExperience, String itinerary,
             Map<UUID, String> inlineAltTexts, Map<UUID, String> inlineCaptions,
             Map<UUID, String> captionConflictChoices,
             @NotBlank(message = "{editor.error.STALE_EDIT}") String revision) {
-        public TranslationForm {
+        public LanguageEditionForm {
             inlineAltTexts = inlineAltTexts == null ? Map.of() : inlineAltTexts;
             inlineCaptions = inlineCaptions == null ? Map.of() : inlineCaptions;
             captionConflictChoices = captionConflictChoices == null ? Map.of() : captionConflictChoices;
         }
 
-        TranslationCopy copy() {
-            return new TranslationCopy(title, summary, whomItSuits, signatureExperience, itinerary);
+        LanguageEditionCopy copy() {
+            return new LanguageEditionCopy(title, summary, whomItSuits, signatureExperience, itinerary);
         }
 
-        public TranslationForm(String title, String summary, String whomItSuits, String signatureExperience,
+        public LanguageEditionForm(String title, String summary, String whomItSuits, String signatureExperience,
                                String itinerary, String revision) {
             this(title, summary, whomItSuits, signatureExperience, itinerary,
                     Map.of(), Map.of(), Map.of(), revision);
         }
 
-        public TranslationForm(String title, String summary, String whomItSuits, String signatureExperience,
+        public LanguageEditionForm(String title, String summary, String whomItSuits, String signatureExperience,
                                String itinerary, Map<UUID, String> inlineAltTexts,
                                Map<UUID, String> inlineCaptions, String revision) {
             this(title, summary, whomItSuits, signatureExperience, itinerary,

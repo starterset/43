@@ -124,8 +124,8 @@ class MediaMigrationTests {
             body.role = MediaImage.Role.BODY;
             images.save(body);
             storage.store(body, inline);
-            em.persist(new MediaTranslation(body, EN, "A mountain", "Caption"));
-            em.persist(new MediaTranslation(body, RU, "Гора", null));
+            em.persist(new MediaLanguageEdition(body, EN, "A mountain", "Caption"));
+            em.persist(new MediaLanguageEdition(body, RU, "Гора", null));
             return body.id;
         });
         var small = media.preview(imageId, MediaVariantKind.INLINE_SMALL).orElseThrow();
@@ -150,7 +150,7 @@ class MediaMigrationTests {
         assertThat(media.altText(imageId, EN)).isEqualTo("A mountain");
         assertThat(media.altText(imageId, RU)).isEqualTo("Гора");
         assertThatThrownBy(() -> tx.executeWithoutResult(_ ->
-                em.persist(new MediaTranslation(images.getReferenceById(imageId), EN, "Duplicate", null))))
+                em.persist(new MediaLanguageEdition(images.getReferenceById(imageId), EN, "Duplicate", null))))
                 .isInstanceOf(RuntimeException.class).hasMessageContaining("media_translation_pkey");
 
         String translation = path + "/translations/EN";
@@ -176,7 +176,7 @@ class MediaMigrationTests {
         assertThat(images.existsById(imageId)).isFalse();
         assertThat(payloads.existsById(small.payloadId())).isFalse();
         assertThat(variants.findPreview(imageId, MediaVariantKind.INLINE)).isEmpty();
-        assertThat(em.find(MediaTranslation.class, new MediaTranslation.Id(imageId, EN))).isNull();
+        assertThat(em.find(MediaLanguageEdition.class, new MediaLanguageEdition.Id(imageId, EN))).isNull();
     }
 
     @Test
@@ -191,7 +191,7 @@ class MediaMigrationTests {
             em.persist(country);
             var tour = new TourTemplate(TourPace.RELAXED, Set.of(), Set.of(5));
             em.persist(tour);
-            em.persist(new TourTranslation(tour, EN, TranslationStatus.PUBLISHED,
+            em.persist(new TourLanguageEdition(tour, EN, LanguageEditionStatus.PUBLISHED,
                     "Title", "Summary", "Audience", "Experience", "Itinerary"));
             var tourCover = new MediaImage(0, cover, Instant.now());
             tourCover.blogArticleId = null;

@@ -16,7 +16,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import java.util.Locale;
 import java.util.Set;
 
-import static am.mghon._43.catalog.CatalogFixtures.translation;
+import static am.mghon._43.catalog.CatalogFixtures.languageEdition;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -43,7 +43,7 @@ class DestinationCatalogControllerTests {
     @Autowired
     TourTemplateRepository templates;
     @Autowired
-    TourTranslationRepository translations;
+    TourLanguageEditionRepository translations;
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry properties) {
@@ -127,8 +127,8 @@ class DestinationCatalogControllerTests {
         var georgia = country(region, "Georgia", 2, null);
         var tour = publish("Mountain trip", armenia);
         var second = publish("Georgia trip", georgia);
-        translations.save(translation(tour, TourLanguage.HY, TranslationStatus.PUBLISHED, "Լեռնային տուր"));
-        translations.save(translation(second, TourLanguage.HY, TranslationStatus.DRAFT, "Վրաստան"));
+        translations.save(languageEdition(tour, TourLanguage.HY, LanguageEditionStatus.PUBLISHED, "Լեռնային տուր"));
+        translations.save(languageEdition(second, TourLanguage.HY, LanguageEditionStatus.DRAFT, "Վրաստան"));
 
         mvc.perform(get("/tours").param("lang", "ru"))
                 .andExpect(content().string(not(containsString(link(regionPath(region))))));
@@ -185,7 +185,7 @@ class DestinationCatalogControllerTests {
         var draftTour = new TourTemplate(TourPace.RELAXED, Set.of(), Set.of());
         draftTour.assignCountries(Set.of(unpublishedCountry));
         templates.save(draftTour);
-        translations.save(translation(draftTour, TourLanguage.EN, TranslationStatus.DRAFT, "Draft trip"));
+        translations.save(languageEdition(draftTour, TourLanguage.EN, LanguageEditionStatus.DRAFT, "Draft trip"));
 
         var middleEast = regions.save(new Region("middle-east",
                 new DestinationNames("Մերձավոր Արևելք", "Middle East", "Ближний Восток"), 2, null));
@@ -200,7 +200,7 @@ class DestinationCatalogControllerTests {
         var unpublishedTour = new TourTemplate(TourPace.RELAXED, Set.of(), Set.of());
         unpublishedTour.assignCountries(Set.of(unpublishedRegionCountry));
         templates.save(unpublishedTour);
-        translations.save(translation(unpublishedTour, TourLanguage.EN, TranslationStatus.DRAFT, "Hidden draft"));
+        translations.save(languageEdition(unpublishedTour, TourLanguage.EN, LanguageEditionStatus.DRAFT, "Hidden draft"));
 
         mvc.perform(get(regionSlugPath(caucasus)).param("lang", "en"))
                 .andExpect(status().isOk());
@@ -339,7 +339,7 @@ class DestinationCatalogControllerTests {
         var template = new TourTemplate(TourPace.RELAXED, Set.of(), Set.of());
         template.assignCountries(Set.of(destinations));
         templates.save(template);
-        translations.save(translation(template, TourLanguage.EN, TranslationStatus.PUBLISHED, title));
+        translations.save(languageEdition(template, TourLanguage.EN, LanguageEditionStatus.PUBLISHED, title));
         return template;
     }
 }

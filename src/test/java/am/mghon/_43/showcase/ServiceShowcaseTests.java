@@ -32,8 +32,8 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 import static am.mghon._43.catalog.TourLanguage.*;
-import static am.mghon._43.catalog.TranslationStatus.PUBLISHED;
-import static am.mghon._43.catalog.TranslationStatus.WITHDRAWN;
+import static am.mghon._43.catalog.LanguageEditionStatus.PUBLISHED;
+import static am.mghon._43.catalog.LanguageEditionStatus.WITHDRAWN;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -64,7 +64,7 @@ class ServiceShowcaseTests {
     @Autowired
     ServiceTemplateRepository templates;
     @Autowired
-    ServiceTranslationRepository translations;
+    ServiceLanguageEditionRepository translations;
     @Autowired
     MediaService media;
 
@@ -141,7 +141,7 @@ class ServiceShowcaseTests {
         publish(guided, EN, "Guided tours");
         publish(roadmap, EN, "Personalized roadmaps");
         publish(roadmap, RU, "Персональные маршруты");
-        translations.save(new ServiceTranslation(guided, HY, "Draft guided tours", null, null, null));
+        translations.save(new ServiceLanguageEdition(guided, HY, "Draft guided tours", null, null, null));
         entityManager.flush();
         entityManager.clear();
 
@@ -162,14 +162,14 @@ class ServiceShowcaseTests {
     @Test
     void shouldLimitServicePreviewAfterFilteringAndReplaceWithdrawnCopyInIndexOrder() throws Exception {
         var draft = templates.save(new ServiceTemplate("draft", 0));
-        translations.save(new ServiceTranslation(draft, EN, "Draft service", null, null, null));
+        translations.save(new ServiceLanguageEdition(draft, EN, "Draft service", null, null, null));
         publish(draft, RU, "Другая услуга");
         var last = templates.save(new ServiceTemplate("last", 30));
         var first = templates.save(new ServiceTemplate("first", 10));
         var second = templates.save(new ServiceTemplate("second", 10));
         var third = templates.save(new ServiceTemplate("third", 20));
         publish(last, EN, "Last service");
-        var englishFirst = new ServiceTranslation(first, EN, "First service", "<strong>Formatted summary</strong>",
+        var englishFirst = new ServiceLanguageEdition(first, EN, "First service", "<strong>Formatted summary</strong>",
                 "Description", "Request");
         englishFirst.changeStatus(PUBLISHED);
         translations.save(englishFirst);
@@ -225,7 +225,7 @@ class ServiceShowcaseTests {
     void shouldReturnNotFoundForUnknownDraftWithdrawnAndMissingTranslations() throws Exception {
         var visa = templates.save(new ServiceTemplate("visa", 0));
         publish(visa, HY, "Visa");
-        translations.save(new ServiceTranslation(visa, EN, null, null, null, null));
+        translations.save(new ServiceLanguageEdition(visa, EN, null, null, null, null));
         assertUnavailable(UUID.randomUUID(), "hy");
         assertUnavailable(visa.publicId(), "en");
         assertUnavailable(visa.publicId(), "ru");
@@ -436,21 +436,21 @@ class ServiceShowcaseTests {
         var visa = templates.save(new ServiceTemplate("visa", 0));
         publish(visa, HY, "Visa");
         assertThatThrownBy(() -> translations.saveAndFlush(
-                new ServiceTranslation(visa, HY, null, null, null, null)))
+                new ServiceLanguageEdition(visa, HY, null, null, null, null)))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test
     void shouldRejectWhitespaceOnlyPublishedCopy() {
         var visa = templates.save(new ServiceTemplate("visa", 0));
-        var translation = new ServiceTranslation(visa, HY, "Visa", "Summary", "Description", "\t\n");
+        var translation = new ServiceLanguageEdition(visa, HY, "Visa", "Summary", "Description", "\t\n");
         translation.changeStatus(PUBLISHED);
         assertThatThrownBy(() -> translations.saveAndFlush(translation))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
-    private ServiceTranslation publish(ServiceTemplate template, TourLanguage language, String title) {
-        var translation = new ServiceTranslation(template, language, title, title + " summary",
+    private ServiceLanguageEdition publish(ServiceTemplate template, TourLanguage language, String title) {
+        var translation = new ServiceLanguageEdition(template, language, title, title + " summary",
                 title + " description", "Request " + title);
         translation.changeStatus(PUBLISHED);
         return translations.save(translation);

@@ -1,12 +1,12 @@
 package am.mghon._43.pages;
 
 import am.mghon._43.catalog.TourLanguage;
-import am.mghon._43.catalog.TranslationStatus;
+import am.mghon._43.catalog.LanguageEditionStatus;
 import jakarta.persistence.*;
 
 @Entity
 @Table(name = "site_page_translation")
-class SitePageTranslation {
+class SitePageLanguageEdition {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -19,7 +19,7 @@ class SitePageTranslation {
     private TourLanguage language;
 
     @Enumerated(EnumType.STRING)
-    private TranslationStatus status = TranslationStatus.DRAFT;
+    private LanguageEditionStatus status = LanguageEditionStatus.DRAFT;
 
     private String title;
     private String curators;
@@ -28,10 +28,10 @@ class SitePageTranslation {
     private String address;
     private String hours;
 
-    protected SitePageTranslation() {
+    protected SitePageLanguageEdition() {
     }
 
-    SitePageTranslation(SitePage page, TourLanguage language, Copy copy) {
+    SitePageLanguageEdition(SitePage page, TourLanguage language, Copy copy) {
         this.page = page;
         this.language = language;
         changeCopy(copy);
@@ -41,7 +41,7 @@ class SitePageTranslation {
         return page;
     }
 
-    TranslationStatus status() {
+    LanguageEditionStatus status() {
         return status;
     }
 
@@ -58,7 +58,7 @@ class SitePageTranslation {
         hours = copy.hours();
     }
 
-    void changeStatus(TranslationStatus status) {
+    void changeStatus(LanguageEditionStatus status) {
         this.status = status;
     }
 

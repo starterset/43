@@ -1,7 +1,7 @@
 package am.mghon._43.pages;
 
 import am.mghon._43.PostgresIntegrationTest;
-import am.mghon._43.catalog.TranslationStatus;
+import am.mghon._43.catalog.LanguageEditionStatus;
 import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
 import jakarta.servlet.http.Cookie;
@@ -32,7 +32,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 import static am.mghon._43.catalog.TourLanguage.EN;
-import static am.mghon._43.catalog.TranslationStatus.*;
+import static am.mghon._43.catalog.LanguageEditionStatus.*;
 import static am.mghon._43.pages.SitePage.ABOUT;
 import static am.mghon._43.pages.SitePage.CONTACTS;
 import static am.mghon._43.pages.SitePageEditorService.contactsRevision;
@@ -65,7 +65,7 @@ class SitePageStaffTests {
     @Autowired
     SitePageRepository pages;
     @Autowired
-    SitePageTranslationRepository translations;
+    SitePageLanguageEditionRepository translations;
     @Autowired
     MessageSource messages;
 
@@ -255,7 +255,7 @@ class SitePageStaffTests {
         assertThat(race.loser().getModelAndView().getModel())
                 .containsEntry("domainError", "editor.error.REQUIRED_FOR_PUBLICATION")
                 .containsEntry("errorFields", List.of("contactChannels"));
-        var translation = editor.translation(CONTACTS, EN).orElseThrow();
+        var translation = editor.languageEdition(CONTACTS, EN).orElseThrow();
         if (race.firstWon()) {
             assertThat(translation.status()).isEqualTo(PUBLISHED);
             assertThat(editor.contacts().email()).isEqualTo(EMAIL);
@@ -284,9 +284,9 @@ class SitePageStaffTests {
         assertThat(editor.contacts().phone()).isNull();
     }
 
-    private void assertAbout(TranslationStatus status, String title) {
-        var copy = new SitePageTranslation.Copy(title, title + " curators", title + " selection", null, null, null);
-        assertThat(editor.translation(ABOUT, EN)).contains(new SitePageEditorService.TranslationValues(status, copy));
+    private void assertAbout(LanguageEditionStatus status, String title) {
+        var copy = new SitePageLanguageEdition.Copy(title, title + " curators", title + " selection", null, null, null);
+        assertThat(editor.languageEdition(ABOUT, EN)).contains(new SitePageEditorService.LanguageEditionValues(status, copy));
     }
 
     private void assertStale(MvcResult result, String original, String path, String title) throws Exception {

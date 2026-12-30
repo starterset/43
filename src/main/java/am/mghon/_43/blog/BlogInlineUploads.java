@@ -43,7 +43,7 @@ class BlogInlineUploads {
         }
     }
 
-    Result submit(long id, TourLanguage language, BlogEditorForms.Translation form, Submission upload,
+    Result submit(long id, TourLanguage language, BlogEditorForms.LanguageEditionForm form, Submission upload,
                   HttpSession session, String editorName) {
         if ("cancel".equals(upload.action())) {
             if (upload.retryId() != null) {
@@ -55,7 +55,7 @@ class BlogInlineUploads {
         }
 
         var startedAt = retries.now();
-        if (!EditorRevision.matches(form.revision(), editor.translationPreview(id, language).revision())) {
+        if (!EditorRevision.matches(form.revision(), editor.languageEditionPreview(id, language).revision())) {
             throw new CatalogEditException(STALE_EDIT);
         }
 
@@ -112,7 +112,7 @@ class BlogInlineUploads {
                         upload.alt(), upload.caption());
                 review = review.saved();
             } else if (review.retryAfterSeconds() > 0
-                    && !EditorRevision.matches(form.revision(), editor.translationPreview(id, language).revision())) {
+                    && !EditorRevision.matches(form.revision(), editor.languageEditionPreview(id, language).revision())) {
                 throw new CatalogEditException(STALE_EDIT);
             }
 

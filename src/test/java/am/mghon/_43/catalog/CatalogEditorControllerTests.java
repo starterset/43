@@ -122,7 +122,7 @@ class CatalogEditorControllerTests {
     @MockitoBean
     TourTemplateRepository templateRepository;
     @MockitoBean
-    TourTranslationRepository translationRepository;
+    TourLanguageEditionRepository translationRepository;
     @MockitoBean
     RegionRepository regions;
     @MockitoBean
@@ -249,8 +249,8 @@ class CatalogEditorControllerTests {
     @Test
     void shouldRenderTourWorkbenchWithLocalizedEditionRailAndRelatedResources() throws Exception {
         var editions = List.of(
-                new LanguageEditionSummary(TourLanguage.HY, TranslationStatus.DRAFT, "Հայերեն վերնագիր"),
-                new LanguageEditionSummary(TourLanguage.EN, TranslationStatus.PUBLISHED, "Valley walk"),
+                new LanguageEditionSummary(TourLanguage.HY, LanguageEditionStatus.DRAFT, "Հայերեն վերնագիր"),
+                new LanguageEditionSummary(TourLanguage.EN, LanguageEditionStatus.PUBLISHED, "Valley walk"),
                 new LanguageEditionSummary(TourLanguage.RU, null, null));
         when(tours.sharedPreview(3)).thenReturn(new SharedPreview(TEMPLATE, TEMPLATE_REVISION,
                 new CoverState(Optional.empty(), List.of(), Optional.empty()), editions));
@@ -261,7 +261,7 @@ class CatalogEditorControllerTests {
                         .cookie(new Cookie("language", "en")))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
 
-        verify(queries, never()).translation(anyLong(), any());
+        verify(queries, never()).languageEdition(anyLong(), any());
         assertThat(document.select(".staff-workbench-layout.has-rail")).hasSize(1);
         assertThat(document.select(".staff-breadcrumbs li[aria-current=page]").text()).isEqualTo("Valley walk");
         assertThat(document.select(".staff-page-header h1").text()).isEqualTo("Valley walk");
@@ -351,11 +351,11 @@ class CatalogEditorControllerTests {
 
     @Test
     void shouldShowOnlyTheAvailablePublicationAction() throws Exception {
-        var copy = new TranslationCopy("Walking", "Summary", "Families", "Picnic", "Trail");
-        for (TranslationStatus state : TranslationStatus.values()) {
-            when(queries.translation(3, TourLanguage.EN)).thenReturn(Optional.of(new TranslationValues(state, copy)));
-            String allowed = state == TranslationStatus.PUBLISHED ? "/withdraw" : "/publish";
-            String unavailable = state == TranslationStatus.PUBLISHED ? "/publish" : "/withdraw";
+        var copy = new LanguageEditionCopy("Walking", "Summary", "Families", "Picnic", "Trail");
+        for (LanguageEditionStatus state : LanguageEditionStatus.values()) {
+            when(queries.languageEdition(3, TourLanguage.EN)).thenReturn(Optional.of(new LanguageEditionValues(state, copy)));
+            String allowed = state == LanguageEditionStatus.PUBLISHED ? "/withdraw" : "/publish";
+            String unavailable = state == LanguageEditionStatus.PUBLISHED ? "/publish" : "/withdraw";
             mvc.perform(get(TRANSLATION).with(user("editor")))
                     .andExpect(content().string(containsString("data-status=\"" + state + "\"")))
                     .andExpect(content().string(containsString("action=\"" + TRANSLATION + allowed + "\"")))
@@ -733,10 +733,10 @@ class CatalogEditorControllerTests {
         String revision = revision(TRANSLATION);
         mvc.perform(submit(TRANSLATION).param("revision", revision).param("title", "Walking tour"))
                 .andExpect(redirectedUrl(TRANSLATION));
-        verify(tours).saveTranslation(3, TourLanguage.EN, revision,
-                new TranslationCopy("Walking tour", "", "", "", ""), Map.of(), Map.of(), null, Map.of());
-        doThrow(new CatalogEditException(STALE_EDIT)).when(tours).saveTranslation(eq(3L), eq(TourLanguage.EN),
-                eq("old"), any(TranslationCopy.class), eq(Map.of()), eq(Map.of()), isNull(), eq(Map.of()));
+        verify(tours).saveLanguageEdition(3, TourLanguage.EN, revision,
+                new LanguageEditionCopy("Walking tour", "", "", "", ""), Map.of(), Map.of(), null, Map.of());
+        doThrow(new CatalogEditException(STALE_EDIT)).when(tours).saveLanguageEdition(eq(3L), eq(TourLanguage.EN),
+                eq("old"), any(LanguageEditionCopy.class), eq(Map.of()), eq(Map.of()), isNull(), eq(Map.of()));
         mvc.perform(submit(TRANSLATION).param("revision", "old").param("title", "Unsaved copy"))
                 .andExpect(status().isConflict())
                 .andExpect(content().string(containsString("Reload the page")))
@@ -746,32 +746,32 @@ class CatalogEditorControllerTests {
                 .andExpect(content().string(containsString("value=\"Unsaved copy\"")));
         mvc.perform(submit(TRANSLATION).param("title", "No revision"))
                 .andExpect(status().isOk()).andExpect(content().string(containsString("Reload the page")));
-        verify(tours).saveTranslation(3, TourLanguage.EN, "old",
-                new TranslationCopy("Unsaved copy", "", "", "", ""), Map.of(), Map.of(), null, Map.of());
+        verify(tours).saveLanguageEdition(3, TourLanguage.EN, "old",
+                new LanguageEditionCopy("Unsaved copy", "", "", "", ""), Map.of(), Map.of(), null, Map.of());
         verifyNoMoreInteractions(tours);
     }
 
     @Test
     void shouldRenderMissingPublicationFieldsAndAllowPublishAndWithdraw() throws Exception {
-        var draft = new TranslationValues(TranslationStatus.DRAFT, new TranslationCopy("Walking", "", "", "", ""));
-        when(queries.translation(3, TourLanguage.EN)).thenReturn(Optional.of(draft));
-        when(tours.transitionTranslation(3, TourLanguage.EN, copyRevision(Optional.of(draft)), true)).thenThrow(
+        var draft = new LanguageEditionValues(LanguageEditionStatus.DRAFT, new LanguageEditionCopy("Walking", "", "", "", ""));
+        when(queries.languageEdition(3, TourLanguage.EN)).thenReturn(Optional.of(draft));
+        when(tours.transitionLanguageEdition(3, TourLanguage.EN, copyRevision(Optional.of(draft)), true)).thenThrow(
                 new CatalogEditException(REQUIRED_FOR_PUBLICATION, "summary", "countries"));
         mvc.perform(submit(TRANSLATION + "/publish").param("revision", revision(TRANSLATION)))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Complete these fields")))
                 .andExpect(content().string(containsString("Countries")));
-        var copy = new TranslationCopy("Walking", "Summary", "Families", "Picnic", "Trail");
-        var complete = new TranslationValues(TranslationStatus.DRAFT, copy);
-        when(queries.translation(3, TourLanguage.EN)).thenReturn(Optional.of(complete));
+        var copy = new LanguageEditionCopy("Walking", "Summary", "Families", "Picnic", "Trail");
+        var complete = new LanguageEditionValues(LanguageEditionStatus.DRAFT, copy);
+        when(queries.languageEdition(3, TourLanguage.EN)).thenReturn(Optional.of(complete));
         mvc.perform(submit(TRANSLATION + "/publish").param("revision", revision(TRANSLATION)))
                 .andExpect(redirectedUrl(TRANSLATION));
-        verify(tours).transitionTranslation(3, TourLanguage.EN, copyRevision(Optional.of(complete)), true);
-        var published = new TranslationValues(TranslationStatus.PUBLISHED, copy);
-        when(queries.translation(3, TourLanguage.EN)).thenReturn(Optional.of(published));
+        verify(tours).transitionLanguageEdition(3, TourLanguage.EN, copyRevision(Optional.of(complete)), true);
+        var published = new LanguageEditionValues(LanguageEditionStatus.PUBLISHED, copy);
+        when(queries.languageEdition(3, TourLanguage.EN)).thenReturn(Optional.of(published));
         mvc.perform(submit(TRANSLATION + "/withdraw").param("revision", revision(TRANSLATION)))
                 .andExpect(redirectedUrl(TRANSLATION));
-        verify(tours).transitionTranslation(3, TourLanguage.EN, copyRevision(Optional.of(published)), false);
+        verify(tours).transitionLanguageEdition(3, TourLanguage.EN, copyRevision(Optional.of(published)), false);
     }
 
     @Test

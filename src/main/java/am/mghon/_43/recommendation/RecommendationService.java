@@ -19,22 +19,22 @@ import java.util.stream.Collectors;
 @Service
 @Transactional(readOnly = true)
 public class RecommendationService {
-    private final TourTranslationRepository translations;
+    private final TourLanguageEditionRepository languageEditions;
     private final QuestionnaireScoringWeightRepository scoringWeights;
     private final TagRepository tags;
     private final CatalogPricing pricing;
     private final LevelAScoringEngine scoring = new LevelAScoringEngine();
 
-    public RecommendationService(TourTranslationRepository translations,
+    public RecommendationService(TourLanguageEditionRepository languageEditions,
                                  QuestionnaireScoringWeightRepository scoringWeights,
                                  TagRepository tags, CatalogPricing pricing) {
-        this.translations = translations;
+        this.languageEditions = languageEditions;
         this.scoringWeights = scoringWeights;
         this.tags = tags;
         this.pricing = pricing;
     }
 
-    private static Candidate candidate(TourTranslation translation) {
+    private static Candidate candidate(TourLanguageEdition translation) {
         var template = translation.template();
         var keys = template.tags().stream()
                 .filter(tag -> tag.category() != null)
@@ -71,8 +71,8 @@ public class RecommendationService {
 
     public Match match(TravelerProfile profile, Locale locale, LocalDate departureDate, YearMonth preferredMonth) {
         var language = TourLanguage.fromLocale(locale);
-        var published = translations.findByLanguageAndStatusAndTemplateCountriesIsNotEmpty(
-                language, TranslationStatus.PUBLISHED);
+        var published = languageEditions.findByLanguageAndStatusAndTemplateCountriesIsNotEmpty(
+                language, LanguageEditionStatus.PUBLISHED);
         var translationsById = published.stream()
                 .collect(Collectors.toMap(tour -> tour.template().id(), Function.identity()));
         var candidates = published.stream().map(RecommendationService::candidate).toList();
@@ -113,8 +113,8 @@ public class RecommendationService {
     }
 
     public boolean remainEligible(TravelerProfile profile, TourLanguage language, List<Recommendation> shortlist) {
-        return shortlist.stream().allMatch(result -> translations
-                .findByTemplateIdAndLanguageAndStatusAndTemplateCountriesIsNotEmpty(result.templateId(), language, TranslationStatus.PUBLISHED)
+        return shortlist.stream().allMatch(result -> languageEditions
+                .findByTemplateIdAndLanguageAndStatusAndTemplateCountriesIsNotEmpty(result.templateId(), language, LanguageEditionStatus.PUBLISHED)
                 .filter(translation -> matchesGeography(translation.template(), profile.requestedTarget()))
                 .isPresent());
     }

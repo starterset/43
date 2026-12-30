@@ -1,6 +1,6 @@
 package am.mghon._43.media;
 
-import am.mghon._43.catalog.TourTranslationRepository;
+import am.mghon._43.catalog.TourLanguageEditionRepository;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -12,7 +12,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class CoverResolverTests {
-    private final TourTranslationRepository translations = mock(TourTranslationRepository.class);
+    private final TourLanguageEditionRepository translations = mock(TourLanguageEditionRepository.class);
     private final MediaVariantRepository variants = mock(MediaVariantRepository.class);
     private final CoverResolver resolver = new CoverResolver(translations, variants);
 
@@ -37,11 +37,11 @@ class CoverResolverTests {
         var kinds = List.of(MediaVariantKind.DETAIL);
         when(variants.findTourCoverVariants(tourIds, MediaImage.Role.COVER, kinds)).thenReturn(List.of(explicit));
         when(translations.findTourCoverCandidates(tourIds)).thenReturn(List.of(
-                new TourTranslationRepository.CountryCoverCandidate(1, 20),
-                new TourTranslationRepository.CountryCoverCandidate(2, 10),
-                new TourTranslationRepository.CountryCoverCandidate(2, 20),
-                new TourTranslationRepository.CountryCoverCandidate(2, 30),
-                new TourTranslationRepository.CountryCoverCandidate(3, 10)));
+                new TourLanguageEditionRepository.CountryCoverCandidate(1, 20),
+                new TourLanguageEditionRepository.CountryCoverCandidate(2, 10),
+                new TourLanguageEditionRepository.CountryCoverCandidate(2, 20),
+                new TourLanguageEditionRepository.CountryCoverCandidate(2, 30),
+                new TourLanguageEditionRepository.CountryCoverCandidate(3, 10)));
         when(variants.findCountryCoverVariants(List.of(20L, 10L, 30L), MediaImage.Role.COVER, kinds))
                 .thenReturn(List.of(later, fallback));
 

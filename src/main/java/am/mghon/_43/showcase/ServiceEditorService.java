@@ -2,7 +2,7 @@ package am.mghon._43.showcase;
 
 import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.TourLanguage;
-import am.mghon._43.catalog.TranslationStatus;
+import am.mghon._43.catalog.LanguageEditionStatus;
 import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.LanguageEditionSummary;
 import am.mghon._43.foundation.RichText;
@@ -29,26 +29,26 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.util.*;
 
 import static am.mghon._43.catalog.CatalogEditException.Code.*;
-import static am.mghon._43.catalog.TranslationStatus.*;
+import static am.mghon._43.catalog.LanguageEditionStatus.*;
 import static am.mghon._43.foundation.EditorRevision.revision;
 import static am.mghon._43.media.MediaService.CoverOwner.SERVICE;
 
 @Service
 public class ServiceEditorService {
     private final ServiceTemplateRepository templates;
-    private final ServiceTranslationRepository translations;
+    private final ServiceLanguageEditionRepository languageEditions;
     private final InquiryRepository inquiries;
     private final StaffAccountRepository staffAccounts;
     private final MediaService media;
     private final InlineImageService inlineImages;
     private final TransactionOperations writeTx;
 
-    ServiceEditorService(ServiceTemplateRepository templates, ServiceTranslationRepository translations,
+    ServiceEditorService(ServiceTemplateRepository templates, ServiceLanguageEditionRepository languageEditions,
                          InquiryRepository inquiries, StaffAccountRepository staffAccounts,
                          MediaService media, InlineImageService inlineImages,
                          ObjectProvider<PlatformTransactionManager> transactionManager) {
         this.templates = templates;
-        this.translations = translations;
+        this.languageEditions = languageEditions;
         this.inquiries = inquiries;
         this.staffAccounts = staffAccounts;
         this.media = media;
@@ -57,7 +57,7 @@ public class ServiceEditorService {
         this.writeTx = manager == null ? TransactionOperations.withoutTransaction() : new TransactionTemplate(manager);
     }
 
-    static String translationRevision(Optional<TranslationValues> values) {
+    static String languageEditionRevision(Optional<LanguageEditionValues> values) {
         return values.map(value -> {
             Copy copy = value.copy();
             return revision(value.status(), Optional.ofNullable(copy.title()), Optional.ofNullable(copy.summary()),
@@ -65,12 +65,12 @@ public class ServiceEditorService {
         }).orElseGet(() -> revision());
     }
 
-    String translationRevision(long id, Optional<TranslationValues> values) {
-        return translationRevision(id, values, media.bodyRevision(SERVICE, id));
+    String languageEditionRevision(long id, Optional<LanguageEditionValues> values) {
+        return languageEditionRevision(id, values, media.bodyRevision(SERVICE, id));
     }
 
-    private String translationRevision(long id, Optional<TranslationValues> values, String bodyRevision) {
-        return InlineImageService.withBodyRevision(translationRevision(values), bodyRevision);
+    private String languageEditionRevision(long id, Optional<LanguageEditionValues> values, String bodyRevision) {
+        return InlineImageService.withBodyRevision(languageEditionRevision(values), bodyRevision);
     }
 
     private static void requireOriginal(String original, String current) {
@@ -105,22 +105,22 @@ public class ServiceEditorService {
         return value == null || value.isBlank();
     }
 
-    private static String resolveTitle(ServiceTemplate template, List<ServiceTranslation> allTranslations,
+    private static String resolveTitle(ServiceTemplate template, List<ServiceLanguageEdition> allLanguageEditions,
                                        TourLanguage language) {
-        return allTranslations.stream()
+        return allLanguageEditions.stream()
                 .filter(translation -> translation.language() == language && !blank(translation.title()))
-                .map(ServiceTranslation::title)
+                .map(ServiceLanguageEdition::title)
                 .findFirst()
-                .orElseGet(() -> allTranslations.stream()
+                .orElseGet(() -> allLanguageEditions.stream()
                         .filter(translation -> !blank(translation.title()))
                         .min(Comparator.comparing(translation -> translation.language().name()))
-                        .map(ServiceTranslation::title)
+                        .map(ServiceLanguageEdition::title)
                         .orElse(template.serviceKey()));
     }
 
-    private static String wholeObjectRevision(ServiceTemplate template, List<ServiceTranslation> allTranslations,
+    private static String wholeObjectRevision(ServiceTemplate template, List<ServiceLanguageEdition> allLanguageEditions,
                                               CoverState cover) {
-        List<Object> translationSnapshots = allTranslations.stream()
+        List<Object> languageEditionSnapshots = allLanguageEditions.stream()
                 .sorted(Comparator.comparing(translation -> translation.language().name()))
                 .map(translation -> (Object) Arrays.asList(
                         translation.language(),
@@ -135,7 +135,7 @@ public class ServiceEditorService {
                 template.serviceKey(),
                 template.displayOrder(),
                 template.createdBy() == null ? null : template.createdBy().id(),
-                translationSnapshots, cover.revision());
+                languageEditionSnapshots, cover.revision());
     }
 
     @Transactional(readOnly = true)
@@ -160,24 +160,24 @@ public class ServiceEditorService {
     }
 
     @Transactional(readOnly = true)
-    Optional<TranslationValues> translation(long id, TourLanguage language) {
+    Optional<LanguageEditionValues> languageEdition(long id, TourLanguage language) {
         template(id);
-        return currentTranslation(id, language).map(TranslationValues::from);
+        return currentLanguageEdition(id, language).map(LanguageEditionValues::from);
     }
 
-    private static List<TourLanguage> publishedLanguages(List<ServiceTranslation> allTranslations) {
-        return allTranslations.stream().filter(translation -> translation.status() == PUBLISHED)
-                .map(ServiceTranslation::language).toList();
+    private static List<TourLanguage> publishedLanguages(List<ServiceLanguageEdition> allLanguageEditions) {
+        return allLanguageEditions.stream().filter(translation -> translation.status() == PUBLISHED)
+                .map(ServiceLanguageEdition::language).toList();
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     SharedPreview sharedPreview(long id) {
         var template = template(id);
-        var allTranslations = translations.findByTemplateIdOrderByLanguageAsc(id);
-        var cover = media.coverState(SERVICE, id, publishedLanguages(allTranslations));
-        var editions = LanguageEditionSummary.build(allTranslations, ServiceTranslation::language,
-                ServiceTranslation::status, ServiceTranslation::title);
-        return new SharedPreview(template, wholeObjectRevision(template, allTranslations, cover), cover, editions);
+        var allLanguageEditions = languageEditions.findByTemplateIdOrderByLanguageAsc(id);
+        var cover = media.coverState(SERVICE, id, publishedLanguages(allLanguageEditions));
+        var editions = LanguageEditionSummary.build(allLanguageEditions, ServiceLanguageEdition::language,
+                ServiceLanguageEdition::status, ServiceLanguageEdition::title);
+        return new SharedPreview(template, wholeObjectRevision(template, allLanguageEditions, cover), cover, editions);
     }
 
     @Transactional
@@ -206,9 +206,9 @@ public class ServiceEditorService {
     @Transactional
     void updateShared(long id, String original, int order, CoverChange change) {
         ServiceTemplate template = lockTemplate(id);
-        var allTranslations = translations.findByTemplateIdOrderByLanguageAsc(id);
-        var published = publishedLanguages(allTranslations);
-        requireOriginal(original, wholeObjectRevision(template, allTranslations, media.coverState(SERVICE, id, published)));
+        var allLanguageEditions = languageEditions.findByTemplateIdOrderByLanguageAsc(id);
+        var published = publishedLanguages(allLanguageEditions);
+        requireOriginal(original, wholeObjectRevision(template, allLanguageEditions, media.coverState(SERVICE, id, published)));
         media.changeCover(SERVICE, id, published, change);
         template.changeDisplayOrder(order);
     }
@@ -216,40 +216,40 @@ public class ServiceEditorService {
     @Transactional(readOnly = true)
     DeletePreview deletePreview(long id, TourLanguage language) {
         ServiceTemplate template = templates.findById(id).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
-        List<ServiceTranslation> allTranslations = translations.findByTemplateIdOrderByLanguageAsc(id);
+        List<ServiceLanguageEdition> allLanguageEditions = languageEditions.findByTemplateIdOrderByLanguageAsc(id);
         String creatorLogin = template.createdBy() == null ? null : template.createdBy().login();
         List<String> dependencies = inquiries.existsByServiceId(id) ? List.of("inquiries") : List.of();
-        var published = publishedLanguages(allTranslations);
-        return new DeletePreview(id, resolveTitle(template, allTranslations, language), creatorLogin,
-                wholeObjectRevision(template, allTranslations, media.coverState(SERVICE, id, List.of())), dependencies, published);
+        var published = publishedLanguages(allLanguageEditions);
+        return new DeletePreview(id, resolveTitle(template, allLanguageEditions, language), creatorLogin,
+                wholeObjectRevision(template, allLanguageEditions, media.coverState(SERVICE, id, List.of())), dependencies, published);
     }
 
     @Transactional
-    void saveTranslation(long id, TourLanguage language, String original, Copy copy) {
-        saveTranslation(id, language, original, copy, Map.of(), Map.of());
+    void saveLanguageEdition(long id, TourLanguage language, String original, Copy copy) {
+        saveLanguageEdition(id, language, original, copy, Map.of(), Map.of());
     }
 
     @Transactional
-    void saveTranslation(long id, TourLanguage language, String original, Copy copy,
+    void saveLanguageEdition(long id, TourLanguage language, String original, Copy copy,
                          Map<UUID, String> altTexts, Map<UUID, String> captions) {
-        saveTranslation(id, language, original, copy, altTexts, captions, null, Map.of());
+        saveLanguageEdition(id, language, original, copy, altTexts, captions, null, Map.of());
     }
 
     @Transactional
-    void saveTranslation(long id, TourLanguage language, String original, Copy copy,
+    void saveLanguageEdition(long id, TourLanguage language, String original, Copy copy,
                          Map<UUID, String> altTexts, Map<UUID, String> submittedCaptions,
                          InlineCaptionConflicts.State captionConflicts, Map<UUID, String> captionChoices) {
         ServiceTemplate template = lockTemplate(id);
-        var current = currentTranslation(id, language);
-        var currentValues = current.map(TranslationValues::from);
-        String currentRevision = translationRevision(id, currentValues);
+        var current = currentLanguageEdition(id, language);
+        var currentValues = current.map(LanguageEditionValues::from);
+        String currentRevision = languageEditionRevision(id, currentValues);
         Map<UUID, String> captions = submittedCaptions;
         if (captionConflicts == null) {
             requireOriginal(original, currentRevision);
         } else {
             String normalizedBodyRevision = media.bodyRevision(SERVICE, id,
                     inlineImages.captionOverrides(SERVICE, id, captionConflicts, language));
-            String normalizedRevision = translationRevision(id, currentValues, normalizedBodyRevision);
+            String normalizedRevision = languageEditionRevision(id, currentValues, normalizedBodyRevision);
             captions = inlineImages.resolveCaptionConflicts(SERVICE, id, language, original, currentRevision,
                     normalizedBodyRevision, normalizedRevision, captionConflicts, submittedCaptions, captionChoices);
         }
@@ -258,13 +258,13 @@ public class ServiceEditorService {
         inlineImages.validateBody(SERVICE, id, language, parsedDescription.imageIds(), altTexts, captions,
                 current.map(translation -> translation.status() == PUBLISHED).orElse(false), "description");
         if (current.isEmpty()) {
-            translations.save(new ServiceTranslation(template, language, copy.title(), copy.summary(),
+            languageEditions.save(new ServiceLanguageEdition(template, language, copy.title(), copy.summary(),
                     copy.description(), copy.callToAction()));
             inlineImages.saveBodyText(SERVICE, id, language, altTexts, captions, "description");
             return;
         }
 
-        ServiceTranslation translation = current.orElseThrow();
+        ServiceLanguageEdition translation = current.orElseThrow();
         if (translation.status() == PUBLISHED) {
             validatePublication(template, copy);
         }
@@ -273,14 +273,14 @@ public class ServiceEditorService {
     }
 
     @Transactional
-    void transition(long id, TourLanguage language, String original, TranslationStatus target) {
+    void transition(long id, TourLanguage language, String original, LanguageEditionStatus target) {
         ServiceTemplate template = lockTemplate(id);
-        var current = currentTranslation(id, language);
-        requireOriginal(original, translationRevision(id, current.map(TranslationValues::from)));
-        ServiceTranslation translation = current.orElseThrow(() -> new CatalogEditException(INVALID_TRANSITION));
-        TranslationStatus status = translation.status();
+        var current = currentLanguageEdition(id, language);
+        requireOriginal(original, languageEditionRevision(id, current.map(LanguageEditionValues::from)));
+        ServiceLanguageEdition translation = current.orElseThrow(() -> new CatalogEditException(INVALID_TRANSITION));
+        LanguageEditionStatus status = translation.status();
         if (target == PUBLISHED && (status == DRAFT || status == WITHDRAWN)) {
-            Copy copy = TranslationValues.from(translation).copy();
+            Copy copy = LanguageEditionValues.from(translation).copy();
             var parsedDescription = validateMarkers(copy);
             inlineImages.validateBody(SERVICE, id, language, parsedDescription.imageIds(), Map.of(), Map.of(),
                     true, "description");
@@ -295,8 +295,8 @@ public class ServiceEditorService {
         try {
             writeTx.executeWithoutResult(status -> {
                 ServiceTemplate template = lockTemplate(id);
-                List<ServiceTranslation> allTranslations = translations.findByTemplateIdOrderByLanguageAsc(id);
-                requireOriginal(submittedRevision, wholeObjectRevision(template, allTranslations, media.coverState(SERVICE, id, List.of())));
+                List<ServiceLanguageEdition> allLanguageEditions = languageEditions.findByTemplateIdOrderByLanguageAsc(id);
+                requireOriginal(submittedRevision, wholeObjectRevision(template, allLanguageEditions, media.coverState(SERVICE, id, List.of())));
                 if (inquiries.existsByServiceId(id)) {
                     throw new CatalogEditException(DELETE_BLOCKED, "inquiries");
                 }
@@ -324,8 +324,8 @@ public class ServiceEditorService {
                 .orElseThrow(() -> new IllegalStateException("Authenticated staff account not found: " + creatorLogin));
     }
 
-    private Optional<ServiceTranslation> currentTranslation(long id, TourLanguage language) {
-        return translations.findByTemplateIdAndLanguage(id, language);
+    private Optional<ServiceLanguageEdition> currentLanguageEdition(long id, TourLanguage language) {
+        return languageEditions.findByTemplateIdAndLanguage(id, language);
     }
 
     private static ImageMarkers.Parsed validateMarkers(Copy copy) {
@@ -347,19 +347,19 @@ public class ServiceEditorService {
                                 UUID imageId, String confirmation, Map<String, String> submittedFields,
                                 Map<UUID, String> captions) {
         lockTemplate(id);
-        var values = currentTranslation(id, language).map(TranslationValues::from);
-        String currentRevision = translationRevision(id, values);
+        var values = currentLanguageEdition(id, language).map(LanguageEditionValues::from);
+        String currentRevision = languageEditionRevision(id, values);
         requireOriginal(original, currentRevision);
         return inlineImages.manageGallery(SERVICE, id, language, action, imageId, confirmation, currentRevision,
-                submittedFields, captions, () -> translations.findByTemplateIdOrderByLanguageAsc(id).stream()
+                submittedFields, captions, () -> languageEditions.findByTemplateIdOrderByLanguageAsc(id).stream()
                         .map(translation -> new GalleryField(translation.language(), "description", translation.description()))
                         .toList(),
-                () -> translationRevision(id, values));
+                () -> languageEditionRevision(id, values));
     }
 
     @Transactional(readOnly = true)
     List<GalleryField> publishedBodyFields(long id) {
-        return translations.findByTemplateIdOrderByLanguageAsc(id).stream()
+        return languageEditions.findByTemplateIdOrderByLanguageAsc(id).stream()
                 .filter(translation -> translation.status() == PUBLISHED)
                 .map(translation -> new GalleryField(translation.language(), "description", translation.description()))
                 .toList();
@@ -371,11 +371,11 @@ public class ServiceEditorService {
                                                               PreparedImage prepared,
                                                               Map<TourLanguage, BodyReplacementForm.ReviewText> review) {
         lockTemplate(id);
-        var current = currentTranslation(id, language).map(TranslationValues::from);
-        requireOriginal(original, translationRevision(id, current));
+        var current = currentLanguageEdition(id, language).map(LanguageEditionValues::from);
+        requireOriginal(original, languageEditionRevision(id, current));
         var commit = inlineImages.replaceBodyImage(SERVICE, id, imageId, expectedContextRevision, prepared,
                 review, publishedBodyFields(id));
-        return new InlineImageService.BodyReplacementResult(translationRevision(id, current), commit);
+        return new InlineImageService.BodyReplacementResult(languageEditionRevision(id, current), commit);
     }
 
     private ServiceTemplate lockTemplate(long id) {
@@ -396,9 +396,9 @@ public class ServiceEditorService {
         }
     }
 
-    record TranslationValues(TranslationStatus status, Copy copy) {
-        static TranslationValues from(ServiceTranslation translation) {
-            return new TranslationValues(translation.status(), new Copy(translation.title(), translation.summary(),
+    record LanguageEditionValues(LanguageEditionStatus status, Copy copy) {
+        static LanguageEditionValues from(ServiceLanguageEdition translation) {
+            return new LanguageEditionValues(translation.status(), new Copy(translation.title(), translation.summary(),
                     translation.description(), translation.callToAction()));
         }
     }

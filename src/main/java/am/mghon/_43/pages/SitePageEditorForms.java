@@ -15,12 +15,12 @@ final class SitePageEditorForms {
         }
     }
 
-    record Translation(String title, String curators, String selection, String intro, String address, String hours,
+    record LanguageEditionForm(String title, String curators, String selection, String intro, String address, String hours,
                        @NotBlank(message = "{editor.validation.required}") String revision) {
-        SitePageTranslation.Copy copy(String key) {
+        SitePageLanguageEdition.Copy copy(String key) {
             return ABOUT.equals(key)
-                    ? new SitePageTranslation.Copy(title, curators, selection, null, null, null)
-                    : new SitePageTranslation.Copy(title, null, null, intro, address, hours);
+                    ? new SitePageLanguageEdition.Copy(title, curators, selection, null, null, null)
+                    : new SitePageLanguageEdition.Copy(title, null, null, intro, address, hours);
         }
     }
 

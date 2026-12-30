@@ -60,7 +60,7 @@ class DestinationEditorTests {
     @Autowired
     TourTemplateRepository tours;
     @Autowired
-    TourTranslationRepository translations;
+    TourLanguageEditionRepository translations;
     @Autowired
     CountryRepository countries;
     @Autowired
@@ -494,7 +494,7 @@ class DestinationEditorTests {
 
         // Drafts may clear their last assigned country.
         var draftTour = tours.save(new TourTemplate(TourPace.RELAXED, Set.of(), Set.of()));
-        translations.save(CatalogFixtures.translation(draftTour, TourLanguage.EN, TranslationStatus.DRAFT, "Draft Tour"));
+        translations.save(CatalogFixtures.languageEdition(draftTour, TourLanguage.EN, LanguageEditionStatus.DRAFT, "Draft Tour"));
         String draftAssign = assignmentPath(draftTour.id());
         mvc.perform(post(draftAssign).param("revision", revision(draftAssign))
                         .param("countryIds", publicId(armenia).toString())
@@ -796,7 +796,7 @@ class DestinationEditorTests {
 
     private long publish(String title) {
         var tour = tours.save(new TourTemplate(TourPace.RELAXED, Set.of(), Set.of()));
-        translations.save(CatalogFixtures.translation(tour, TourLanguage.EN, TranslationStatus.PUBLISHED, title));
+        translations.save(CatalogFixtures.languageEdition(tour, TourLanguage.EN, LanguageEditionStatus.PUBLISHED, title));
         return tour.id();
     }
 }

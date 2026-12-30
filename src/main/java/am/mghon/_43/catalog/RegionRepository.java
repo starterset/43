@@ -32,23 +32,23 @@ public interface RegionRepository extends JpaRepository<Region, Long> {
             """)
     List<DestinationEditorService.DestinationRow> editorRegions();
 
-    List<Region> findDistinctByCountriesTemplatesTranslationsLanguageAndCountriesTemplatesTranslationsStatusOrderByDisplayOrderAscIdAsc(
-            TourLanguage language, TranslationStatus status);
+    List<Region> findDistinctByCountriesTemplatesLanguageEditionsLanguageAndCountriesTemplatesLanguageEditionsStatusOrderByDisplayOrderAscIdAsc(
+            TourLanguage language, LanguageEditionStatus status);
 
     default List<Region> findPublished(TourLanguage language) {
-        return findDistinctByCountriesTemplatesTranslationsLanguageAndCountriesTemplatesTranslationsStatusOrderByDisplayOrderAscIdAsc(
-                language, TranslationStatus.PUBLISHED);
+        return findDistinctByCountriesTemplatesLanguageEditionsLanguageAndCountriesTemplatesLanguageEditionsStatusOrderByDisplayOrderAscIdAsc(
+                language, LanguageEditionStatus.PUBLISHED);
     }
 
     @Query("""
             select distinct d.id as internalId, d.publicId as publicId, d.names as names, d.displayOrder as displayOrder,
                    d.cover.width as width, d.cover.height as height
-            from Region d join d.countries c join c.templates template join template.translations t
+            from Region d join d.countries c join c.templates template join template.languageEditions t
             where t.language = :language and t.status = :status
             order by d.displayOrder, d.id
             """)
     List<Tile> findPublishedTiles(
-            @Param("language") TourLanguage language, @Param("status") TranslationStatus status);
+            @Param("language") TourLanguage language, @Param("status") LanguageEditionStatus status);
 
     interface Tile {
         long getInternalId();

@@ -23,7 +23,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 
-import static am.mghon._43.catalog.CatalogFixtures.translation;
+import static am.mghon._43.catalog.CatalogFixtures.languageEdition;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -47,7 +47,7 @@ class DestinationCatalogPersistenceTests {
     @Autowired
     TourTemplateRepository templates;
     @Autowired
-    TourTranslationRepository translations;
+    TourLanguageEditionRepository translations;
     @Autowired
     QuestionnaireFixtureLoader fixture;
     @Autowired
@@ -80,13 +80,13 @@ class DestinationCatalogPersistenceTests {
         country(domestic, "empty", 0);
 
         var regionalTour = tour(armenia, georgia);
-        translations.save(translation(regionalTour, TourLanguage.HY, TranslationStatus.PUBLISHED, "Տուր"));
-        translations.save(translation(regionalTour, TourLanguage.EN, TranslationStatus.PUBLISHED, "Regional tour"));
-        translations.save(translation(tour(armenia), TourLanguage.EN, TranslationStatus.PUBLISHED, "Second tour"));
+        translations.save(languageEdition(regionalTour, TourLanguage.HY, LanguageEditionStatus.PUBLISHED, "Տուր"));
+        translations.save(languageEdition(regionalTour, TourLanguage.EN, LanguageEditionStatus.PUBLISHED, "Regional tour"));
+        translations.save(languageEdition(tour(armenia), TourLanguage.EN, LanguageEditionStatus.PUBLISHED, "Second tour"));
         var outboundTour = tour(italy);
-        translations.save(translation(outboundTour, TourLanguage.EN, TranslationStatus.PUBLISHED, "Outbound tour"));
-        translations.save(translation(outboundTour, TourLanguage.HY, TranslationStatus.DRAFT, "Սևագիր"));
-        translations.save(translation(outboundTour, TourLanguage.RU, TranslationStatus.WITHDRAWN, "Тур"));
+        translations.save(languageEdition(outboundTour, TourLanguage.EN, LanguageEditionStatus.PUBLISHED, "Outbound tour"));
+        translations.save(languageEdition(outboundTour, TourLanguage.HY, LanguageEditionStatus.DRAFT, "Սևագիր"));
+        translations.save(languageEdition(outboundTour, TourLanguage.RU, LanguageEditionStatus.WITHDRAWN, "Тур"));
         entities.flush();
         entities.clear();
 

@@ -43,7 +43,7 @@ public class TourTemplate {
     private Set<Subregion> subregions = new HashSet<>();
 
     @OneToMany(mappedBy = "template")
-    private Set<TourTranslation> translations = new HashSet<>();
+    private Set<TourLanguageEdition> languageEditions = new HashSet<>();
 
     @ElementCollection
     @CollectionTable(name = "tour_template_season", joinColumns = @JoinColumn(name = "tour_template_id"))
@@ -127,7 +127,7 @@ public class TourTemplate {
         return Set.copyOf(suitableMonths);
     }
 
-    Set<TourTranslation> translations() {
-        return Set.copyOf(translations);
+    Set<TourLanguageEdition> languageEditions() {
+        return Set.copyOf(languageEditions);
     }
 }

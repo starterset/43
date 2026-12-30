@@ -1,6 +1,6 @@
 package am.mghon._43.media;
 
-import am.mghon._43.catalog.TourTranslationRepository;
+import am.mghon._43.catalog.TourLanguageEditionRepository;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -15,11 +15,11 @@ import java.util.stream.Collectors;
 public class CoverResolver {
     private static final List<MediaVariantKind> DETAIL_ONLY = List.of(MediaVariantKind.DETAIL);
 
-    private final TourTranslationRepository translations;
+    private final TourLanguageEditionRepository languageEditions;
     private final MediaVariantRepository variants;
 
-    public CoverResolver(TourTranslationRepository translations, MediaVariantRepository variants) {
-        this.translations = translations;
+    public CoverResolver(TourLanguageEditionRepository languageEditions, MediaVariantRepository variants) {
+        this.languageEditions = languageEditions;
         this.variants = variants;
     }
 
@@ -34,9 +34,9 @@ public class CoverResolver {
         }
 
         var explicit = byOwner(variants.findTourCoverVariants(ids, MediaImage.Role.COVER, DETAIL_ONLY));
-        var countries = translations.findTourCoverCandidates(ids);
+        var countries = languageEditions.findTourCoverCandidates(ids);
         var countryIds = countries.stream()
-                .map(TourTranslationRepository.CountryCoverCandidate::countryId).distinct().toList();
+                .map(TourLanguageEditionRepository.CountryCoverCandidate::countryId).distinct().toList();
         var countryVariants = countryIds.isEmpty() ? Map.<Long, VariantCandidate>of()
                 : byOwner(variants.findCountryCoverVariants(countryIds, MediaImage.Role.COVER, DETAIL_ONLY));
 

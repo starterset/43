@@ -15,11 +15,11 @@ public class TourOptionEditorService {
     private final TourTemplateRepository templates;
     private final TourOptionRepository options;
 
-    private final TourTranslationRepository translations;
+    private final TourLanguageEditionRepository languageEditions;
 
     public TourOptionEditorService(TourTemplateRepository templates, TourOptionRepository options,
-                                   TourTranslationRepository translations) {
-        this.translations = translations;
+                                   TourLanguageEditionRepository languageEditions) {
+        this.languageEditions = languageEditions;
         this.templates = templates;
         this.options = options;
     }
@@ -44,7 +44,7 @@ public class TourOptionEditorService {
         if (swaps.isEmpty()) {
             return List.of();
         }
-        return translations.findByTemplateIdOrderByLanguage(templateId).stream().flatMap(translation -> {
+        return languageEditions.findByTemplateIdOrderByLanguage(templateId).stream().flatMap(translation -> {
             var activities = TourItinerary.activities(translation.itinerary());
             return swaps.stream().filter(option -> !activities.containsKey(option.values().activityKey()))
                     .map(option -> new UnmappedSwap(option.optionKey(), option.values().activityKey(), translation.language()));

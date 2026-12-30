@@ -1,7 +1,7 @@
 package am.mghon._43.blog;
 
 import am.mghon._43.catalog.CatalogEditException;
-import am.mghon._43.catalog.TranslationStatus;
+import am.mghon._43.catalog.LanguageEditionStatus;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -17,7 +17,7 @@ import java.util.Optional;
 
 import static am.mghon._43.blog.BlogEditorService.*;
 import static am.mghon._43.catalog.TourLanguage.EN;
-import static am.mghon._43.catalog.TranslationStatus.*;
+import static am.mghon._43.catalog.LanguageEditionStatus.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -25,15 +25,15 @@ import static org.mockito.Mockito.when;
 
 class BlogEditorTests {
     private final BlogArticleRepository articles = mock(BlogArticleRepository.class);
-    private final BlogTranslationRepository translations = mock(BlogTranslationRepository.class);
+    private final BlogLanguageEditionRepository translations = mock(BlogLanguageEditionRepository.class);
     private final BlogEditorService editor = new BlogEditorService(articles, translations);
     private final BlogArticle article = new BlogArticle(LocalDate.of(2030, 1, 1));
 
-    private String original(BlogTranslation translation) {
+    private String original(BlogLanguageEdition translation) {
         when(articles.findForUpdateById(1L)).thenReturn(Optional.of(article));
         var current = Optional.ofNullable(translation);
         when(translations.findByArticleIdAndLanguage(1L, EN)).thenReturn(current);
-        return translationRevision(current.map(TranslationValues::from));
+        return languageEditionRevision(current.map(LanguageEditionValues::from));
     }
 
     @ParameterizedTest
@@ -41,11 +41,11 @@ class BlogEditorTests {
             "DRAFT,DRAFT,false", "DRAFT,WITHDRAWN,false", "PUBLISHED,PUBLISHED,false",
             "PUBLISHED,DRAFT,false", "WITHDRAWN,WITHDRAWN,false", "WITHDRAWN,DRAFT,false",
             ",PUBLISHED,false", ",WITHDRAWN,false"})
-    void shouldAllowOnlyPublicationWithdrawalAndRepublication(TranslationStatus from,
-                                                              TranslationStatus to, boolean allowed) {
-        BlogTranslation translation = null;
+    void shouldAllowOnlyPublicationWithdrawalAndRepublication(LanguageEditionStatus from,
+                                                              LanguageEditionStatus to, boolean allowed) {
+        BlogLanguageEdition translation = null;
         if (from != null) {
-            translation = new BlogTranslation(article, EN, "Title", "Summary", "Body");
+            translation = new BlogLanguageEdition(article, EN, "Title", "Summary", "Body");
             translation.changeStatus(from);
         }
         String revision = original(translation);
@@ -60,9 +60,9 @@ class BlogEditorTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"DRAFT", "WITHDRAWN"})
-    void shouldRejectPublishingWithoutASharedDate(TranslationStatus status) {
+    void shouldRejectPublishingWithoutASharedDate(LanguageEditionStatus status) {
         var dateless = new BlogArticle(null);
-        var translation = new BlogTranslation(dateless, EN, "Title", "Summary", "Body");
+        var translation = new BlogLanguageEdition(dateless, EN, "Title", "Summary", "Body");
         translation.changeStatus(status);
         String revision = original(translation);
         when(articles.findForUpdateById(1L)).thenReturn(Optional.of(dateless));
@@ -78,17 +78,17 @@ class BlogEditorTests {
     @Test
     void shouldRejectSavingPublishedCopyWithoutASharedDate() {
         var dateless = new BlogArticle(null);
-        var translation = new BlogTranslation(dateless, EN, "Title", "Summary", "Body");
+        var translation = new BlogLanguageEdition(dateless, EN, "Title", "Summary", "Body");
         translation.changeStatus(PUBLISHED);
         String revision = original(translation);
         when(articles.findForUpdateById(1L)).thenReturn(Optional.of(dateless));
 
-        assertThatThrownBy(() -> editor.saveTranslation(1, EN, revision, new Copy("Edited", "Summary", "Body")))
+        assertThatThrownBy(() -> editor.saveLanguageEdition(1, EN, revision, new Copy("Edited", "Summary", "Body")))
                 .isInstanceOfSatisfying(CatalogEditException.class, error -> {
                     assertThat(error.code()).isEqualTo(CatalogEditException.Code.REQUIRED_FOR_PUBLICATION);
                     assertThat(error.fields()).containsExactly("articleDate");
                 });
-        assertThat(TranslationValues.from(translation).copy()).isEqualTo(new Copy("Title", "Summary", "Body"));
+        assertThat(LanguageEditionValues.from(translation).copy()).isEqualTo(new Copy("Title", "Summary", "Body"));
     }
 
     @Test
@@ -103,7 +103,7 @@ class BlogEditorTests {
     void shouldRejectEachBlankFieldOnPublishRepublishAndPublishedSave(String blank) {
         for (Copy invalid : List.of(new Copy(blank, "Summary", "Body"), new Copy("Title", blank, "Body"),
                 new Copy("Title", "Summary", blank))) {
-            var translation = new BlogTranslation(article, EN, invalid.title(), invalid.summary(), invalid.body());
+            var translation = new BlogLanguageEdition(article, EN, invalid.title(), invalid.summary(), invalid.body());
             for (var status : List.of(DRAFT, WITHDRAWN)) {
                 translation.changeStatus(status);
                 String revision = original(translation);
@@ -114,9 +114,9 @@ class BlogEditorTests {
             translation.changeCopy("Title", "Summary", "Body");
             translation.changeStatus(PUBLISHED);
             String revision = original(translation);
-            assertThatThrownBy(() -> editor.saveTranslation(1, EN, revision, invalid))
+            assertThatThrownBy(() -> editor.saveLanguageEdition(1, EN, revision, invalid))
                     .hasMessage("REQUIRED_FOR_PUBLICATION");
-            assertThat(TranslationValues.from(translation).copy()).isEqualTo(new Copy("Title", "Summary", "Body"));
+            assertThat(LanguageEditionValues.from(translation).copy()).isEqualTo(new Copy("Title", "Summary", "Body"));
         }
     }
 
@@ -126,7 +126,7 @@ class BlogEditorTests {
         org.springframework.test.util.ReflectionTestUtils.setField(creator, "id", 10L);
         var authored = new BlogArticle(LocalDate.of(2030, 2, 1), creator);
         org.springframework.test.util.ReflectionTestUtils.setField(authored, "id", 5L);
-        var translation = new BlogTranslation(authored, EN, "Title", "Summary", "Body");
+        var translation = new BlogLanguageEdition(authored, EN, "Title", "Summary", "Body");
 
         when(articles.findById(5L)).thenReturn(Optional.of(authored));
         when(articles.findForUpdateById(5L)).thenReturn(Optional.of(authored));
@@ -162,7 +162,7 @@ class BlogEditorTests {
             "<script>alert(1)</script>"
     })
     void shouldRejectVisuallyBlankRichTextBodyOnPublishRepublishAndPublishedSave(String blankHtml) {
-        var translation = new BlogTranslation(article, EN, "Title", "Summary", blankHtml);
+        var translation = new BlogLanguageEdition(article, EN, "Title", "Summary", blankHtml);
         for (var status : List.of(DRAFT, WITHDRAWN)) {
             translation.changeStatus(status);
             String revision = original(translation);
@@ -177,7 +177,7 @@ class BlogEditorTests {
         translation.changeCopy("Title", "Summary", "<p>Published body</p>");
         translation.changeStatus(PUBLISHED);
         String revision = original(translation);
-        assertThatThrownBy(() -> editor.saveTranslation(1, EN, revision, new Copy("Title", "Summary", blankHtml)))
+        assertThatThrownBy(() -> editor.saveLanguageEdition(1, EN, revision, new Copy("Title", "Summary", blankHtml)))
                 .isInstanceOfSatisfying(CatalogEditException.class, error -> {
                     assertThat(error.code()).isEqualTo(CatalogEditException.Code.REQUIRED_FOR_PUBLICATION);
                     assertThat(error.fields()).containsExactly("body");
@@ -187,16 +187,16 @@ class BlogEditorTests {
 
     @Test
     void shouldSanitizeBodyOnSaveAndCompareRevisionAgainstCanonicalStoredValue() {
-        var translation = new BlogTranslation(article, EN, "Title", "Summary",
+        var translation = new BlogLanguageEdition(article, EN, "Title", "Summary",
                 "<p><b>Stored</b></p><script>bad()</script>");
         String canonicalRevision = original(translation);
 
-        assertThatThrownBy(() -> editor.saveTranslation(1, EN, "stale-revision",
+        assertThatThrownBy(() -> editor.saveLanguageEdition(1, EN, "stale-revision",
                 new Copy("Title", "Summary", "<p>Updated</p>")))
                 .isInstanceOfSatisfying(CatalogEditException.class,
                         error -> assertThat(error.code()).isEqualTo(CatalogEditException.Code.STALE_EDIT));
 
-        editor.saveTranslation(1, EN, canonicalRevision, new Copy(
+        editor.saveLanguageEdition(1, EN, canonicalRevision, new Copy(
                 "Title",
                 "Summary",
                 "<p><b>Bold</b> and <i>Italic</i> <a href=\"javascript:alert(1)\">Bad</a> "

@@ -1623,7 +1623,7 @@ class InquiryIntegrationTests {
         assertThat(originalPage.indexOf("-15,000 AMD")).isLessThan(originalPage.indexOf("+7,002 AMD"));
 
         new TransactionTemplate(transactions).executeWithoutResult(tx -> {
-            entityManager.createQuery("update TourTranslation set title = :title where template.id = :id")
+            entityManager.createQuery("update TourLanguageEdition set title = :title where template.id = :id")
                     .setParameter("title", "Revised spring hike").setParameter("id", tourId).executeUpdate();
             entityManager.createQuery("update QuestionnaireScoringWeight set weight = :weight where tagKey = :key")
                     .setParameter("weight", BigDecimal.valueOf(9)).setParameter("key", weightKey).executeUpdate();
@@ -1761,7 +1761,7 @@ class InquiryIntegrationTests {
         try {
             new TransactionTemplate(transactions).executeWithoutResult(tx -> {
                 entityManager.createQuery("""
-                        update TourTranslation set title = 'New title', itinerary = 'New itinerary' where template.id = :id
+                        update TourLanguageEdition set title = 'New title', itinerary = 'New itinerary' where template.id = :id
                         """).setParameter("id", tour).executeUpdate();
                 entityManager.createQuery("update SeasonalRate set amountAmd = 175000 where template.id = :id")
                         .setParameter("id", tour).executeUpdate();
@@ -2194,7 +2194,7 @@ class InquiryIntegrationTests {
             var tour = new TourTemplate(TourPace.RELAXED, Set.of(tag), Set.of());
             tour.assignCountries(Set.of(country));
             entityManager.persist(tour);
-            entityManager.persist(new TourTranslation(tour, TourLanguage.EN, TranslationStatus.PUBLISHED,
+            entityManager.persist(new TourLanguageEdition(tour, TourLanguage.EN, LanguageEditionStatus.PUBLISHED,
                     "Heritage route", "Summary", "Travelers", "Picnic",
                     "<p>Day 1: <em>[[forest</em>-trail|Forest trail]]</p>"));
             entityManager.persist(new SeasonalRate(tour, LocalDate.of(2027, 5, 1), LocalDate.of(2027, 5, 31), 100000));
@@ -2288,7 +2288,7 @@ class InquiryIntegrationTests {
             // Commit an editorial revision between the submission's title and price reads.
             try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
                 executor.submit(() -> new TransactionTemplate(transactions).executeWithoutResult(tx -> {
-                    entityManager.createQuery("update TourTranslation set title = :title where template.id = :id")
+                    entityManager.createQuery("update TourLanguageEdition set title = :title where template.id = :id")
                             .setParameter("title", "New title").setParameter("id", tour).executeUpdate();
                     updatePrice(rate.id(), 90000);
                 })).get(10, TimeUnit.SECONDS);
@@ -2319,8 +2319,8 @@ class InquiryIntegrationTests {
                 .andReturn().getResponse().getContentAsString();
         updatePrice(rate.id(), 90000);
         new TransactionTemplate(transactions).executeWithoutResult(tx -> entityManager.createQuery("""
-                        update TourTranslation set status = :status, title = :title where template.id = :tour
-                        """).setParameter("status", TranslationStatus.WITHDRAWN)
+                        update TourLanguageEdition set status = :status, title = :title where template.id = :tour
+                        """).setParameter("status", LanguageEditionStatus.WITHDRAWN)
                 .setParameter("title", "New title").setParameter("tour", tour).executeUpdate());
         clearInvocations(catalog, pricing);
         mvc.perform(packageRequest(key, tour, "ru").param("preferredMonth", "2027-05"))
@@ -2356,7 +2356,7 @@ class InquiryIntegrationTests {
     void shouldRejectDraftTranslationEvenWhenAnotherLanguageIsPublished() throws Exception {
         var tour = publishedPackage().template();
         new TransactionTemplate(transactions).executeWithoutResult(tx -> entityManager.persist(
-                new TourTranslation(tour, TourLanguage.RU, TranslationStatus.DRAFT, "Черновик",
+                new TourLanguageEdition(tour, TourLanguage.RU, LanguageEditionStatus.DRAFT, "Черновик",
                         "Summary", "Hikers", "Picnic", "Day 1: [[forest-trail|Forest trail]]")));
         mvc.perform(packageRequest(keys.issue(), tour.id(), "ru").param("preferredMonth", "2027-05"))
                 .andExpect(status().isBadRequest())
@@ -2428,7 +2428,7 @@ class InquiryIntegrationTests {
             var details = new TourEditorService.TemplateDetails(TourPace.RELAXED, Set.of(), featured);
             var tour = entityManager.find(TourTemplate.class, tourEditor.createTemplate(details));
             tour.assignCountries(Set.of(country));
-            entityManager.persist(new TourTranslation(tour, TourLanguage.EN, TranslationStatus.PUBLISHED,
+            entityManager.persist(new TourLanguageEdition(tour, TourLanguage.EN, LanguageEditionStatus.PUBLISHED,
                     "Spring hike", "Summary", "Hikers", "Picnic", "Day 1: [[forest-trail|Forest trail]]"));
             var rate = new SeasonalRate(tour, LocalDate.of(2027, 5, 1), LocalDate.of(2027, 5, 31), 150000);
             entityManager.persist(rate);
@@ -3268,8 +3268,8 @@ class InquiryIntegrationTests {
 
         long multiTour = heritagePackage(armenia, georgia);
         new TransactionTemplate(transactions).executeWithoutResult(tx -> entityManager.persist(
-                new TourTranslation(entityManager.getReference(TourTemplate.class, multiTour),
-                        TourLanguage.RU, TranslationStatus.PUBLISHED, "Маршрут наследия",
+                new TourLanguageEdition(entityManager.getReference(TourTemplate.class, multiTour),
+                        TourLanguage.RU, LanguageEditionStatus.PUBLISHED, "Маршрут наследия",
                         "Summary", "Travelers", "Picnic", "Day 1: [[forest-trail|Forest trail]]")));
         options.create(multiTour, "lake", new TourOption.Values(
                 TourOption.Kind.EXTRA, null, "Լիճ", "Lake excursion", "Озеро", 5000));
@@ -3532,7 +3532,7 @@ class InquiryIntegrationTests {
             var tour = new TourTemplate(TourPace.RELAXED, tags, Set.of());
             tour.assignCountries(Set.of(assigned));
             entityManager.persist(tour);
-            entityManager.persist(new TourTranslation(tour, TourLanguage.EN, TranslationStatus.PUBLISHED,
+            entityManager.persist(new TourLanguageEdition(tour, TourLanguage.EN, LanguageEditionStatus.PUBLISHED,
                     "Heritage package " + String.join("-", Arrays.stream(assigned).map(Country::countryKey).toList()),
                     "Summary", "Travelers", "Picnic", "Day 1: [[forest-trail|Forest trail]]"));
             entityManager.persist(new SeasonalRate(tour, LocalDate.of(2027, 5, 1), LocalDate.of(2027, 5, 31), 100000));

@@ -1,12 +1,12 @@
 package am.mghon._43.showcase;
 
 import am.mghon._43.catalog.TourLanguage;
-import am.mghon._43.catalog.TranslationStatus;
+import am.mghon._43.catalog.LanguageEditionStatus;
 import jakarta.persistence.*;
 
 @Entity
 @Table(name = "service_translation")
-class ServiceTranslation {
+class ServiceLanguageEdition {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -21,17 +21,17 @@ class ServiceTranslation {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 9)
-    private TranslationStatus status = TranslationStatus.DRAFT;
+    private LanguageEditionStatus status = LanguageEditionStatus.DRAFT;
 
     private String title;
     private String summary;
     private String description;
     private String callToAction;
 
-    protected ServiceTranslation() {
+    protected ServiceLanguageEdition() {
     }
 
-    ServiceTranslation(ServiceTemplate template, TourLanguage language, String title, String summary,
+    ServiceLanguageEdition(ServiceTemplate template, TourLanguage language, String title, String summary,
                        String description, String callToAction) {
         this.template = template;
         this.language = language;
@@ -45,11 +45,11 @@ class ServiceTranslation {
         this.callToAction = callToAction;
     }
 
-    void changeStatus(TranslationStatus status) {
+    void changeStatus(LanguageEditionStatus status) {
         this.status = status;
     }
 
-    TranslationStatus status() {
+    LanguageEditionStatus status() {
         return status;
     }
 

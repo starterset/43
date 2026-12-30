@@ -1,5 +1,5 @@
 package am.mghon._43.catalog;
 
-public enum TranslationStatus {
+public enum LanguageEditionStatus {
     DRAFT, PUBLISHED, WITHDRAWN
 }

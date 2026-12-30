@@ -30,7 +30,7 @@ import java.util.Set;
 
 import static am.mghon._43.catalog.TagCategory.*;
 import static am.mghon._43.catalog.TourLanguage.*;
-import static am.mghon._43.catalog.TranslationStatus.*;
+import static am.mghon._43.catalog.LanguageEditionStatus.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(properties = {"inquiry.retention.cron=-", "inquiry.notifications.scheduled=false"})
@@ -49,7 +49,7 @@ class RecommendationServiceIntegrationTests {
     @Autowired
     TourTemplateRepository templates;
     @Autowired
-    TourTranslationRepository translations;
+    TourLanguageEditionRepository translations;
     @Autowired
     TagRepository tags;
     @Autowired
@@ -290,8 +290,8 @@ class RecommendationServiceIntegrationTests {
         return templates.saveAndFlush(tour);
     }
 
-    private void translate(TourTemplate template, TourLanguage language, TranslationStatus status, String title) {
-        translations.save(new TourTranslation(template, language, status, title, "Summary",
+    private void translate(TourTemplate template, TourLanguage language, LanguageEditionStatus status, String title) {
+        translations.save(new TourLanguageEdition(template, language, status, title, "Summary",
                 "Who it suits", "Signature experience", "Itinerary"));
     }
 

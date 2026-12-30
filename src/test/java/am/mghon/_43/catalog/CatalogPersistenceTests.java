@@ -15,8 +15,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import java.sql.SQLException;
 import java.util.Set;
 
+import static am.mghon._43.catalog.CatalogFixtures.languageEdition;
 import static am.mghon._43.catalog.CatalogFixtures.rate;
-import static am.mghon._43.catalog.CatalogFixtures.translation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -38,7 +38,7 @@ class CatalogPersistenceTests {
     @Autowired
     TourOptionRepository options;
     @Autowired
-    TourTranslationRepository translations;
+    TourLanguageEditionRepository translations;
     @Autowired
     EntityManager entityManager;
 
@@ -69,8 +69,8 @@ class CatalogPersistenceTests {
         assertThat(rates.findAll()).hasSize(6).allSatisfy(rate ->
                 assertThat(rate.amountAmd()).isEqualTo(150_000L));
         assertThat(translations.findAll()).hasSize(7)
-                .extracting(TourTranslation::status)
-                .contains(TranslationStatus.DRAFT, TranslationStatus.PUBLISHED, TranslationStatus.WITHDRAWN);
+                .extracting(TourLanguageEdition::status)
+                .contains(LanguageEditionStatus.DRAFT, LanguageEditionStatus.PUBLISHED, LanguageEditionStatus.WITHDRAWN);
     }
 
     @Test
@@ -90,7 +90,7 @@ class CatalogPersistenceTests {
         String signature = "<p>A &amp; B</p>";
         String itinerary = "<p>Forest trail</p><p>[[forest-trail|Forest trail]]</p>"
                 + "<p>Day 2: [[picnic|Soup &amp; bread]]</p>";
-        var copy = translations.save(new TourTranslation(template, TourLanguage.EN, TranslationStatus.PUBLISHED,
+        var copy = translations.save(new TourLanguageEdition(template, TourLanguage.EN, LanguageEditionStatus.PUBLISHED,
                 "A & B", summary, "<p>Travelers</p>", signature, itinerary));
         var substitution = new TourOption.Values(TourOption.Kind.SUBSTITUTION, "forest-trail",
                 "Գյուղ", "Village walk", "Деревня", -15_000L);
@@ -185,11 +185,11 @@ class CatalogPersistenceTests {
     @Test
     void shouldAllowOnlyOneTranslationPerTemplateAndLanguage() {
         var template = newTemplate();
-        translations.saveAndFlush(translation(template, TourLanguage.EN, TranslationStatus.DRAFT, "First"));
-        translations.saveAndFlush(translation(template, TourLanguage.HY, TranslationStatus.DRAFT, "Առաջին"));
-        translations.saveAndFlush(translation(newTemplate(), TourLanguage.EN, TranslationStatus.DRAFT, "Second"));
+        translations.saveAndFlush(languageEdition(template, TourLanguage.EN, LanguageEditionStatus.DRAFT, "First"));
+        translations.saveAndFlush(languageEdition(template, TourLanguage.HY, LanguageEditionStatus.DRAFT, "Առաջին"));
+        translations.saveAndFlush(languageEdition(newTemplate(), TourLanguage.EN, LanguageEditionStatus.DRAFT, "Second"));
         assertSqlState("23505", () -> translations.saveAndFlush(
-                translation(template, TourLanguage.EN, TranslationStatus.PUBLISHED, "Duplicate")));
+                languageEdition(template, TourLanguage.EN, LanguageEditionStatus.PUBLISHED, "Duplicate")));
     }
 
     private TourTemplate newTemplate() {

@@ -42,8 +42,8 @@ import java.util.stream.Stream;
 
 import static am.mghon._43.catalog.CatalogEditException.Code.INVALID_TRANSITION;
 import static am.mghon._43.catalog.TourLanguage.EN;
-import static am.mghon._43.catalog.TranslationStatus.DRAFT;
-import static am.mghon._43.catalog.TranslationStatus.PUBLISHED;
+import static am.mghon._43.catalog.LanguageEditionStatus.DRAFT;
+import static am.mghon._43.catalog.LanguageEditionStatus.PUBLISHED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
@@ -73,7 +73,7 @@ class ServiceEditorTests {
     @Autowired
     ServiceTemplateRepository templates;
     @Autowired
-    ServiceTranslationRepository translations;
+    ServiceLanguageEditionRepository translations;
     @Autowired
     StaffAccountRepository staffAccounts;
     @Autowired
@@ -303,7 +303,7 @@ class ServiceEditorTests {
         mvc.perform(copy(path, revision(path), field, blank))
                 .andExpect(model().attribute("domainError", "editor.error.REQUIRED_FOR_PUBLICATION"))
                 .andExpect(model().attribute("errorFields", List.of(field)));
-        assertThat(editor.translation(id(shared), EN).orElseThrow().copy().title()).isEqualTo("Complete copy");
+        assertThat(editor.languageEdition(id(shared), EN).orElseThrow().copy().title()).isEqualTo("Complete copy");
     }
 
     @Test
@@ -356,7 +356,7 @@ class ServiceEditorTests {
         String original = revision(path);
         mvc.perform(copy(path, original, "callToAction", "<p><b>Plan a visit</b></p>"))
                 .andExpect(redirectedUrl(path));
-        assertThat(editor.translation(id(shared), EN).orElseThrow().copy().callToAction())
+        assertThat(editor.languageEdition(id(shared), EN).orElseThrow().copy().callToAction())
                 .isEqualTo("<p><strong>Plan a visit</strong></p>");
         mvc.perform(copy(path, original, "callToAction", "<em>Other copy</em><script>hidden()</script>"))
                 .andExpect(status().isConflict())
@@ -408,7 +408,7 @@ class ServiceEditorTests {
         mvc.perform(submit(path + "/publish", "both").param("revision", revision))
                 .andExpect(status().isConflict())
                 .andExpect(content().string(containsString(RELOAD)));
-        var current = editor.translation(id(shared), EN).orElseThrow();
+        var current = editor.languageEdition(id(shared), EN).orElseThrow();
         assertThat(current.copy().title()).isEqualTo("First editor");
         assertThat(current.status()).isEqualTo(DRAFT);
 
@@ -438,7 +438,7 @@ class ServiceEditorTests {
             assertThat(List.of(first.getStatus(), second.getStatus())).containsExactlyInAnyOrder(302, 409);
 
             boolean editorWon = first.getStatus() == 302;
-            assertThat(editor.translation(id(shared), EN).orElseThrow().copy().title())
+            assertThat(editor.languageEdition(id(shared), EN).orElseThrow().copy().title())
                     .isEqualTo(editorWon ? "Editor copy" : "Dual-role copy");
             MockHttpServletResponse conflict = editorWon ? second : first;
             assertThat(conflict.getContentAsString()).contains(RELOAD, editorWon ? "Dual-role copy" : "Editor copy");
@@ -463,7 +463,7 @@ class ServiceEditorTests {
                     .containsExactlyInAnyOrder(302, 409);
 
             boolean published = publishResponse.getStatus() == 302;
-            var current = editor.translation(id(shared), EN).orElseThrow();
+            var current = editor.languageEdition(id(shared), EN).orElseThrow();
             assertThat(current.status()).isEqualTo(published ? PUBLISHED : DRAFT);
             assertThat(current.copy().title()).isEqualTo(published ? "Original" : "Updated draft");
             assertThat((published ? editResponse : publishResponse).getContentAsString()).contains(RELOAD);
@@ -571,7 +571,7 @@ class ServiceEditorTests {
             int delStatus = delCall.get(15, TimeUnit.SECONDS).getStatus();
             if (pubStatus == 302) {
                 assertThat(delStatus).isEqualTo(409);
-                assertThat(editor.translation(serviceId, EN).orElseThrow().status()).isEqualTo(PUBLISHED);
+                assertThat(editor.languageEdition(serviceId, EN).orElseThrow().status()).isEqualTo(PUBLISHED);
             } else {
                 assertThat(delStatus).isEqualTo(302);
                 assertThat(pubStatus).isEqualTo(404);

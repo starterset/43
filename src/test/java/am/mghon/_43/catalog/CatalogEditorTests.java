@@ -34,7 +34,7 @@ import static am.mghon._43.catalog.SeasonalRateEditorService.RateValues;
 import static am.mghon._43.catalog.TagEditorService.TagLabels;
 import static am.mghon._43.catalog.TourEditorService.*;
 import static am.mghon._43.catalog.TourLanguage.*;
-import static am.mghon._43.catalog.TranslationStatus.*;
+import static am.mghon._43.catalog.LanguageEditionStatus.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
@@ -47,7 +47,7 @@ class CatalogEditorTests {
     @Container
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
     private static final TemplateDetails DETAILS = new TemplateDetails(TourPace.MODERATE, Set.of(5, 6));
-    private static final TranslationCopy COPY = new TranslationCopy("Valley walk", "A guided walk",
+    private static final LanguageEditionCopy COPY = new LanguageEditionCopy("Valley walk", "A guided walk",
             "Travelers who enjoy hiking", "A picnic at the summit", "Follow the trail to the summit.");
     private static final TagLabels LABELS = new TagLabels("Արշավներ", "Hiking", "Пешие походы");
     private static final LocalDate MAY = LocalDate.of(2027, 5, 1);
@@ -60,7 +60,7 @@ class CatalogEditorTests {
     @Autowired
     TourOptionEditorService optionEditor;
     @Autowired
-    TourTranslationRepository translations;
+    TourLanguageEditionRepository translations;
     @Autowired
     TagRepository tags;
     @Autowired
@@ -123,9 +123,9 @@ class CatalogEditorTests {
     @Test
     void shouldRejectPublishingWhenSharedFieldsAreMissing() {
         long templateId = editor.createTemplate(new TemplateDetails(null, Set.of()));
-        var draft = editor.saveTranslation(templateId, EN, Optional.empty(), COPY);
+        var draft = editor.saveLanguageEdition(templateId, EN, Optional.empty(), COPY);
 
-        assertEditError(REQUIRED_FOR_PUBLICATION, () -> editor.publishTranslation(templateId, EN, draft),
+        assertEditError(REQUIRED_FOR_PUBLICATION, () -> editor.publishLanguageEdition(templateId, EN, draft),
                 "pace", "suitableMonths", "interestTags", "countries");
         assertTranslationStatus(templateId, EN, DRAFT);
         assertEditError(INVALID_VALUE,
@@ -135,10 +135,10 @@ class CatalogEditorTests {
     @Test
     void shouldRejectPublishingNullEmptyAndWhitespaceCopy() {
         long templateId = readyTemplate();
-        var incomplete = new TranslationCopy(null, "", "  ", "\t\n", " \n ");
-        var draft = editor.saveTranslation(templateId, EN, Optional.empty(), incomplete);
+        var incomplete = new LanguageEditionCopy(null, "", "  ", "\t\n", " \n ");
+        var draft = editor.saveLanguageEdition(templateId, EN, Optional.empty(), incomplete);
 
-        assertEditError(REQUIRED_FOR_PUBLICATION, () -> editor.publishTranslation(templateId, EN, draft),
+        assertEditError(REQUIRED_FOR_PUBLICATION, () -> editor.publishLanguageEdition(templateId, EN, draft),
                 "title", "summary", "whomItSuits", "signatureExperience", "itinerary");
         assertTranslationStatus(templateId, EN, DRAFT);
     }
@@ -146,46 +146,46 @@ class CatalogEditorTests {
     @Test
     void shouldSanitizeTourCopyAndKeepConfiguredActivityKeysAcrossEdits() {
         long templateId = readyTemplate();
-        var initial = new TranslationCopy("Forest tour", "<b>Summary</b><script>hidden()</script>",
+        var initial = new LanguageEditionCopy("Forest tour", "<b>Summary</b><script>hidden()</script>",
                 "<p>Travelers</p>", "<p>Picnic</p>", "<p>[[forest-trail|Forest trail]]</p>");
-        var draft = editor.saveTranslation(templateId, EN, Optional.empty(), initial);
+        var draft = editor.saveLanguageEdition(templateId, EN, Optional.empty(), initial);
         assertThat(draft.copy().summary()).isEqualTo("<strong>Summary</strong>");
         long optionId = optionEditor.create(templateId, "village",
                 new TourOption.Values(TourOption.Kind.SUBSTITUTION, "forest-trail",
                         "Գյուղ", "Village walk", "Деревня", -15000L));
         UUID optionPublicId = options.findByTemplateIdAndId(templateId, optionId).orElseThrow().publicId();
 
-        var formatted = new TranslationCopy(initial.title(), initial.summary(), initial.whomItSuits(),
+        var formatted = new LanguageEditionCopy(initial.title(), initial.summary(), initial.whomItSuits(),
                 initial.signatureExperience(), "<p>[[forest-trail|<em>Forest</em>&nbsp;trail]]</p>");
-        var updated = editor.saveTranslation(templateId, EN, Optional.of(draft), formatted);
-        assertEditError(STALE_EDIT, () -> editor.saveTranslation(templateId, EN, Optional.of(draft), initial));
+        var updated = editor.saveLanguageEdition(templateId, EN, Optional.of(draft), formatted);
+        assertEditError(STALE_EDIT, () -> editor.saveLanguageEdition(templateId, EN, Optional.of(draft), initial));
         assertEditError(ITINERARY_REFERENCE,
-                () -> editor.saveTranslation(templateId, EN, Optional.of(updated),
-                        new TranslationCopy(initial.title(), initial.summary(), initial.whomItSuits(),
+                () -> editor.saveLanguageEdition(templateId, EN, Optional.of(updated),
+                        new LanguageEditionCopy(initial.title(), initial.summary(), initial.whomItSuits(),
                                 initial.signatureExperience(), "<p>Forest trail</p>")), "itinerary");
         assertThat(optionEditor.find(templateId, optionPublicId)).hasValueSatisfying(option -> {
             assertThat(option.optionKey()).isEqualTo("village");
             assertThat(option.values().deltaAmd()).isEqualTo(-15000L);
         });
 
-        var empty = editor.saveTranslation(templateId, EN, Optional.of(updated),
-                new TranslationCopy(initial.title(), "<p>&nbsp;<br></p><script>hidden()</script>",
+        var empty = editor.saveLanguageEdition(templateId, EN, Optional.of(updated),
+                new LanguageEditionCopy(initial.title(), "<p>&nbsp;<br></p><script>hidden()</script>",
                         initial.whomItSuits(), initial.signatureExperience(), formatted.itinerary()));
-        assertEditError(REQUIRED_FOR_PUBLICATION, () -> editor.publishTranslation(templateId, EN, empty), "summary");
+        assertEditError(REQUIRED_FOR_PUBLICATION, () -> editor.publishLanguageEdition(templateId, EN, empty), "summary");
     }
 
     @Test
     void shouldRejectMalformedImageMarkersInAllowedTourFieldsAndDisallowedCopy() {
         long templateId = readyTemplate();
-        var malformedItinerary = new TranslationCopy("Forest tour", "Summary", "Travelers", "Picnic",
+        var malformedItinerary = new LanguageEditionCopy("Forest tour", "Summary", "Travelers", "Picnic",
                 "<p>Trail</p><p>[image:abc]</p>");
 
         assertEditError(INVALID_VALUE,
-                () -> editor.saveTranslation(templateId, EN, Optional.empty(), malformedItinerary), "itinerary");
+                () -> editor.saveLanguageEdition(templateId, EN, Optional.empty(), malformedItinerary), "itinerary");
 
-        var disallowedSummary = new TranslationCopy("Forest tour", "[image:12]", "Travelers", "Picnic", "Trail");
+        var disallowedSummary = new LanguageEditionCopy("Forest tour", "[image:12]", "Travelers", "Picnic", "Trail");
         assertEditError(INVALID_VALUE,
-                () -> editor.saveTranslation(templateId, EN, Optional.empty(), disallowedSummary), "summary");
+                () -> editor.saveLanguageEdition(templateId, EN, Optional.empty(), disallowedSummary), "summary");
     }
 
     @Test
@@ -194,29 +194,29 @@ class CatalogEditorTests {
         long imageId = tx.execute(status -> media.addBodyImage(MediaService.CoverOwner.TOUR, templateId, EN,
                 inlineImage(), "", null));
         UUID publicId = media.bodyImages(MediaService.CoverOwner.TOUR, templateId, EN).getFirst().publicId();
-        var itineraryImage = new TranslationCopy("Forest tour", "Summary", "Travelers", "Ridge views",
+        var itineraryImage = new LanguageEditionCopy("Forest tour", "Summary", "Travelers", "Ridge views",
                 "<p>Forest walk</p><p>[image:" + publicId + "]</p>");
-        var draft = editor.saveTranslation(templateId, EN, Optional.empty(), itineraryImage);
+        var draft = editor.saveLanguageEdition(templateId, EN, Optional.empty(), itineraryImage);
 
-        assertEditError(REQUIRED_FOR_PUBLICATION, () -> editor.publishTranslation(templateId, EN, draft), "itinerary");
+        assertEditError(REQUIRED_FOR_PUBLICATION, () -> editor.publishLanguageEdition(templateId, EN, draft), "itinerary");
 
-        var duplicate = new TranslationCopy(itineraryImage.title(), itineraryImage.summary(), itineraryImage.whomItSuits(),
+        var duplicate = new LanguageEditionCopy(itineraryImage.title(), itineraryImage.summary(), itineraryImage.whomItSuits(),
                 "<p>Ridge views</p><p>[image:" + publicId + "]</p>", itineraryImage.itinerary());
         assertEditError(INVALID_VALUE,
-                () -> editor.saveTranslation(templateId, EN, Optional.of(draft), duplicate),
+                () -> editor.saveLanguageEdition(templateId, EN, Optional.of(draft), duplicate),
                 "signatureExperience", "itinerary");
 
-        var moved = new TranslationCopy(itineraryImage.title(), itineraryImage.summary(), itineraryImage.whomItSuits(),
+        var moved = new LanguageEditionCopy(itineraryImage.title(), itineraryImage.summary(), itineraryImage.whomItSuits(),
                 "<p>Ridge views</p><p>[image:" + publicId + "]</p>", "<p>Forest walk</p>");
-        var english = editor.saveTranslation(templateId, EN, Optional.of(draft), moved,
+        var english = editor.saveLanguageEdition(templateId, EN, Optional.of(draft), moved,
                 Map.of(publicId, "A winding forest path"), Map.of());
-        editor.publishTranslation(templateId, EN, english);
+        editor.publishLanguageEdition(templateId, EN, english);
 
-        var armenian = new TranslationCopy("Անտառային շրջայց", "Ամփոփում", "Ճանապարհորդներ",
+        var armenian = new LanguageEditionCopy("Անտառային շրջայց", "Ամփոփում", "Ճանապարհորդներ",
                 "<p>Լեռնաշղթայի տեսարան</p><p>[image:" + publicId + "]</p>", "<p>Անտառային արահետ</p>");
-        var localized = editor.saveTranslation(templateId, HY, Optional.empty(), armenian,
+        var localized = editor.saveLanguageEdition(templateId, HY, Optional.empty(), armenian,
                 Map.of(publicId, "Անտառային արահետ"), Map.of());
-        editor.publishTranslation(templateId, HY, localized);
+        editor.publishLanguageEdition(templateId, HY, localized);
 
         assertThat(media.bodyImages(MediaService.CoverOwner.TOUR, templateId, EN).getFirst().altText())
                 .isEqualTo("A winding forest path");
@@ -232,10 +232,10 @@ class CatalogEditorTests {
         long imageId = tx.execute(status -> media.addBodyImage(MediaService.CoverOwner.TOUR, tourId, EN,
                 inlineImage(), "", null));
         UUID publicId = media.bodyImages(MediaService.CoverOwner.TOUR, tourId, EN).getFirst().publicId();
-        var draft = new TranslationCopy("Tour", "Summary", "Travelers", "",
+        var draft = new LanguageEditionCopy("Tour", "Summary", "Travelers", "",
                 "<p>[image:" + publicId + "]</p>");
-        editor.saveTranslation(tourId, HY, Optional.empty(), draft);
-        String original = editor.translationRevision(tourId, Optional.empty());
+        editor.saveLanguageEdition(tourId, HY, Optional.empty(), draft);
+        String original = editor.languageEditionRevision(tourId, Optional.empty());
 
         var result = editor.manageGallery(tourId, EN, original, GalleryAction.DELETE, publicId, null,
                 Map.of(), Map.of());
@@ -252,7 +252,7 @@ class CatalogEditorTests {
     @Test
     void shouldPublishWithoutOptionsRatesOrCompleteSiblingTranslations() {
         long templateId = readyTemplate();
-        editor.saveTranslation(templateId, HY, Optional.empty(), new TranslationCopy(null, null, null, null, null));
+        editor.saveLanguageEdition(templateId, HY, Optional.empty(), new LanguageEditionCopy(null, null, null, null, null));
 
         assertThat(publish(templateId, EN).status()).isEqualTo(PUBLISHED);
         assertTranslationStatus(templateId, HY, DRAFT);
@@ -311,14 +311,14 @@ class CatalogEditorTests {
         var english = publish(templateId, EN);
         Locale hy = Locale.forLanguageTag("hy");
 
-        var withdrawn = editor.withdrawTranslation(templateId, HY, armenian);
+        var withdrawn = editor.withdrawLanguageEdition(templateId, HY, armenian);
         assertThat(withdrawn.status()).isEqualTo(WITHDRAWN);
         assertThat(catalog.publishedTour(templateId, hy)).isEmpty();
         assertThat(catalog.publishedTour(templateId, Locale.ENGLISH)).isPresent();
-        editor.withdrawTranslation(templateId, EN, english);
+        editor.withdrawLanguageEdition(templateId, EN, english);
         assertThat(catalog.publishedTour(templateId, Locale.ENGLISH)).isEmpty();
 
-        editor.publishTranslation(templateId, HY, withdrawn);
+        editor.publishLanguageEdition(templateId, HY, withdrawn);
         assertThat(catalog.publishedTour(templateId, hy)).hasValueSatisfying(
                 tour -> assertThat(tour.templateId()).isEqualTo(templateId));
     }
@@ -326,19 +326,19 @@ class CatalogEditorTests {
     @Test
     void shouldRejectInvalidTransitionsAndRevalidateWithdrawnCopy() {
         long templateId = readyTemplate();
-        var draft = editor.saveTranslation(templateId, EN, Optional.empty(), COPY);
-        assertEditError(INVALID_TRANSITION, () -> editor.withdrawTranslation(templateId, EN, draft));
+        var draft = editor.saveLanguageEdition(templateId, EN, Optional.empty(), COPY);
+        assertEditError(INVALID_TRANSITION, () -> editor.withdrawLanguageEdition(templateId, EN, draft));
 
-        var published = editor.publishTranslation(templateId, EN, draft);
-        assertEditError(INVALID_TRANSITION, () -> editor.publishTranslation(templateId, EN, published));
-        assertEditError(STALE_EDIT, () -> editor.saveTranslation(templateId, EN, Optional.empty(), COPY));
+        var published = editor.publishLanguageEdition(templateId, EN, draft);
+        assertEditError(INVALID_TRANSITION, () -> editor.publishLanguageEdition(templateId, EN, published));
+        assertEditError(STALE_EDIT, () -> editor.saveLanguageEdition(templateId, EN, Optional.empty(), COPY));
         assertTranslationStatus(templateId, EN, PUBLISHED);
 
-        var withdrawn = editor.withdrawTranslation(templateId, EN, published);
-        assertEditError(INVALID_TRANSITION, () -> editor.withdrawTranslation(templateId, EN, withdrawn));
-        var incomplete = editor.saveTranslation(templateId, EN, Optional.of(withdrawn),
-                new TranslationCopy("", COPY.summary(), COPY.whomItSuits(), COPY.signatureExperience(), COPY.itinerary()));
-        assertEditError(REQUIRED_FOR_PUBLICATION, () -> editor.publishTranslation(templateId, EN, incomplete), "title");
+        var withdrawn = editor.withdrawLanguageEdition(templateId, EN, published);
+        assertEditError(INVALID_TRANSITION, () -> editor.withdrawLanguageEdition(templateId, EN, withdrawn));
+        var incomplete = editor.saveLanguageEdition(templateId, EN, Optional.of(withdrawn),
+                new LanguageEditionCopy("", COPY.summary(), COPY.whomItSuits(), COPY.signatureExperience(), COPY.itinerary()));
+        assertEditError(REQUIRED_FOR_PUBLICATION, () -> editor.publishLanguageEdition(templateId, EN, incomplete), "title");
         assertTranslationStatus(templateId, EN, WITHDRAWN);
     }
 
@@ -351,8 +351,8 @@ class CatalogEditorTests {
         var original = new TemplateValues(DETAILS, assigned);
         var published = publish(templateId, EN);
 
-        assertEditError(REQUIRED_FOR_PUBLICATION, () -> editor.saveTranslation(templateId, EN, Optional.of(published),
-                        new TranslationCopy(COPY.title(), COPY.summary(), COPY.whomItSuits(), COPY.signatureExperience(), " ")),
+        assertEditError(REQUIRED_FOR_PUBLICATION, () -> editor.saveLanguageEdition(templateId, EN, Optional.of(published),
+                        new LanguageEditionCopy(COPY.title(), COPY.summary(), COPY.whomItSuits(), COPY.signatureExperience(), " ")),
                 "itinerary");
         assertEditError(REQUIRED_FOR_PUBLICATION,
                 () -> editor.updateTemplate(templateId, original, new TemplateDetails(null, Set.of())),
@@ -368,32 +368,32 @@ class CatalogEditorTests {
         long draftId = editor.createTemplate(DETAILS);
         long interestId = createTag(TagCategory.INTEREST);
         editor.assignTags(draftId, new TemplateValues(DETAILS, Set.of()), Set.of(tagPublicId(interestId)));
-        var draft = editor.saveTranslation(draftId, EN, Optional.empty(), COPY);
+        var draft = editor.saveLanguageEdition(draftId, EN, Optional.empty(), COPY);
 
-        assertEditError(REQUIRED_FOR_PUBLICATION, () -> editor.publishTranslation(draftId, EN, draft), "countries");
+        assertEditError(REQUIRED_FOR_PUBLICATION, () -> editor.publishLanguageEdition(draftId, EN, draft), "countries");
         assertTranslationStatus(draftId, EN, DRAFT);
 
         // Grandfathered published unassigned tour allows withdrawal, but blocks editing published copy and republishing without a country.
         var grandfathered = templates.save(new TourTemplate(TourPace.MODERATE,
                 Set.of(tags.findById(interestId).orElseThrow()), Set.of(5, 6)));
-        var existingPublished = translations.save(CatalogFixtures.translation(
+        var existingPublished = translations.save(CatalogFixtures.languageEdition(
                 grandfathered, EN, PUBLISHED, COPY.title()));
-        var publishedValues = TranslationValues.from(existingPublished);
+        var publishedValues = LanguageEditionValues.from(existingPublished);
 
         assertEditError(REQUIRED_FOR_PUBLICATION,
-                () -> editor.saveTranslation(grandfathered.id(), EN, Optional.of(publishedValues),
-                        new TranslationCopy("Updated title", COPY.summary(), COPY.whomItSuits(),
+                () -> editor.saveLanguageEdition(grandfathered.id(), EN, Optional.of(publishedValues),
+                        new LanguageEditionCopy("Updated title", COPY.summary(), COPY.whomItSuits(),
                                 COPY.signatureExperience(), COPY.itinerary())),
                 "countries");
 
-        var withdrawn = editor.withdrawTranslation(grandfathered.id(), EN, publishedValues);
+        var withdrawn = editor.withdrawLanguageEdition(grandfathered.id(), EN, publishedValues);
         assertThat(withdrawn.status()).isEqualTo(WITHDRAWN);
         assertEditError(REQUIRED_FOR_PUBLICATION,
-                () -> editor.publishTranslation(grandfathered.id(), EN, withdrawn),
+                () -> editor.publishLanguageEdition(grandfathered.id(), EN, withdrawn),
                 "countries");
 
         assignAnyCountry(grandfathered.id());
-        var republished = editor.publishTranslation(grandfathered.id(), EN, withdrawn);
+        var republished = editor.publishLanguageEdition(grandfathered.id(), EN, withdrawn);
         assertThat(republished.status()).isEqualTo(PUBLISHED);
     }
 
@@ -485,11 +485,11 @@ class CatalogEditorTests {
         assertEditError(STALE_EDIT, () -> editor.updateTemplate(templateId, original, DETAILS));
         editor.assignTags(templateId, new TemplateValues(first, Set.of()), Set.of());
 
-        var draft = editor.saveTranslation(templateId, EN, Optional.empty(), COPY);
-        var changedCopy = new TranslationCopy("New title", COPY.summary(), COPY.whomItSuits(),
+        var draft = editor.saveLanguageEdition(templateId, EN, Optional.empty(), COPY);
+        var changedCopy = new LanguageEditionCopy("New title", COPY.summary(), COPY.whomItSuits(),
                 COPY.signatureExperience(), COPY.itinerary());
-        editor.saveTranslation(templateId, EN, Optional.of(draft), changedCopy);
-        assertEditError(STALE_EDIT, () -> editor.saveTranslation(templateId, EN, Optional.of(draft), COPY));
+        editor.saveLanguageEdition(templateId, EN, Optional.of(draft), changedCopy);
+        assertEditError(STALE_EDIT, () -> editor.saveLanguageEdition(templateId, EN, Optional.of(draft), COPY));
         assertThat(translations.findByTemplateIdAndLanguage(templateId, EN).orElseThrow().title()).isEqualTo("New title");
     }
 
@@ -612,11 +612,11 @@ class CatalogEditorTests {
         long templateId = readyTemplate();
         String rev0 = editor.deletePreview(templateId, EN).revision();
 
-        var draft = editor.saveTranslation(templateId, EN, Optional.empty(), COPY);
+        var draft = editor.saveLanguageEdition(templateId, EN, Optional.empty(), COPY);
         assertEditError(STALE_EDIT, () -> editor.deleteTemplate(templateId, rev0));
 
         String rev1 = editor.deletePreview(templateId, EN).revision();
-        editor.publishTranslation(templateId, EN, draft);
+        editor.publishLanguageEdition(templateId, EN, draft);
         assertEditError(STALE_EDIT, () -> editor.deleteTemplate(templateId, rev1));
 
         String rev2 = editor.deletePreview(templateId, EN).revision();
@@ -636,7 +636,7 @@ class CatalogEditorTests {
     @Test
     void shouldSerializeConcurrentTourPublishAndDeleteWithConflictOrNotFound() throws Exception {
         long templateId = readyTemplate();
-        var draft = editor.saveTranslation(templateId, EN, Optional.empty(), COPY);
+        var draft = editor.saveLanguageEdition(templateId, EN, Optional.empty(), COPY);
         String deleteRev = editor.deletePreview(templateId, EN).revision();
         var start = new CyclicBarrier(2);
 
@@ -644,7 +644,7 @@ class CatalogEditorTests {
             var publishCall = executor.submit(() -> {
                 start.await(5, TimeUnit.SECONDS);
                 try {
-                    editor.publishTranslation(templateId, EN, draft);
+                    editor.publishLanguageEdition(templateId, EN, draft);
                     return "PUBLISHED";
                 } catch (CatalogEditException error) {
                     return error.code().name();
@@ -896,12 +896,12 @@ class CatalogEditorTests {
         return tags.findById(tagId).orElseThrow().publicId();
     }
 
-    private TranslationValues publish(long templateId, TourLanguage language) {
-        var draft = editor.saveTranslation(templateId, language, Optional.empty(), COPY);
-        return editor.publishTranslation(templateId, language, draft);
+    private LanguageEditionValues publish(long templateId, TourLanguage language) {
+        var draft = editor.saveLanguageEdition(templateId, language, Optional.empty(), COPY);
+        return editor.publishLanguageEdition(templateId, language, draft);
     }
 
-    private void assertTranslationStatus(long templateId, TourLanguage language, TranslationStatus status) {
+    private void assertTranslationStatus(long templateId, TourLanguage language, LanguageEditionStatus status) {
         assertThat(translations.findByTemplateIdAndLanguage(templateId, language))
                 .hasValueSatisfying(translation -> assertThat(translation.status()).isEqualTo(status));
     }

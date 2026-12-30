@@ -16,9 +16,9 @@ public final class BlogEditorFixtures {
         BlogArticle article = new BlogArticle(LocalDate.of(2030, 1, 1));
         when(editor.internalId(article.publicId())).thenReturn(articleId);
         when(editor.article(articleId)).thenReturn(article);
-        Optional<BlogEditorService.TranslationValues> missing = Optional.empty();
-        when(editor.translationPreview(articleId, language)).thenReturn(new BlogEditorService.TranslationPreview(
-                missing, BlogEditorService.translationRevision(missing)));
+        Optional<BlogEditorService.LanguageEditionValues> missing = Optional.empty();
+        when(editor.languageEditionPreview(articleId, language)).thenReturn(new BlogEditorService.LanguageEditionPreview(
+                missing, BlogEditorService.languageEditionRevision(missing)));
         return article.publicId();
     }
 }

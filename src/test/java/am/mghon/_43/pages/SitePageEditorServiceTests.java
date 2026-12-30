@@ -1,6 +1,6 @@
 package am.mghon._43.pages;
 
-import am.mghon._43.catalog.TranslationStatus;
+import am.mghon._43.catalog.LanguageEditionStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -11,11 +11,11 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 import static am.mghon._43.catalog.TourLanguage.EN;
-import static am.mghon._43.catalog.TranslationStatus.*;
+import static am.mghon._43.catalog.LanguageEditionStatus.*;
 import static am.mghon._43.pages.SitePage.ABOUT;
 import static am.mghon._43.pages.SitePage.CONTACTS;
 import static am.mghon._43.pages.SitePageEditorService.contactsRevision;
-import static am.mghon._43.pages.SitePageEditorService.translationRevision;
+import static am.mghon._43.pages.SitePageEditorService.languageEditionRevision;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
@@ -24,27 +24,27 @@ import static org.mockito.Mockito.when;
 
 class SitePageEditorServiceTests {
     private static final CopyFixture VALID = new CopyFixture(
-            new SitePageTranslation.Copy("About", "Curators", "Selection", null, null, null),
-            new SitePageTranslation.Copy("Contacts", null, null, "Intro", null, null));
+            new SitePageLanguageEdition.Copy("About", "Curators", "Selection", null, null, null),
+            new SitePageLanguageEdition.Copy("Contacts", null, null, "Intro", null, null));
     private static final SitePage.Contacts EMAIL = new SitePage.Contacts("hello@example.org", null, null, null);
 
     private final SitePageRepository pages = mock(SitePageRepository.class);
-    private final SitePageTranslationRepository translations = mock(SitePageTranslationRepository.class);
+    private final SitePageLanguageEditionRepository translations = mock(SitePageLanguageEditionRepository.class);
     private final SitePageEditorService editor = new SitePageEditorService(pages, translations);
     private final SitePage page = new SitePage();
 
     static Stream<Arguments> transitions() {
         return Stream.of(ABOUT, CONTACTS).flatMap(key -> Stream.of(null, DRAFT, PUBLISHED, WITHDRAWN)
-                .flatMap(from -> Stream.of(TranslationStatus.values()).map(to -> arguments(key, from, to))));
+                .flatMap(from -> Stream.of(LanguageEditionStatus.values()).map(to -> arguments(key, from, to))));
     }
 
     static Stream<Arguments> blankRequiredFields() {
         return Stream.of(null, "", " ", "\t", "\r\n").flatMap(blank -> Stream.of(
-                arguments(ABOUT, new SitePageTranslation.Copy(blank, "Curators", "Selection", null, null, null)),
-                arguments(ABOUT, new SitePageTranslation.Copy("About", blank, "Selection", null, null, null)),
-                arguments(ABOUT, new SitePageTranslation.Copy("About", "Curators", blank, null, null, null)),
-                arguments(CONTACTS, new SitePageTranslation.Copy(blank, null, null, "Intro", null, null)),
-                arguments(CONTACTS, new SitePageTranslation.Copy("Contacts", null, null, blank, null, null))));
+                arguments(ABOUT, new SitePageLanguageEdition.Copy(blank, "Curators", "Selection", null, null, null)),
+                arguments(ABOUT, new SitePageLanguageEdition.Copy("About", blank, "Selection", null, null, null)),
+                arguments(ABOUT, new SitePageLanguageEdition.Copy("About", "Curators", blank, null, null, null)),
+                arguments(CONTACTS, new SitePageLanguageEdition.Copy(blank, null, null, "Intro", null, null)),
+                arguments(CONTACTS, new SitePageLanguageEdition.Copy("Contacts", null, null, blank, null, null))));
     }
 
     static Stream<SitePage.Contacts> validChannels() {
@@ -74,8 +74,8 @@ class SitePageEditorServiceTests {
 
     @ParameterizedTest
     @MethodSource("transitions")
-    void shouldApplyOnlyAllowedTransitions(String key, TranslationStatus from, TranslationStatus to) {
-        var translation = from == null ? null : translation(key, from, VALID.forPage(key));
+    void shouldApplyOnlyAllowedTransitions(String key, LanguageEditionStatus from, LanguageEditionStatus to) {
+        var translation = from == null ? null : languageEdition(key, from, VALID.forPage(key));
         if ((to == PUBLISHED && (from == DRAFT || from == WITHDRAWN))
                 || (to == WITHDRAWN && from == PUBLISHED)) {
             editor.transition(key, EN, original(key), to);
@@ -90,8 +90,8 @@ class SitePageEditorServiceTests {
 
     @ParameterizedTest
     @MethodSource("blankRequiredFields")
-    void shouldRejectEachBlankRequiredFieldOnPublishRepublishAndPublishedSave(String key, SitePageTranslation.Copy copy) {
-        var draft = translation(key, DRAFT, copy);
+    void shouldRejectEachBlankRequiredFieldOnPublishRepublishAndPublishedSave(String key, SitePageLanguageEdition.Copy copy) {
+        var draft = languageEdition(key, DRAFT, copy);
         assertThatThrownBy(() -> editor.transition(key, EN, original(key), PUBLISHED)).hasMessage("REQUIRED_FOR_PUBLICATION");
         assertThat(draft.status()).isEqualTo(DRAFT);
 
@@ -99,8 +99,8 @@ class SitePageEditorServiceTests {
         assertThatThrownBy(() -> editor.transition(key, EN, original(key), PUBLISHED)).hasMessage("REQUIRED_FOR_PUBLICATION");
         assertThat(draft.status()).isEqualTo(WITHDRAWN);
 
-        var published = translation(key, PUBLISHED, VALID.forPage(key));
-        assertThatThrownBy(() -> editor.saveTranslation(key, EN, original(key), copy)).hasMessage("REQUIRED_FOR_PUBLICATION");
+        var published = languageEdition(key, PUBLISHED, VALID.forPage(key));
+        assertThatThrownBy(() -> editor.saveLanguageEdition(key, EN, original(key), copy)).hasMessage("REQUIRED_FOR_PUBLICATION");
         assertThat(published.copy()).isEqualTo(VALID.forPage(key));
     }
 
@@ -108,7 +108,7 @@ class SitePageEditorServiceTests {
     @MethodSource("validChannels")
     void shouldPublishContactsWithAnyOneValidChannel(SitePage.Contacts channels) {
         page.changeContacts(channels);
-        var translation = translation(CONTACTS, DRAFT, VALID.contacts());
+        var translation = languageEdition(CONTACTS, DRAFT, VALID.contacts());
         editor.transition(CONTACTS, EN, original(CONTACTS), PUBLISHED);
         assertThat(translation.status()).isEqualTo(PUBLISHED);
     }
@@ -117,15 +117,15 @@ class SitePageEditorServiceTests {
     @MethodSource("invalidChannels")
     void shouldRejectInvalidChannelsOnPublishRepublishPublishedSaveAndSharedEdit(SitePage.Contacts channels, String error) {
         page.changeContacts(channels);
-        var translation = translation(CONTACTS, DRAFT, VALID.contacts());
+        var translation = languageEdition(CONTACTS, DRAFT, VALID.contacts());
         assertThatThrownBy(() -> editor.transition(CONTACTS, EN, original(CONTACTS), PUBLISHED)).hasMessage(error);
         assertThat(translation.status()).isEqualTo(DRAFT);
         translation.changeStatus(WITHDRAWN);
         assertThatThrownBy(() -> editor.transition(CONTACTS, EN, original(CONTACTS), PUBLISHED)).hasMessage(error);
         assertThat(translation.status()).isEqualTo(WITHDRAWN);
         translation.changeStatus(PUBLISHED);
-        var replacement = new SitePageTranslation.Copy("Changed", null, null, "Intro", null, null);
-        assertThatThrownBy(() -> editor.saveTranslation(CONTACTS, EN, original(CONTACTS), replacement)).hasMessage(error);
+        var replacement = new SitePageLanguageEdition.Copy("Changed", null, null, "Intro", null, null);
+        assertThatThrownBy(() -> editor.saveLanguageEdition(CONTACTS, EN, original(CONTACTS), replacement)).hasMessage(error);
         assertThat(translation.copy()).isEqualTo(VALID.contacts());
 
         page.changeContacts(EMAIL);
@@ -142,19 +142,19 @@ class SitePageEditorServiceTests {
     }
 
     private String original(String key) {
-        return translationRevision(translations.findByPageKeyAndLanguage(key, EN)
-                .map(SitePageEditorService.TranslationValues::from));
+        return languageEditionRevision(translations.findByPageKeyAndLanguage(key, EN)
+                .map(SitePageEditorService.LanguageEditionValues::from));
     }
 
-    private SitePageTranslation translation(String key, TranslationStatus status, SitePageTranslation.Copy copy) {
-        var translation = new SitePageTranslation(page, EN, copy);
+    private SitePageLanguageEdition languageEdition(String key, LanguageEditionStatus status, SitePageLanguageEdition.Copy copy) {
+        var translation = new SitePageLanguageEdition(page, EN, copy);
         translation.changeStatus(status);
         when(translations.findByPageKeyAndLanguage(key, EN)).thenReturn(Optional.of(translation));
         return translation;
     }
 
-    private record CopyFixture(SitePageTranslation.Copy about, SitePageTranslation.Copy contacts) {
-        SitePageTranslation.Copy forPage(String key) {
+    private record CopyFixture(SitePageLanguageEdition.Copy about, SitePageLanguageEdition.Copy contacts) {
+        SitePageLanguageEdition.Copy forPage(String key) {
             return ABOUT.equals(key) ? about : contacts;
         }
     }

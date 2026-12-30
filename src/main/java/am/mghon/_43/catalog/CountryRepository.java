@@ -47,23 +47,23 @@ public interface CountryRepository extends JpaRepository<Country, Long> {
             """)
     List<DestinationEditorService.CountryChoice> assignmentChoices();
 
-    List<Country> findDistinctByRegionIdAndTemplatesTranslationsLanguageAndTemplatesTranslationsStatusOrderByDisplayOrderAscIdAsc(
-            long regionId, TourLanguage language, TranslationStatus status);
+    List<Country> findDistinctByRegionIdAndTemplatesLanguageEditionsLanguageAndTemplatesLanguageEditionsStatusOrderByDisplayOrderAscIdAsc(
+            long regionId, TourLanguage language, LanguageEditionStatus status);
 
     default List<Country> findPublished(long regionId, TourLanguage language) {
-        return findDistinctByRegionIdAndTemplatesTranslationsLanguageAndTemplatesTranslationsStatusOrderByDisplayOrderAscIdAsc(
-                regionId, language, TranslationStatus.PUBLISHED);
+        return findDistinctByRegionIdAndTemplatesLanguageEditionsLanguageAndTemplatesLanguageEditionsStatusOrderByDisplayOrderAscIdAsc(
+                regionId, language, LanguageEditionStatus.PUBLISHED);
     }
 
     @Query("""
             select distinct d.id as internalId, d.publicId as publicId, d.names as names, d.displayOrder as displayOrder,
                    d.cover.width as width, d.cover.height as height
-            from Country d join d.templates template join template.translations t
+            from Country d join d.templates template join template.languageEditions t
             where d.region.id = :regionId and t.language = :language and t.status = :status
             order by d.displayOrder, d.id
             """)
     List<RegionRepository.Tile> findPublishedTiles(@Param("regionId") long regionId,
-                                                   @Param("language") TourLanguage language, @Param("status") TranslationStatus status);
+                                                   @Param("language") TourLanguage language, @Param("status") LanguageEditionStatus status);
 
     @Query("""
             select r.id as regionId, r.names as regionNames, c.publicId as countryPublicId, c.names as countryNames

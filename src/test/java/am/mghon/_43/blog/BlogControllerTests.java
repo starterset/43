@@ -47,8 +47,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
 import static am.mghon._43.catalog.TourLanguage.*;
-import static am.mghon._43.catalog.TranslationStatus.PUBLISHED;
-import static am.mghon._43.catalog.TranslationStatus.WITHDRAWN;
+import static am.mghon._43.catalog.LanguageEditionStatus.PUBLISHED;
+import static am.mghon._43.catalog.LanguageEditionStatus.WITHDRAWN;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -78,7 +78,7 @@ class BlogControllerTests {
     @Autowired
     BlogArticleRepository articles;
     @Autowired
-    BlogTranslationRepository translations;
+    BlogLanguageEditionRepository translations;
     @Autowired
     StaffAccountRepository staffAccounts;
     @Autowired
@@ -213,7 +213,7 @@ class BlogControllerTests {
     @Test
     void shouldRejectOversizedMultipartRequestsBeforeProcessingTheFile() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = translationPath(id, "EN");
+        String path = languageEditionPath(id, "EN");
         String original = revision(path);
         mvc.perform(post(path + "/inline-image").contentType("multipart/form-data;boundary=cover")
                         .content(new byte[30 * 1024 * 1024 + 1])
@@ -232,7 +232,7 @@ class BlogControllerTests {
     @Test
     void shouldKeepTheSubmittedDraftWhenRetryingEarlyWithoutJavaScript() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = translationPath(id, "EN");
+        String path = languageEditionPath(id, "EN");
         var session = new MockHttpSession();
         var pending = retryLists.recordFailure(session, "editor", MediaService.CoverOwner.ARTICLE, id,
                 List.of("remaining.png"), 60, java.time.Instant.now()).pending();
@@ -254,7 +254,7 @@ class BlogControllerTests {
     @Test
     void shouldFinishRetryWhenOneOfTheRemainingFilesIsEmpty() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = translationPath(id, "EN");
+        String path = languageEditionPath(id, "EN");
         var session = new MockHttpSession();
         var pending = retryLists.recordFailure(session, "editor", MediaService.CoverOwner.ARTICLE, id,
                 List.of("empty.png", "remaining.png"), 0, java.time.Instant.now()).pending();
@@ -274,7 +274,7 @@ class BlogControllerTests {
     @Test
     void shouldShowOrderedFilenamesAfterReloadAndCancelOnlyTheCurrentRetry() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = translationPath(id, "EN");
+        String path = languageEditionPath(id, "EN");
         var session = new MockHttpSession();
         var startedAt = java.time.Instant.now();
         var older = retryLists.recordFailure(session, "editor", MediaService.CoverOwner.ARTICLE, id,
@@ -308,7 +308,7 @@ class BlogControllerTests {
     @Test
     void shouldSaveCompletedImagesAndRetryOnlyInterruptedFiles() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = translationPath(id, "EN");
+        String path = languageEditionPath(id, "EN");
         String originalRevision = revision(path);
         var transparentFile = inlineImageFile();
         var files = List.of(inlineImageFile("one.png", Color.RED), inlineImageFile("two.png", Color.GREEN),
@@ -388,7 +388,7 @@ class BlogControllerTests {
     @Test
     void shouldPreservePreviewedFilesWhenRetryingAnInterruptedPreview() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = translationPath(id, "EN");
+        String path = languageEditionPath(id, "EN");
         String revision = revision(path);
         var files = List.of(inlineImageFile("one.png", Color.RED), inlineImageFile("two.png", Color.GREEN),
                 inlineImageFile("three.png", Color.BLUE), inlineImageFile("four.png", Color.ORANGE),
@@ -591,7 +591,7 @@ class BlogControllerTests {
                         Long.class)
                 .setParameter("id", publicImageId).getSingleResult();
         assertThat(entityManager.createQuery("""
-                select text.altText from MediaTranslation text where text.id.imageId = :id and text.caption is null
+                select text.altText from MediaLanguageEdition text where text.id.imageId = :id and text.caption is null
                 """, String.class).setParameter("id", imageId).getResultList()).containsExactly("White cover");
         String remove = shared + "/media/cover/remove";
         mvc.perform(multipart(remove).file(coverFile(true)).param("articleDate", DATE.toString())
@@ -613,7 +613,7 @@ class BlogControllerTests {
                 .setParameter("id", imageId).getResultList()).isEmpty();
         assertThat(entityManager.createQuery("select variant.id from MediaVariant variant where variant.image.id = :id", Long.class)
                 .setParameter("id", imageId).getResultList()).isEmpty();
-        assertThat(entityManager.createQuery("select text.id.imageId from MediaTranslation text where text.id.imageId = :id", Long.class)
+        assertThat(entityManager.createQuery("select text.id.imageId from MediaLanguageEdition text where text.id.imageId = :id", Long.class)
                 .setParameter("id", imageId).getResultList()).isEmpty();
     }
 
@@ -957,7 +957,7 @@ class BlogControllerTests {
         publish(earlier, EN, "Earlier ID");
         publish(laterId, EN, "Later ID");
         publish(laterId, RU, "Статья");
-        translations.save(new BlogTranslation(earlier, HY, "Draft", null, null));
+        translations.save(new BlogLanguageEdition(earlier, HY, "Draft", null, null));
         publish(laterId, HY, "Withdrawn").changeStatus(WITHDRAWN);
 
         mvc.perform(get("/blog")).andExpect(status().isOk())
@@ -993,7 +993,7 @@ class BlogControllerTests {
         var laterId = articles.save(new BlogArticle(DATE));
         var oldest = articles.save(new BlogArticle(DATE.minusDays(1)));
         var draft = articles.save(new BlogArticle(DATE.plusDays(2)));
-        translations.save(new BlogTranslation(draft, EN, "Draft article", null, null));
+        translations.save(new BlogLanguageEdition(draft, EN, "Draft article", null, null));
         publish(draft, RU, "Другая статья");
         var englishNewest = publish(newest, EN, "Newest article");
         publish(newest, RU, "Новая статья");
@@ -1031,7 +1031,7 @@ class BlogControllerTests {
     void shouldReturnNotFoundForUnknownMissingDraftAndWithdrawnTranslations() throws Exception {
         var article = articles.save(new BlogArticle(DATE));
         publish(article, EN, "Published");
-        translations.save(new BlogTranslation(article, HY, null, null, null));
+        translations.save(new BlogLanguageEdition(article, HY, null, null, null));
 
         assertUnavailable(Long.MAX_VALUE, "en");
         assertUnavailable(article.id(), "ru");
@@ -1076,7 +1076,7 @@ class BlogControllerTests {
     @Test
     void shouldEscapeTitleAndSummarySanitizeBodyAndKeepTheArticleIdInLanguageLinks() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = translationPath(id, "EN");
+        String path = languageEditionPath(id, "EN");
         String submittedBody = """
                 <h2>Heading</h2><h3>Subheading</h3>\
                 <p><b>First</b> <i>Italic</i> <u>Under</u><br>Line 2</p>\
@@ -1160,15 +1160,15 @@ class BlogControllerTests {
                         shared + "/translations/RU");
         assertThat(editPage.select(".staff-record-danger-card a.btn-danger-outline").eachAttr("href"))
                 .containsExactly(shared + "/delete");
-        var translationPage = Jsoup.parse(mvc.perform(get(shared + "/translations/EN").with(user("editor"))
+        var languageEditionPage = Jsoup.parse(mvc.perform(get(shared + "/translations/EN").with(user("editor"))
                         .param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-        assertThat(requireNonNull(translationPage.selectFirst("form[method=post][action='" + shared
+        assertThat(requireNonNull(languageEditionPage.selectFirst("form[method=post][action='" + shared
                 + "/translations/EN']")).attr("action"))
                 .isEqualTo(shared + "/translations/EN");
-        assertThat(translationPage.select("input[type=hidden]").eachAttr("value"))
+        assertThat(languageEditionPage.select("input[type=hidden]").eachAttr("value"))
                 .doesNotContain(Long.toString(article.id()));
-        assertThat(translationPage.select("a[href]").eachAttr("href")).contains(shared);
+        assertThat(languageEditionPage.select("a[href]").eachAttr("href")).contains(shared);
         var deletePreview = Jsoup.parse(mvc.perform(get(shared + "/delete").with(user("editor")))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(requireNonNull(deletePreview.selectFirst("form[method=post][action='" + shared
@@ -1186,13 +1186,13 @@ class BlogControllerTests {
                         .cookie(new Cookie("language", "en")).param("articleDate", DATE.toString()))
                 .andExpect(status().isFound()).andReturn().getResponse().getRedirectedUrl();
         var article = articles.findByPublicId(UUID.fromString(path.substring(EDITOR.length() + 1))).orElseThrow();
-        var armenian = new BlogTranslation(article, HY,
+        var armenian = new BlogLanguageEdition(article, HY,
                 "Հայաստանով ճանապարհորդություն․ պատմություն և մշակույթ բացահայտելու ամբողջական ուղեցույց",
                 "Ամփոփում", "Բովանդակություն");
         armenian.changeStatus(PUBLISHED);
-        var english = new BlogTranslation(article, EN,
+        var english = new BlogLanguageEdition(article, EN,
                 "A Complete Guide to Armenia’s Historic Sites and Cultural Highlights", "Summary", "Body");
-        var russian = new BlogTranslation(article, RU,
+        var russian = new BlogLanguageEdition(article, RU,
                 "Подробный путеводитель по истории, культуре и самым интересным местам Армении", "Кратко", "Текст");
         russian.changeStatus(WITHDRAWN);
         translations.saveAll(List.of(armenian, english, russian));
@@ -1333,7 +1333,7 @@ class BlogControllerTests {
     @ValueSource(strings = {"title", "summary", "body"})
     void shouldRejectMissingAndWhitespaceOnlyPublicationFields(String missing) throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = translationPath(id, "EN");
+        String path = languageEditionPath(id, "EN");
         for (String blank : List.of("", " \t\r\n")) {
             var save = submit(path).param("revision", revision(path));
             for (String field : List.of("title", "summary", "body")) {
@@ -1355,7 +1355,7 @@ class BlogControllerTests {
     @Test
     void shouldKeepFirstSaveAndRedisplayTheStaleFormWithItsOriginalRevision() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = translationPath(id, "EN");
+        String path = languageEditionPath(id, "EN");
         String original = revision(path);
         saveCompleteCopy(path, original, "Winning title");
         mvc.perform(submit(path).param("revision", original).param("title", "Losing title")
@@ -1374,7 +1374,7 @@ class BlogControllerTests {
     @Test
     void shouldRejectPublishFromBeforeACopyEditAndKeepTheWinningDraft() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = translationPath(id, "EN");
+        String path = languageEditionPath(id, "EN");
         saveCompleteCopy(path, revision(path), "Initial draft");
         String original = revision(path);
         saveCompleteCopy(path, original, "Edited draft");
@@ -1466,7 +1466,7 @@ class BlogControllerTests {
     @Test
     void shouldRenderMigratedLiteralLegacyMarkupAsTextAndSanitizeOnRender() throws Exception {
         var article = articles.save(new BlogArticle(DATE));
-        var legacy = new BlogTranslation(article, EN, "Legacy", "Summary",
+        var legacy = new BlogLanguageEdition(article, EN, "Legacy", "Summary",
                 "<p>&lt;b&gt;Literal&lt;/b&gt; &amp; &lt;script&gt;x&lt;/script&gt;<br>Line 2</p><script>injected()</script>");
         legacy.changeStatus(PUBLISHED);
         translations.save(legacy);
@@ -1477,7 +1477,7 @@ class BlogControllerTests {
                         "<p>&lt;b&gt;Literal&lt;/b&gt; &amp; &lt;script&gt;x&lt;/script&gt;<br>Line 2</p>")))
                 .andExpect(content().string(not(containsString("injected()"))));
 
-        mvc.perform(get(translationPath(article.id(), "EN")).with(user("editor")).param("lang", "en"))
+        mvc.perform(get(languageEditionPath(article.id(), "EN")).with(user("editor")).param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(
                         "&lt;p&gt;&amp;lt;b&amp;gt;Literal&amp;lt;/b&amp;gt; &amp;amp; &amp;lt;script&amp;gt;x&amp;lt;/script&amp;gt;&lt;br&gt;Line 2&lt;/p&gt;</textarea>")))
@@ -1487,7 +1487,7 @@ class BlogControllerTests {
     @Test
     void shouldRejectBlankHtmlPublicationAndUseSanitizedBodyOnStaleAndHtmxRedisplay() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = translationPath(id, "EN");
+        String path = languageEditionPath(id, "EN");
 
         // Blank HTML cannot publish.
         mvc.perform(submit(path).param("revision", revision(path))
@@ -1544,7 +1544,7 @@ class BlogControllerTests {
     @Test
     void shouldPreviewAndSaveMixedInlineBatchInSelectionOrder() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = translationPath(id, "EN");
+        String path = languageEditionPath(id, "EN");
         String original = revision(path);
         var first = inlineImageFile("first.png", Color.RED);
         var duplicate = new MockMultipartFile("inlineImage", "duplicate.png", "image/png", first.getBytes());
@@ -1581,7 +1581,7 @@ class BlogControllerTests {
     @Test
     void shouldSaveValidFileBesideAnOversizedFileWithinTheRequestLimit() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = translationPath(id, "EN");
+        String path = languageEditionPath(id, "EN");
         String original = revision(path);
         var oversized = new MockMultipartFile("inlineImage", "large.png", "image/png",
                 new byte[5 * 1024 * 1024 + 1]);
@@ -1606,7 +1606,7 @@ class BlogControllerTests {
     @Test
     void shouldRejectBatchesLargerThanFiveWithoutProcessingOrSavingFiles() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = translationPath(id, "EN");
+        String path = languageEditionPath(id, "EN");
         String original = revision(path);
         List<MockMultipartFile> files = List.of(
                 inlineImageFile("one.png", Color.RED),
@@ -1626,7 +1626,7 @@ class BlogControllerTests {
     @Test
     void shouldKeepInvalidFilesFromConsumingTheRemainingBatchCapacity() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = translationPath(id, "EN");
+        String path = languageEditionPath(id, "EN");
         var validFiles = new ArrayList<MockMultipartFile>();
         for (int index = 0; index < 11; index++) {
             validFiles.add(inlineImageFile("image-" + index + ".png",
@@ -1681,7 +1681,7 @@ class BlogControllerTests {
     @Test
     void shouldRejectTheWholeBatchWhenItsRevisionChangesAfterPreview() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = translationPath(id, "EN");
+        String path = languageEditionPath(id, "EN");
         String original = revision(path);
         List<MockMultipartFile> files = List.of(inlineImageFile("first.png", Color.RED),
                 inlineImageFile("second.png", Color.BLUE));
@@ -1700,7 +1700,7 @@ class BlogControllerTests {
     @Test
     void shouldPreviewInlineUploadAndPublishOnlyTheReferencedImageWithLocalizedText() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = translationPath(id, "EN");
+        String path = languageEditionPath(id, "EN");
         String original = revision(path);
         var previewResponse = mvc.perform(multipart(path + "/inline-image").file(inlineImageFile())
                         .param("revision", original).param("title", "Article title")
@@ -1757,7 +1757,7 @@ class BlogControllerTests {
                 .andExpect(status().isConflict()).andExpect(content().string(containsString("Stale title")));
 
         long otherId = articles.save(new BlogArticle(DATE)).id();
-        String otherPath = translationPath(otherId, "EN");
+        String otherPath = languageEditionPath(otherId, "EN");
         String foreignBody = "<p>Other article text.</p><p>" + marker + "</p>";
         var foreignResponse = mvc.perform(submit(otherPath).param("revision", revision(otherPath))
                         .param("title", "Other title").param("summary", "Other summary").param("body", foreignBody))
@@ -1804,7 +1804,7 @@ class BlogControllerTests {
     @Test
     void shouldRenderLocalizedSourceEditorWithBootstrapOutsideSwapTarget() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = translationPath(id, "EN");
+        String path = languageEditionPath(id, "EN");
         long imageId = addGalleryImage(id, 1);
 
         for (String lang : List.of("hy", "en", "ru")) {
@@ -1865,7 +1865,7 @@ class BlogControllerTests {
     @Test
     void shouldReorderAFullGalleryWithoutSavingDraftCopyAndKeepTheNewRevisionUsable() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = translationPath(id, "EN");
+        String path = languageEditionPath(id, "EN");
         saveCompleteCopy(path, revision(path), "Saved title");
         var gallery = new java.util.ArrayList<Long>();
         for (int index = 1; index <= 12; index++) {
@@ -1899,8 +1899,8 @@ class BlogControllerTests {
     @Test
     void shouldRecheckReferencesOnDeleteAndKeepPendingCaptionsThroughCancellation() throws Exception {
         long id = articles.save(new BlogArticle(DATE)).id();
-        String path = translationPath(id, "EN");
-        String sibling = translationPath(id, "RU");
+        String path = languageEditionPath(id, "EN");
+        String sibling = languageEditionPath(id, "RU");
         long target = addGalleryImage(id, 1);
         long other = addGalleryImage(id, 2);
         UUID targetPublicId = media.imagePublicId(target).orElseThrow();
@@ -1996,7 +1996,7 @@ class BlogControllerTests {
         return EDITOR + "/" + publicId(id);
     }
 
-    private String translationPath(long id, String language) {
+    private String languageEditionPath(long id, String language) {
         return editorPath(id) + "/translations/" + language;
     }
 
@@ -2023,8 +2023,8 @@ class BlogControllerTests {
         }
     }
 
-    private BlogTranslation publish(BlogArticle article, TourLanguage language, String title) {
-        var translation = new BlogTranslation(article, language, title, title + " summary", title + " body");
+    private BlogLanguageEdition publish(BlogArticle article, TourLanguage language, String title) {
+        var translation = new BlogLanguageEdition(article, language, title, title + " summary", title + " body");
         translation.changeStatus(PUBLISHED);
         return translations.save(translation);
     }

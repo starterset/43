@@ -12,28 +12,28 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Function;
 
-import static am.mghon._43.catalog.TranslationStatus.PUBLISHED;
+import static am.mghon._43.catalog.LanguageEditionStatus.PUBLISHED;
 
 @Service
 @Transactional(readOnly = true)
 public class SitePageService {
-    private final SitePageTranslationRepository translations;
+    private final SitePageLanguageEditionRepository languageEditions;
 
-    SitePageService(SitePageTranslationRepository translations) {
-        this.translations = translations;
+    SitePageService(SitePageLanguageEditionRepository languageEditions) {
+        this.languageEditions = languageEditions;
     }
 
     Optional<Detail> detail(String key, Locale locale) {
-        return translations.findByPageKeyAndLanguageAndStatus(key, TourLanguage.fromLocale(locale), PUBLISHED)
+        return languageEditions.findByPageKeyAndLanguageAndStatus(key, TourLanguage.fromLocale(locale), PUBLISHED)
                 .map(translation -> new Detail(translation.copy(), translation.page().contacts()));
     }
 
     public List<String> publishedKeys(Locale locale) {
-        return translations.findPageKeys(TourLanguage.fromLocale(locale), PUBLISHED);
+        return languageEditions.findPageKeys(TourLanguage.fromLocale(locale), PUBLISHED);
     }
 
     List<String> publishedLanguageTags(String key) {
-        return translations.findLanguages(key, PUBLISHED).stream()
+        return languageEditions.findLanguages(key, PUBLISHED).stream()
                 .sorted()
                 .map(language -> language.name().toLowerCase(Locale.ROOT))
                 .toList();
@@ -80,6 +80,6 @@ public class SitePageService {
     public record ContactLink(String label, String value, String href) {
     }
 
-    record Detail(SitePageTranslation.Copy copy, SitePage.Contacts contacts) {
+    record Detail(SitePageLanguageEdition.Copy copy, SitePage.Contacts contacts) {
     }
 }

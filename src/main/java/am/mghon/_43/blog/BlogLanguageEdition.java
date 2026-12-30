@@ -1,12 +1,12 @@
 package am.mghon._43.blog;
 
 import am.mghon._43.catalog.TourLanguage;
-import am.mghon._43.catalog.TranslationStatus;
+import am.mghon._43.catalog.LanguageEditionStatus;
 import jakarta.persistence.*;
 
 @Entity
 @Table(name = "blog_translation")
-class BlogTranslation {
+class BlogLanguageEdition {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -21,16 +21,16 @@ class BlogTranslation {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 9)
-    private TranslationStatus status = TranslationStatus.DRAFT;
+    private LanguageEditionStatus status = LanguageEditionStatus.DRAFT;
 
     private String title;
     private String summary;
     private String body;
 
-    protected BlogTranslation() {
+    protected BlogLanguageEdition() {
     }
 
-    BlogTranslation(BlogArticle article, TourLanguage language, String title, String summary,
+    BlogLanguageEdition(BlogArticle article, TourLanguage language, String title, String summary,
                     String body) {
         this.article = article;
         this.language = language;
@@ -43,11 +43,11 @@ class BlogTranslation {
         this.body = body;
     }
 
-    void changeStatus(TranslationStatus status) {
+    void changeStatus(LanguageEditionStatus status) {
         this.status = status;
     }
 
-    TranslationStatus status() {
+    LanguageEditionStatus status() {
         return status;
     }
 

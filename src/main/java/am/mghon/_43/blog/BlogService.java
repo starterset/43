@@ -1,7 +1,7 @@
 package am.mghon._43.blog;
 
 import am.mghon._43.catalog.TourLanguage;
-import am.mghon._43.catalog.TranslationStatus;
+import am.mghon._43.catalog.LanguageEditionStatus;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.media.MediaService;
 import org.springframework.data.domain.PageRequest;
@@ -19,12 +19,12 @@ import java.util.UUID;
 @Transactional(readOnly = true)
 public class BlogService {
     private final BlogArticleRepository articles;
-    private final BlogTranslationRepository translations;
+    private final BlogLanguageEditionRepository languageEditions;
     private final MediaService media;
 
-    BlogService(BlogArticleRepository articles, BlogTranslationRepository translations, MediaService media) {
+    BlogService(BlogArticleRepository articles, BlogLanguageEditionRepository languageEditions, MediaService media) {
         this.articles = articles;
-        this.translations = translations;
+        this.languageEditions = languageEditions;
         this.media = media;
     }
 
@@ -40,21 +40,21 @@ public class BlogService {
     }
 
     private List<ArticleCard> list(Locale locale, Pageable pageable) {
-        return translations.findCards(TourLanguage.fromLocale(locale), TranslationStatus.PUBLISHED, pageable);
+        return languageEditions.findCards(TourLanguage.fromLocale(locale), LanguageEditionStatus.PUBLISHED, pageable);
     }
 
     public Optional<ArticleDetail> detail(UUID publicId, Locale locale) {
         return articles.findByPublicId(publicId)
-                .flatMap(article -> translations.findByArticleIdAndLanguageAndStatus(article.id(),
-                                TourLanguage.fromLocale(locale), TranslationStatus.PUBLISHED)
+                .flatMap(article -> languageEditions.findByArticleIdAndLanguageAndStatus(article.id(),
+                                TourLanguage.fromLocale(locale), LanguageEditionStatus.PUBLISHED)
                         .map(translation -> new ArticleDetail(article.publicId(), article.id(), translation.language(),
                                 translation.title(), article.articleDate(),
                                 RichText.sanitizeForRender(translation.body()))));
     }
 
     public List<String> publishedBodies(long articleId) {
-        return translations.findByArticleIdAndStatus(articleId, TranslationStatus.PUBLISHED).stream()
-                .map(BlogTranslation::body).toList();
+        return languageEditions.findByArticleIdAndStatus(articleId, LanguageEditionStatus.PUBLISHED).stream()
+                .map(BlogLanguageEdition::body).toList();
     }
 
     public record ArticleCard(UUID publicId, long internalId, String title, String summary, LocalDate date,

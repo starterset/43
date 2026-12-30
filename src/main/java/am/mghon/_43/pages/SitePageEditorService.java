@@ -2,7 +2,7 @@ package am.mghon._43.pages;
 
 import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.TourLanguage;
-import am.mghon._43.catalog.TranslationStatus;
+import am.mghon._43.catalog.LanguageEditionStatus;
 import jakarta.mail.internet.AddressException;
 import jakarta.mail.internet.InternetAddress;
 import org.springframework.stereotype.Service;
@@ -14,7 +14,7 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 
 import static am.mghon._43.catalog.CatalogEditException.Code.*;
-import static am.mghon._43.catalog.TranslationStatus.*;
+import static am.mghon._43.catalog.LanguageEditionStatus.*;
 import static am.mghon._43.foundation.EditorRevision.revision;
 import static am.mghon._43.pages.SitePage.CONTACTS;
 
@@ -26,11 +26,11 @@ public class SitePageEditorService {
     private static final Pattern TELEGRAM_USERNAME = Pattern.compile("@?[a-zA-Z0-9_]{5,32}");
 
     private final SitePageRepository pages;
-    private final SitePageTranslationRepository translations;
+    private final SitePageLanguageEditionRepository languageEditions;
 
-    SitePageEditorService(SitePageRepository pages, SitePageTranslationRepository translations) {
+    SitePageEditorService(SitePageRepository pages, SitePageLanguageEditionRepository languageEditions) {
         this.pages = pages;
-        this.translations = translations;
+        this.languageEditions = languageEditions;
     }
 
     static String contactsRevision(SitePage.Contacts contacts) {
@@ -38,7 +38,7 @@ public class SitePageEditorService {
                 Optional.ofNullable(contacts.telegram()), Optional.ofNullable(contacts.whatsapp()));
     }
 
-    static String translationRevision(Optional<TranslationValues> current) {
+    static String languageEditionRevision(Optional<LanguageEditionValues> current) {
         return current.map(value -> {
             var copy = value.copy();
             return revision(value.status(), Optional.ofNullable(copy.title()), Optional.ofNullable(copy.curators()),
@@ -53,7 +53,7 @@ public class SitePageEditorService {
         }
     }
 
-    private static void validatePublication(String key, SitePageTranslation.Copy copy, SitePage.Contacts contacts) {
+    private static void validatePublication(String key, SitePageLanguageEdition.Copy copy, SitePage.Contacts contacts) {
         List<String> missing = new ArrayList<>();
         requireText(missing, "title", copy.title());
         if (CONTACTS.equals(key)) {
@@ -125,20 +125,20 @@ public class SitePageEditorService {
         return pages.findById(CONTACTS).orElseThrow(() -> new CatalogEditException(NOT_FOUND)).contacts();
     }
 
-    Optional<TranslationValues> translation(String key, TourLanguage language) {
+    Optional<LanguageEditionValues> languageEdition(String key, TourLanguage language) {
         if (!pages.existsById(key)) {
             throw new CatalogEditException(NOT_FOUND);
         }
-        return translations.findByPageKeyAndLanguage(key, language).map(TranslationValues::from);
+        return languageEditions.findByPageKeyAndLanguage(key, language).map(LanguageEditionValues::from);
     }
 
     @Transactional
-    void saveTranslation(String key, TourLanguage language, String original, SitePageTranslation.Copy copy) {
+    void saveLanguageEdition(String key, TourLanguage language, String original, SitePageLanguageEdition.Copy copy) {
         SitePage page = lockPage(key);
-        var current = translations.findByPageKeyAndLanguage(key, language);
-        requireOriginal(original, translationRevision(current.map(TranslationValues::from)));
+        var current = languageEditions.findByPageKeyAndLanguage(key, language);
+        requireOriginal(original, languageEditionRevision(current.map(LanguageEditionValues::from)));
         if (current.isEmpty()) {
-            translations.save(new SitePageTranslation(page, language, copy));
+            languageEditions.save(new SitePageLanguageEdition(page, language, copy));
             return;
         }
         var translation = current.orElseThrow();
@@ -149,12 +149,12 @@ public class SitePageEditorService {
     }
 
     @Transactional
-    void transition(String key, TourLanguage language, String original, TranslationStatus target) {
+    void transition(String key, TourLanguage language, String original, LanguageEditionStatus target) {
         SitePage page = lockPage(key);
-        var current = translations.findByPageKeyAndLanguage(key, language);
-        requireOriginal(original, translationRevision(current.map(TranslationValues::from)));
+        var current = languageEditions.findByPageKeyAndLanguage(key, language);
+        requireOriginal(original, languageEditionRevision(current.map(LanguageEditionValues::from)));
         var translation = current.orElseThrow(() -> new CatalogEditException(INVALID_TRANSITION));
-        TranslationStatus status = translation.status();
+        LanguageEditionStatus status = translation.status();
         if (target == PUBLISHED && (status == DRAFT || status == WITHDRAWN)) {
             validatePublication(key, translation.copy(), page.contacts());
         } else if (target != WITHDRAWN || status != PUBLISHED) {
@@ -167,7 +167,7 @@ public class SitePageEditorService {
     void updateContacts(String original, SitePage.Contacts contacts) {
         SitePage page = lockPage(CONTACTS);
         requireOriginal(original, contactsRevision(page.contacts()));
-        for (var translation : translations.findAllByPageKeyAndStatus(CONTACTS, PUBLISHED)) {
+        for (var translation : languageEditions.findAllByPageKeyAndStatus(CONTACTS, PUBLISHED)) {
             validatePublication(CONTACTS, translation.copy(), contacts);
         }
         page.changeContacts(contacts);
@@ -177,9 +177,9 @@ public class SitePageEditorService {
         return pages.findForUpdateByKey(key).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
     }
 
-    record TranslationValues(TranslationStatus status, SitePageTranslation.Copy copy) {
-        static TranslationValues from(SitePageTranslation translation) {
-            return new TranslationValues(translation.status(), translation.copy());
+    record LanguageEditionValues(LanguageEditionStatus status, SitePageLanguageEdition.Copy copy) {
+        static LanguageEditionValues from(SitePageLanguageEdition translation) {
+            return new LanguageEditionValues(translation.status(), translation.copy());
         }
     }
 }

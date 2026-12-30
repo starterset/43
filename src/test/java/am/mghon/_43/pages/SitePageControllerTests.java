@@ -2,7 +2,7 @@ package am.mghon._43.pages;
 
 import am.mghon._43.PostgresIntegrationTest;
 import am.mghon._43.catalog.TourLanguage;
-import am.mghon._43.catalog.TranslationStatus;
+import am.mghon._43.catalog.LanguageEditionStatus;
 import jakarta.persistence.EntityManager;
 import jakarta.servlet.RequestDispatcher;
 import org.hibernate.SessionFactory;
@@ -32,12 +32,12 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 import static am.mghon._43.catalog.TourLanguage.*;
-import static am.mghon._43.catalog.TranslationStatus.PUBLISHED;
-import static am.mghon._43.catalog.TranslationStatus.WITHDRAWN;
+import static am.mghon._43.catalog.LanguageEditionStatus.PUBLISHED;
+import static am.mghon._43.catalog.LanguageEditionStatus.WITHDRAWN;
 import static am.mghon._43.pages.SitePage.ABOUT;
 import static am.mghon._43.pages.SitePage.CONTACTS;
 import static am.mghon._43.pages.SitePageEditorService.contactsRevision;
-import static am.mghon._43.pages.SitePageEditorService.translationRevision;
+import static am.mghon._43.pages.SitePageEditorService.languageEditionRevision;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -100,11 +100,11 @@ class SitePageControllerTests {
         }
     }
 
-    private static SitePageTranslation.Copy copy(String key, TourLanguage language) {
+    private static SitePageLanguageEdition.Copy copy(String key, TourLanguage language) {
         return ABOUT.equals(key)
-                ? new SitePageTranslation.Copy("About " + language, "Curators " + language, "Selection " + language,
+                ? new SitePageLanguageEdition.Copy("About " + language, "Curators " + language, "Selection " + language,
                 null, null, null)
-                : new SitePageTranslation.Copy("Contacts " + language, null, null,
+                : new SitePageLanguageEdition.Copy("Contacts " + language, null, null,
                 "Intro " + language, "Address " + language, "Hours " + language);
     }
 
@@ -156,7 +156,7 @@ class SitePageControllerTests {
         publish(ABOUT, HY);
         publish(ABOUT, RU);
         publish(CONTACTS, EN);
-        saveTranslation(CONTACTS, HY, copy(CONTACTS, HY));
+        saveLanguageEdition(CONTACTS, HY, copy(CONTACTS, HY));
         publish(CONTACTS, RU);
         transition(CONTACTS, RU, WITHDRAWN);
         assertVisibility(Set.of(HY, RU), Set.of(EN));
@@ -198,7 +198,7 @@ class SitePageControllerTests {
                 .doesNotContain("href=\"" + path + "?lang=en\"");
 
         transition(key, RU, WITHDRAWN);
-        saveTranslation(key, EN, copy(key, EN));
+        saveLanguageEdition(key, EN, copy(key, EN));
         assertThat(page(path, HY)).doesNotContain("href=\"" + path + "?lang=ru\"", "href=\"" + path + "?lang=en\"");
     }
 
@@ -231,11 +231,11 @@ class SitePageControllerTests {
 
     @Test
     void shouldRenderEscapedParagraphsFromBothAboutBlocks() throws Exception {
-        var copy = new SitePageTranslation.Copy("<b>About</b>",
+        var copy = new SitePageLanguageEdition.Copy("<b>About</b>",
                 "<em>Curators</em>\n \t\nSecond curator paragraph",
                 "<script>Selection</script>\r\n\r\nSecond selection paragraph\r\n \t\r\nThird selection paragraph",
                 null, null, null);
-        saveTranslation(ABOUT, EN, copy);
+        saveLanguageEdition(ABOUT, EN, copy);
         transition(ABOUT, EN, PUBLISHED);
 
         String html = page("/about", EN);
@@ -299,8 +299,8 @@ class SitePageControllerTests {
     @Test
     void shouldOmitBlankOptionalContactDetailsAndEscapeVisibleCopy() throws Exception {
         updateContacts(new SitePage.Contacts(CHANNELS.email(), null, " \t\n", null));
-        var copy = new SitePageTranslation.Copy("Contacts", null, null, "<b>Intro</b>", " \n\t", null);
-        saveTranslation(CONTACTS, EN, copy);
+        var copy = new SitePageLanguageEdition.Copy("Contacts", null, null, "<b>Intro</b>", " \n\t", null);
+        saveLanguageEdition(CONTACTS, EN, copy);
         transition(CONTACTS, EN, PUBLISHED);
 
         assertThat(page("/contacts", EN)).contains("&lt;b&gt;Intro&lt;/b&gt;", CHANNELS.email())
@@ -363,16 +363,16 @@ class SitePageControllerTests {
     }
 
     private void publish(String key, TourLanguage language) {
-        saveTranslation(key, language, copy(key, language));
+        saveLanguageEdition(key, language, copy(key, language));
         transition(key, language, PUBLISHED);
     }
 
-    private void saveTranslation(String key, TourLanguage language, SitePageTranslation.Copy copy) {
-        editor.saveTranslation(key, language, translationRevision(editor.translation(key, language)), copy);
+    private void saveLanguageEdition(String key, TourLanguage language, SitePageLanguageEdition.Copy copy) {
+        editor.saveLanguageEdition(key, language, languageEditionRevision(editor.languageEdition(key, language)), copy);
     }
 
-    private void transition(String key, TourLanguage language, TranslationStatus status) {
-        editor.transition(key, language, translationRevision(editor.translation(key, language)), status);
+    private void transition(String key, TourLanguage language, LanguageEditionStatus status) {
+        editor.transition(key, language, languageEditionRevision(editor.languageEdition(key, language)), status);
     }
 
     private void updateContacts(SitePage.Contacts contacts) {

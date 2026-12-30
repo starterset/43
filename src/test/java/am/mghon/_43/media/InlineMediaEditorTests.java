@@ -95,7 +95,7 @@ class InlineMediaEditorTests {
         return new MockMultipartFile(field, filename, "image/png", bytes.toByteArray());
     }
 
-    private String translationPath(long articleId, TourLanguage language) {
+    private String languageEditionPath(long articleId, TourLanguage language) {
         return BLOG + "/" + publicId(articleId) + "/translations/" + language.name();
     }
 
@@ -125,7 +125,7 @@ class InlineMediaEditorTests {
                 TourLanguage.RU, Locale.forLanguageTag("ru"));
 
         for (var entry : locales.entrySet()) {
-            String html = mvc.perform(get(translationPath(articleId, entry.getKey())).with(user(EDITOR))
+            String html = mvc.perform(get(languageEditionPath(articleId, entry.getKey())).with(user(EDITOR))
                             .locale(entry.getValue()).session(session))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
 
@@ -368,8 +368,8 @@ class InlineMediaEditorTests {
 
     private Fixture createPublishedFixture() throws Exception {
         long articleId = createArticle();
-        String english = translationPath(articleId, TourLanguage.EN);
-        String armenian = translationPath(articleId, TourLanguage.HY);
+        String english = languageEditionPath(articleId, TourLanguage.EN);
+        String armenian = languageEditionPath(articleId, TourLanguage.HY);
         createAndPublishTranslation(english, "English story");
         createAndPublishTranslation(armenian, "Armenian story");
         var imageIds = new java.util.ArrayList<Long>();

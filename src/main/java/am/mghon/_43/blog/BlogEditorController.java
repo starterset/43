@@ -28,14 +28,14 @@ import static am.mghon._43.blog.BlogEditorForms.*;
 import static am.mghon._43.blog.BlogEditorService.*;
 import static am.mghon._43.catalog.CatalogEditException.Code.NOT_FOUND;
 import static am.mghon._43.catalog.CatalogEditException.Code.STALE_EDIT;
-import static am.mghon._43.catalog.TranslationStatus.PUBLISHED;
-import static am.mghon._43.catalog.TranslationStatus.WITHDRAWN;
+import static am.mghon._43.catalog.LanguageEditionStatus.PUBLISHED;
+import static am.mghon._43.catalog.LanguageEditionStatus.WITHDRAWN;
 
 @Controller
 @RequestMapping(BlogEditorController.ROOT)
 class BlogEditorController {
     static final String ROOT = "/staff/editor/blog";
-    private static final String TRANSLATION_PATH = "/{publicId}/translations/{language}";
+    private static final String LANGUAGE_EDITION_PATH = "/{publicId}/translations/{language}";
 
     private final BlogEditorService editor;
     private final CoverEditor covers;
@@ -71,7 +71,7 @@ class BlogEditorController {
         return ROOT + "/" + editor.article(id).publicId();
     }
 
-    private String translationPath(long id, TourLanguage language) {
+    private String languageEditionPath(long id, TourLanguage language) {
         return sharedPath(id) + "/translations/" + language.name();
     }
 
@@ -207,47 +207,47 @@ class BlogEditorController {
         }
     }
 
-    @GetMapping(TRANSLATION_PATH)
-    String editTranslation(@PathVariable UUID publicId, @PathVariable TourLanguage language, Principal principal,
+    @GetMapping(LANGUAGE_EDITION_PATH)
+    String editLanguageEdition(@PathVariable UUID publicId, @PathVariable TourLanguage language, Principal principal,
                            HttpSession session, Model model) {
         long id = editor.internalId(publicId);
-        return translationPage(id, language, principal, session, model);
+        return languageEditionPage(id, language, principal, session, model);
     }
 
-    @PostMapping(TRANSLATION_PATH)
-    String saveTranslation(@PathVariable UUID publicId, @PathVariable TourLanguage language,
-                           @Valid @ModelAttribute("form") Translation form, BindingResult binding,
+    @PostMapping(LANGUAGE_EDITION_PATH)
+    String saveLanguageEdition(@PathVariable UUID publicId, @PathVariable TourLanguage language,
+                           @Valid @ModelAttribute("form") LanguageEditionForm form, BindingResult binding,
                            Principal principal, HttpSession session, Model model, HttpServletResponse response) {
         long id = editor.internalId(publicId);
         if (!binding.hasErrors()) {
             try {
                 var conflicts = captionConflicts.updateInput(session, principal.getName(), MediaService.CoverOwner.ARTICLE,
                         id, language, form.inlineCaptions(), form.captionConflictChoices());
-                editor.saveTranslation(id, language, form.revision(), form.copy(), form.inlineAltTexts(),
+                editor.saveLanguageEdition(id, language, form.revision(), form.copy(), form.inlineAltTexts(),
                         form.inlineCaptions(), conflicts, form.captionConflictChoices());
                 captionConflicts.clear(session, principal.getName(), MediaService.CoverOwner.ARTICLE, id, language);
-                return "redirect:" + translationPath(id, language);
+                return "redirect:" + languageEditionPath(id, language);
             } catch (InlineImageService.StaleCaptionConflictsException error) {
                 response.setStatus(HttpStatus.CONFLICT.value());
-                var preview = editor.translationPreview(id, language);
+                var preview = editor.languageEditionPreview(id, language);
                 String bodyRevision = inlineImages.bodyRevision(MediaService.CoverOwner.ARTICLE, id);
                 var choices = new LinkedHashMap<>(form.captionConflictChoices());
                 error.latestCaptions().keySet().forEach(choices::remove);
                 captionConflicts.refresh(session, principal.getName(), MediaService.CoverOwner.ARTICLE, id, language,
                         preview.revision(), bodyRevision, error.latestCaptions(), error.submittedCaptions(), choices);
                 model.addAttribute("captionConflictStale", true);
-                model.addAttribute("form", new Translation(form.title(), form.summary(), form.body(),
+                model.addAttribute("form", new LanguageEditionForm(form.title(), form.summary(), form.body(),
                         preview.revision(), form.inlineAltTexts(), error.submittedCaptions(), choices));
             } catch (CatalogEditException error) {
                 showError(error, model, response);
             }
         }
-        return translationPage(id, language, principal, session, model);
+        return languageEditionPage(id, language, principal, session, model);
     }
 
-    @PostMapping(TRANSLATION_PATH + "/media/{imageId}/replace")
+    @PostMapping(LANGUAGE_EDITION_PATH + "/media/{imageId}/replace")
     String replaceBodyImage(@PathVariable UUID publicId, @PathVariable TourLanguage language, @PathVariable UUID imageId,
-                            @Valid @ModelAttribute("form") Translation form, BindingResult binding,
+                            @Valid @ModelAttribute("form") LanguageEditionForm form, BindingResult binding,
                             @Valid @ModelAttribute("bodyReplacement") BodyReplacementForm replacement,
                             BindingResult replacementBinding, Principal principal, HttpSession session,
                             Model model, HttpServletResponse response) {
@@ -256,7 +256,7 @@ class BlogEditorController {
         model.addAttribute("bodyReplacementImageId", imageId);
         if (binding.hasErrors() || replacementBinding.hasErrors()) {
             model.addAttribute("bodyReplacementError", "editor.mediaReplacement.invalid");
-            return translationPage(id, language, principal, session, model);
+            return languageEditionPage(id, language, principal, session, model);
         }
         try {
             var preview = inlineImages.reviewBodyReplacement(MediaService.CoverOwner.ARTICLE, id, imageId,
@@ -286,7 +286,7 @@ class BlogEditorController {
                 if (preview.review() != null && preview.review().approved() != null) {
                     var result = editor.replaceBodyImage(id, language, form.revision(), imageId,
                             preview.contextRevision(), preview.review().approved(), replacement.bodyReplacementReview());
-                    String savedRevision = editor.translationPreview(id, language).revision();
+                    String savedRevision = editor.languageEditionPreview(id, language).revision();
                     String savedBodyRevision = inlineImages.bodyRevision(MediaService.CoverOwner.ARTICLE, id);
                     var changes = new LinkedHashMap<UUID, InlineCaptionConflicts.CaptionChange>();
                     var previous = result.commit().previous().get(language);
@@ -298,7 +298,7 @@ class BlogEditorController {
                     captionConflicts.recordReplacement(session, principal.getName(), MediaService.CoverOwner.ARTICLE,
                             id, language, savedRevision, savedBodyRevision, changes,
                             form.inlineCaptions(), form.captionConflictChoices());
-                    model.addAttribute("form", new Translation(form.title(), form.summary(), form.body(),
+                    model.addAttribute("form", new LanguageEditionForm(form.title(), form.summary(), form.body(),
                             savedRevision, form.inlineAltTexts(), form.inlineCaptions(),
                             form.captionConflictChoices()));
                     model.addAttribute("bodyReplacement", new BodyReplacementForm(null, null, "preview", Map.of()));
@@ -325,12 +325,12 @@ class BlogEditorController {
                 model.addAttribute("bodyReplacementError", "editor.mediaReplacement.acknowledgmentRequired");
             }
         }
-        return translationPage(id, language, principal, session, model);
+        return languageEditionPage(id, language, principal, session, model);
     }
 
-    @PostMapping(TRANSLATION_PATH + "/inline-image")
+    @PostMapping(LANGUAGE_EDITION_PATH + "/inline-image")
     String uploadBodyImage(@PathVariable UUID publicId, @PathVariable TourLanguage language,
-                           @Valid @ModelAttribute("form") Translation form, BindingResult binding,
+                           @Valid @ModelAttribute("form") LanguageEditionForm form, BindingResult binding,
                            @RequestParam(name = "inlineImage", required = false) List<MultipartFile> inlineImageFiles,
                            @RequestParam(required = false) String inlineImageAlt,
                            @RequestParam(required = false) String inlineImageCaption,
@@ -350,8 +350,8 @@ class BlogEditorController {
             try {
                 var result = inlineUploads.submit(id, language, form, upload, session, principal.getName());
                 if (result.revision() != null) {
-                    String savedRevision = editor.translationPreview(id, language).revision();
-                    model.addAttribute("form", new Translation(form.title(), form.summary(), form.body(),
+                    String savedRevision = editor.languageEditionPreview(id, language).revision();
+                    model.addAttribute("form", new LanguageEditionForm(form.title(), form.summary(), form.body(),
                             savedRevision, form.inlineAltTexts(), form.inlineCaptions(),
                             form.captionConflictChoices()));
                     captionConflicts.rebase(session, principal.getName(), MediaService.CoverOwner.ARTICLE, id,
@@ -380,13 +380,13 @@ class BlogEditorController {
             }
         }
         model.addAttribute("galleryRequest", htmx);
-        String page = translationPage(id, language, principal, session, model);
+        String page = languageEditionPage(id, language, principal, session, model);
         return htmx ? page + " :: gallery" : page;
     }
 
-    @PostMapping(TRANSLATION_PATH + "/gallery/{imageId}/{action}")
+    @PostMapping(LANGUAGE_EDITION_PATH + "/gallery/{imageId}/{action}")
     String manageGallery(@PathVariable UUID publicId, @PathVariable TourLanguage language, @PathVariable UUID imageId,
-                         @PathVariable GalleryAction action, @ModelAttribute("form") Translation form,
+                         @PathVariable GalleryAction action, @ModelAttribute("form") LanguageEditionForm form,
                          BindingResult binding, @RequestParam(required = false) String galleryConfirmation,
                          @RequestParam(required = false) String inlineImageAlt,
                          @RequestParam(required = false) String inlineImageCaption,
@@ -403,8 +403,8 @@ class BlogEditorController {
                                 "summary", Objects.toString(form.summary(), ""),
                                 "body", Objects.toString(form.body(), "")),
                         form.inlineCaptions());
-                String savedRevision = editor.translationPreview(id, language).revision();
-                model.addAttribute("form", new Translation(form.title(), form.summary(), form.body(), savedRevision,
+                String savedRevision = editor.languageEditionPreview(id, language).revision();
+                model.addAttribute("form", new LanguageEditionForm(form.title(), form.summary(), form.body(), savedRevision,
                         result.retained(form.inlineAltTexts(), imageId),
                         result.retained(form.inlineCaptions(), imageId), form.captionConflictChoices()));
                 String bodyRevision = inlineImages.bodyRevision(MediaService.CoverOwner.ARTICLE, id);
@@ -437,11 +437,11 @@ class BlogEditorController {
         var upload = uploadSubmission(parameters, null, null, inlineImageAlt, inlineImageCaption);
         model.addAttribute("inlineRetryTokenId", upload.retryId());
         addUploadResults(model, inlineUploads.restore(id, session, upload, principal.getName()));
-        String page = translationPage(id, language, principal, session, model);
+        String page = languageEditionPage(id, language, principal, session, model);
         return htmx ? page + " :: gallery" : page;
     }
 
-    @PostMapping(TRANSLATION_PATH + "/{action:publish|withdraw}")
+    @PostMapping(LANGUAGE_EDITION_PATH + "/{action:publish|withdraw}")
     String transition(@PathVariable UUID publicId, @PathVariable TourLanguage language, @PathVariable String action,
                       @Valid @ModelAttribute("transition") Transition form, BindingResult binding,
                       Principal principal, HttpSession session, Model model, HttpServletResponse response) {
@@ -449,12 +449,12 @@ class BlogEditorController {
         if (!binding.hasErrors()) {
             try {
                 editor.transition(id, language, form.revision(), "publish".equals(action) ? PUBLISHED : WITHDRAWN);
-                return "redirect:" + translationPath(id, language);
+                return "redirect:" + languageEditionPath(id, language);
             } catch (CatalogEditException error) {
                 showError(error, model, response);
             }
         }
-        return translationPage(id, language, principal, session, model);
+        return languageEditionPage(id, language, principal, session, model);
     }
 
     private String sharedPage(SharedPreview preview, Locale locale, Model model) {
@@ -488,9 +488,9 @@ class BlogEditorController {
         return "editor/delete-confirmation";
     }
 
-    private String translationPage(long id, TourLanguage language, Principal principal, HttpSession session,
+    private String languageEditionPage(long id, TourLanguage language, Principal principal, HttpSession session,
                                    Model model) {
-        var preview = editor.translationPreview(id, language);
+        var preview = editor.languageEditionPreview(id, language);
         var current = preview.values();
         String revision = preview.revision();
         if (Boolean.TRUE.equals(model.getAttribute("reloadRequired"))
@@ -498,11 +498,11 @@ class BlogEditorController {
             revision = transition.revision();
         }
         if (!model.containsAttribute("form")) {
-            Copy copy = current.map(TranslationValues::copy).orElseGet(() -> new Copy(null, null, null));
-            model.addAttribute("form", new Translation(copy.title(), copy.summary(),
+            Copy copy = current.map(LanguageEditionValues::copy).orElseGet(() -> new Copy(null, null, null));
+            model.addAttribute("form", new LanguageEditionForm(copy.title(), copy.summary(),
                     RichText.sanitize(copy.body()), revision));
-        } else if (model.getAttribute("form") instanceof Translation submitted) {
-            model.addAttribute("form", new Translation(submitted.title(), submitted.summary(),
+        } else if (model.getAttribute("form") instanceof LanguageEditionForm submitted) {
+            model.addAttribute("form", new LanguageEditionForm(submitted.title(), submitted.summary(),
                     RichText.sanitize(submitted.body()), submitted.revision(), submitted.inlineAltTexts(),
                     submitted.inlineCaptions(), submitted.captionConflictChoices()));
         }
@@ -512,13 +512,13 @@ class BlogEditorController {
         model.addAttribute("copyFields", List.of("summary", "body"));
         model.addAttribute("richTextFields", Set.of("body"));
         model.addAttribute("language", language);
-        model.addAttribute("path", translationPath(id, language));
-        model.addAttribute("inlineImagePath", translationPath(id, language) + "/inline-image");
-        model.addAttribute("bodyReplacementPath", translationPath(id, language) + "/media");
+        model.addAttribute("path", languageEditionPath(id, language));
+        model.addAttribute("inlineImagePath", languageEditionPath(id, language) + "/inline-image");
+        model.addAttribute("bodyReplacementPath", languageEditionPath(id, language) + "/media");
         if (!model.containsAttribute("bodyReplacement")) {
             model.addAttribute("bodyReplacement", new BodyReplacementForm(null, null, "preview", Map.of()));
         }
-        var imageForm = (Translation) model.getAttribute("form");
+        var imageForm = (LanguageEditionForm) model.getAttribute("form");
         model.addAttribute("inlineImages", inlineImages.editorImages(id, language, imageForm.inlineAltTexts(),
                 imageForm.inlineCaptions()));
         var retryList = retryLists.current(session, principal.getName(), MediaService.CoverOwner.ARTICLE, id);
@@ -533,7 +533,7 @@ class BlogEditorController {
                     id, language, revision, currentBodyRevision);
         }
         model.addAttribute("captionConflicts", state == null ? List.of() : state.conflicts().values());
-        model.addAttribute("translationStatus", current.map(TranslationValues::status).orElse(null));
+        model.addAttribute("translationStatus", current.map(LanguageEditionValues::status).orElse(null));
         model.addAttribute("currentRevision", revision);
         return "editor/translation";
     }

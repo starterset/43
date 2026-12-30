@@ -1,7 +1,7 @@
 package am.mghon._43.showcase;
 
 import am.mghon._43.catalog.TourLanguage;
-import am.mghon._43.catalog.TranslationStatus;
+import am.mghon._43.catalog.LanguageEditionStatus;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.media.MediaService;
 import org.springframework.data.domain.PageRequest;
@@ -17,11 +17,11 @@ import java.util.UUID;
 @Service
 @Transactional(readOnly = true)
 public class ServiceShowcaseService {
-    private final ServiceTranslationRepository translations;
+    private final ServiceLanguageEditionRepository languageEditions;
     private final MediaService media;
 
-    ServiceShowcaseService(ServiceTranslationRepository translations, MediaService media) {
-        this.translations = translations;
+    ServiceShowcaseService(ServiceLanguageEditionRepository languageEditions, MediaService media) {
+        this.languageEditions = languageEditions;
         this.media = media;
     }
 
@@ -37,7 +37,7 @@ public class ServiceShowcaseService {
     }
 
     private List<ServiceCard> list(Locale locale, Pageable pageable) {
-        return translations.findCards(TourLanguage.fromLocale(locale), TranslationStatus.PUBLISHED, pageable)
+        return languageEditions.findCards(TourLanguage.fromLocale(locale), LanguageEditionStatus.PUBLISHED, pageable)
                 .stream()
                 .map(card -> new ServiceCard(card.publicId(), card.templateId(), card.title(),
                         RichText.sanitizeForRender(card.summary())))
@@ -45,16 +45,16 @@ public class ServiceShowcaseService {
     }
 
     public Optional<ServiceDetail> detail(UUID publicId, Locale locale) {
-        return translations.findByTemplate_PublicIdAndLanguageAndStatus(publicId, TourLanguage.fromLocale(locale),
-                        TranslationStatus.PUBLISHED)
+        return languageEditions.findByTemplate_PublicIdAndLanguageAndStatus(publicId, TourLanguage.fromLocale(locale),
+                        LanguageEditionStatus.PUBLISHED)
                 .map(translation -> new ServiceDetail(publicId, translation.templateId(), translation.language(),
                         translation.title(), RichText.sanitizeForRender(translation.description()),
                         RichText.sanitizeForRender(translation.callToAction())));
     }
 
     public List<String> publishedDescriptions(long serviceId) {
-        return translations.findByTemplateIdAndStatus(serviceId, TranslationStatus.PUBLISHED).stream()
-                .map(ServiceTranslation::description).toList();
+        return languageEditions.findByTemplateIdAndStatus(serviceId, LanguageEditionStatus.PUBLISHED).stream()
+                .map(ServiceLanguageEdition::description).toList();
     }
 
     public record ServiceCard(UUID publicId, long templateId, String title, String summary,

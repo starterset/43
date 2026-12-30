@@ -30,7 +30,7 @@ import static am.mghon._43.blog.BlogEditorService.*;
 import static am.mghon._43.catalog.CatalogEditException.Code.REQUIRED_FOR_PUBLICATION;
 import static am.mghon._43.catalog.CatalogEditException.Code.STALE_EDIT;
 import static am.mghon._43.catalog.TourLanguage.*;
-import static am.mghon._43.catalog.TranslationStatus.*;
+import static am.mghon._43.catalog.LanguageEditionStatus.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -42,11 +42,11 @@ class BlogPersistenceTests {
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
     private static final LocalDate DATE = LocalDate.of(2040, 5, 1);
     private static final Copy COPY = new Copy("Title", "Summary", "<p>First<br>Second</p><p>Body</p>");
-    private static final String MISSING = translationRevision(Optional.empty());
+    private static final String MISSING = languageEditionRevision(Optional.empty());
     @Autowired
     BlogArticleRepository articles;
     @Autowired
-    BlogTranslationRepository translations;
+    BlogLanguageEditionRepository translations;
     @Autowired
     BlogEditorService editor;
     @Autowired
@@ -94,10 +94,10 @@ class BlogPersistenceTests {
     void shouldAllowNullableAndEmptyDraftFieldsAndRejectDuplicateLanguage() {
         var article = articles.save(new BlogArticle(DATE));
         var draft = new Copy(null, "", " ");
-        editor.saveTranslation(article.id(), HY, MISSING, draft);
-        assertThat(editor.translationPreview(article.id(), HY).values())
-                .contains(new TranslationValues(DRAFT, new Copy(null, "", "")));
-        assertThatThrownBy(() -> translations.saveAndFlush(new BlogTranslation(article, HY, "new", null, null)))
+        editor.saveLanguageEdition(article.id(), HY, MISSING, draft);
+        assertThat(editor.languageEditionPreview(article.id(), HY).values())
+                .contains(new LanguageEditionValues(DRAFT, new Copy(null, "", "")));
+        assertThatThrownBy(() -> translations.saveAndFlush(new BlogLanguageEdition(article, HY, "new", null, null)))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
@@ -105,7 +105,7 @@ class BlogPersistenceTests {
     @MethodSource("invalidPublishedCopies")
     void shouldRejectBlankPublishedCopyAtDatabaseBoundary(String field, String title, String summary, String body) {
         var article = articles.save(new BlogArticle(DATE));
-        var invalid = new BlogTranslation(article, RU, title, summary, body);
+        var invalid = new BlogLanguageEdition(article, RU, title, summary, body);
         invalid.changeStatus(PUBLISHED);
         assertThatThrownBy(() -> translations.saveAndFlush(invalid))
                 .as("database rejects blank published %s", field)
@@ -114,7 +114,7 @@ class BlogPersistenceTests {
     }
 
     private String revision(long id, TourLanguage language) {
-        return editor.translationPreview(id, language).revision();
+        return editor.languageEditionPreview(id, language).revision();
     }
 
     private UUID publicId(long id) {
@@ -123,7 +123,7 @@ class BlogPersistenceTests {
 
     private long publish(LocalDate date) {
         long id = editor.create(date);
-        editor.saveTranslation(id, EN, MISSING, COPY);
+        editor.saveLanguageEdition(id, EN, MISSING, COPY);
         editor.transition(id, EN, revision(id, EN), PUBLISHED);
         return id;
     }
@@ -133,7 +133,7 @@ class BlogPersistenceTests {
         long older = publish(DATE.minusDays(1));
         long first = publish(DATE);
         long id = publish(DATE);
-        editor.saveTranslation(id, HY, MISSING, new Copy(null, null, null));
+        editor.saveLanguageEdition(id, HY, MISSING, new Copy(null, null, null));
         assertThat(blog.list(Locale.ENGLISH)).extracting(BlogService.ArticleCard::publicId)
                 .containsSubsequence(publicId(id), publicId(first), publicId(older));
         for (String lang : List.of("hy", "ru")) {
@@ -158,25 +158,25 @@ class BlogPersistenceTests {
     @ValueSource(booleans = {false, true})
     void shouldKeepOnlyWinningChangeFromSameOriginalRevision(boolean publishAgainstEdit) throws Exception {
         long id = editor.create(DATE);
-        editor.saveTranslation(id, EN, MISSING, COPY);
+        editor.saveLanguageEdition(id, EN, MISSING, COPY);
         String original = revision(id, EN);
         var firstCopy = new Copy("First", "Summary", "<p>Body</p>");
         var secondCopy = new Copy("Second", "Summary", "<p>Body</p>");
         var start = new CyclicBarrier(2);
         try (var executor = Executors.newFixedThreadPool(2)) {
-            var first = executor.submit(() -> race(start, () -> editor.saveTranslation(id, EN, original, firstCopy)));
+            var first = executor.submit(() -> race(start, () -> editor.saveLanguageEdition(id, EN, original, firstCopy)));
             var second = executor.submit(() -> race(start, () -> {
                 if (publishAgainstEdit) {
                     editor.transition(id, EN, original, PUBLISHED);
                 } else {
-                    editor.saveTranslation(id, EN, original, secondCopy);
+                    editor.saveLanguageEdition(id, EN, original, secondCopy);
                 }
             }));
             boolean firstWon = first.get(10, TimeUnit.SECONDS);
             assertThat(second.get(10, TimeUnit.SECONDS)).isNotEqualTo(firstWon);
-            var expected = firstWon ? new TranslationValues(DRAFT, firstCopy)
-                    : publishAgainstEdit ? new TranslationValues(PUBLISHED, COPY) : new TranslationValues(DRAFT, secondCopy);
-            assertThat(editor.translationPreview(id, EN).values()).contains(expected);
+            var expected = firstWon ? new LanguageEditionValues(DRAFT, firstCopy)
+                    : publishAgainstEdit ? new LanguageEditionValues(PUBLISHED, COPY) : new LanguageEditionValues(DRAFT, secondCopy);
+            assertThat(editor.languageEditionPreview(id, EN).values()).contains(expected);
         }
     }
 
@@ -198,13 +198,13 @@ class BlogPersistenceTests {
                 <blockquote><p>Quote</p></blockquote>\
                 <p><a href="https://example.com" rel="noopener noreferrer">Safe</a> Rejected</p>""";
 
-        editor.saveTranslation(id, EN, MISSING, new Copy("Rich", "Summary", dirty));
-        assertThat(editor.translationPreview(id, EN).values().orElseThrow().copy().body()).isEqualTo(expected);
+        editor.saveLanguageEdition(id, EN, MISSING, new Copy("Rich", "Summary", dirty));
+        assertThat(editor.languageEditionPreview(id, EN).values().orElseThrow().copy().body()).isEqualTo(expected);
 
         editor.transition(id, EN, revision(id, EN), PUBLISHED);
         assertThat(blog.detail(publicId(id), Locale.ENGLISH).orElseThrow().body()).isEqualTo(expected);
 
-        assertThatThrownBy(() -> editor.saveTranslation(id, EN, revision(id, EN),
+        assertThatThrownBy(() -> editor.saveLanguageEdition(id, EN, revision(id, EN),
                 new Copy("Rich", "Summary", "<p>&nbsp;</p><p><br></p>")))
                 .isInstanceOfSatisfying(CatalogEditException.class, error -> {
                     assertThat(error.code()).isEqualTo(REQUIRED_FOR_PUBLICATION);
@@ -213,7 +213,7 @@ class BlogPersistenceTests {
         assertThat(blog.detail(publicId(id), Locale.ENGLISH).orElseThrow().body()).isEqualTo(expected);
 
         long blankDraftId = editor.create(DATE);
-        editor.saveTranslation(blankDraftId, HY, MISSING, new Copy("Draft", "Summary", "<p><br></p>"));
+        editor.saveLanguageEdition(blankDraftId, HY, MISSING, new Copy("Draft", "Summary", "<p><br></p>"));
         assertThatThrownBy(() -> editor.transition(blankDraftId, HY, revision(blankDraftId, HY), PUBLISHED))
                 .isInstanceOfSatisfying(CatalogEditException.class, error -> {
                     assertThat(error.code()).isEqualTo(REQUIRED_FOR_PUBLICATION);
@@ -229,15 +229,15 @@ class BlogPersistenceTests {
         var armenian = new Copy("Վերնագիր", null, null);
         var russian = new Copy("Заголовок", "", "");
 
-        editor.saveTranslation(id, EN, MISSING, english);
-        editor.saveTranslation(id, HY, MISSING, armenian);
-        editor.saveTranslation(id, RU, MISSING, russian);
+        editor.saveLanguageEdition(id, EN, MISSING, english);
+        editor.saveLanguageEdition(id, HY, MISSING, armenian);
+        editor.saveLanguageEdition(id, RU, MISSING, russian);
         editor.transition(id, EN, revision(id, EN), PUBLISHED);
 
         assertThat(blog.detail(publicId(id), Locale.ENGLISH).orElseThrow().body()).isEqualTo(body);
-        assertThat(editor.translationPreview(id, EN).values()).contains(new TranslationValues(PUBLISHED, english));
-        assertThat(editor.translationPreview(id, HY).values()).contains(new TranslationValues(DRAFT, armenian));
-        assertThat(editor.translationPreview(id, RU).values()).contains(new TranslationValues(DRAFT, russian));
+        assertThat(editor.languageEditionPreview(id, EN).values()).contains(new LanguageEditionValues(PUBLISHED, english));
+        assertThat(editor.languageEditionPreview(id, HY).values()).contains(new LanguageEditionValues(DRAFT, armenian));
+        assertThat(editor.languageEditionPreview(id, RU).values()).contains(new LanguageEditionValues(DRAFT, russian));
     }
 
     private boolean race(CyclicBarrier start, Runnable action) throws Exception {

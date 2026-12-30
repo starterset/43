@@ -1,14 +1,14 @@
 package am.mghon._43.foundation;
 
 import am.mghon._43.catalog.TourLanguage;
-import am.mghon._43.catalog.TranslationStatus;
+import am.mghon._43.catalog.LanguageEditionStatus;
 
 import java.util.Collection;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.function.Function;
 
-public record LanguageEditionSummary(TourLanguage language, TranslationStatus status, String title) {
+public record LanguageEditionSummary(TourLanguage language, LanguageEditionStatus status, String title) {
     public static List<LanguageEditionSummary> empty() {
         EnumMap<TourLanguage, LanguageEditionSummary> editions = new EnumMap<>(TourLanguage.class);
         for (TourLanguage language : TourLanguage.values()) {
@@ -17,19 +17,19 @@ public record LanguageEditionSummary(TourLanguage language, TranslationStatus st
         return List.copyOf(editions.values());
     }
 
-    public static <T> List<LanguageEditionSummary> build(Collection<T> translations,
+    public static <T> List<LanguageEditionSummary> build(Collection<T> languageEditions,
                                                          Function<T, TourLanguage> languageExtractor,
-                                                         Function<T, TranslationStatus> statusExtractor,
+                                                         Function<T, LanguageEditionStatus> statusExtractor,
                                                          Function<T, String> titleExtractor) {
         EnumMap<TourLanguage, LanguageEditionSummary> editions = new EnumMap<>(TourLanguage.class);
         for (TourLanguage language : TourLanguage.values()) {
             editions.put(language, new LanguageEditionSummary(language, null, null));
         }
-        for (T translation : translations) {
-            TourLanguage language = languageExtractor.apply(translation);
-            String title = titleExtractor.apply(translation);
+        for (T languageEdition : languageEditions) {
+            TourLanguage language = languageExtractor.apply(languageEdition);
+            String title = titleExtractor.apply(languageEdition);
             String normalizedTitle = title == null || title.isBlank() ? null : title;
-            editions.put(language, new LanguageEditionSummary(language, statusExtractor.apply(translation),
+            editions.put(language, new LanguageEditionSummary(language, statusExtractor.apply(languageEdition),
                     normalizedTitle));
         }
         return List.copyOf(editions.values());

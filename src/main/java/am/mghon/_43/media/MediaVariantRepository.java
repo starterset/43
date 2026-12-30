@@ -1,6 +1,6 @@
 package am.mghon._43.media;
 
-import am.mghon._43.catalog.TranslationStatus;
+import am.mghon._43.catalog.LanguageEditionStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -105,18 +105,18 @@ interface MediaVariantRepository extends JpaRepository<MediaVariant, Long> {
     @Query(METADATA + """
             where image.publicId = :publicId and variant.kind = :kind and payload.sha256 = :digest
               and image.role = :role and (exists (
-                  select 1 from BlogTranslation translation
+                  select 1 from BlogLanguageEdition translation
                   where translation.article.id = image.blogArticleId and translation.status = :status
               ) or exists (
-                  select 1 from ServiceTranslation translation
+                  select 1 from ServiceLanguageEdition translation
                   where translation.template.id = image.serviceTemplateId and translation.status = :status
               ) or exists (
-                  select 1 from TourTranslation translation
+                  select 1 from TourLanguageEdition translation
                   join translation.template template join template.countries country
                   where translation.status = :status
                     and (template.id = image.tourTemplateId or country.id = image.countryId)
               ))
             """)
     Optional<MediaService.VariantMetadata> findPublic(
-            UUID publicId, MediaVariantKind kind, String digest, MediaImage.Role role, TranslationStatus status);
+            UUID publicId, MediaVariantKind kind, String digest, MediaImage.Role role, LanguageEditionStatus status);
 }
