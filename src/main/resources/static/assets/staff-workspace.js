@@ -2,6 +2,22 @@
     "use strict";
 
     let dirty = false;
+    let pendingLanguageLink = null;
+    const languageEditionForm = document.querySelector("[data-language-edition-form]");
+    const languageSwitchDialog = document.querySelector("[data-language-switch-dialog]");
+
+    if (languageEditionForm?.dataset.initiallyDirty === "true") {
+        dirty = true;
+    }
+
+    document.querySelectorAll("[data-language-switch]").forEach(link => {
+        link.removeAttribute("target");
+        link.removeAttribute("rel");
+        const newTabLabel = link.querySelector("[data-language-switch-new-tab]");
+        if (newTabLabel) {
+            newTabLabel.hidden = true;
+        }
+    });
 
     function isInWorkspace(element) {
         return element instanceof Element && element.closest("#staff-main") !== null;
@@ -51,6 +67,60 @@
             return;
         }
         dirty = false;
+    });
+
+    document.addEventListener("click", event => {
+        if (!(event.target instanceof Element)) {
+            return;
+        }
+
+        const languageLink = event.target.closest("[data-language-switch]");
+        if (languageLink) {
+            if (!dirty || !languageSwitchDialog || typeof languageSwitchDialog.showModal !== "function") {
+                return;
+            }
+            event.preventDefault();
+            pendingLanguageLink = languageLink;
+            languageSwitchDialog.showModal();
+            return;
+        }
+
+        const saveAndSwitch = event.target.closest("[data-language-switch-save]");
+        if (saveAndSwitch) {
+            event.preventDefault();
+            const language = pendingLanguageLink?.dataset.language;
+            const switchInput = languageEditionForm?.querySelector("[name=switchToLanguage]");
+            if (language && switchInput && typeof languageEditionForm.requestSubmit === "function") {
+                switchInput.value = language;
+                languageSwitchDialog.close();
+                pendingLanguageLink = null;
+                languageEditionForm.requestSubmit();
+            }
+            return;
+        }
+
+        const discardAndSwitch = event.target.closest("[data-language-switch-discard]");
+        if (discardAndSwitch) {
+            event.preventDefault();
+            const destination = pendingLanguageLink?.href;
+            languageSwitchDialog.close();
+            pendingLanguageLink = null;
+            if (destination) {
+                dirty = false;
+                window.location.assign(destination);
+            }
+            return;
+        }
+
+        if (event.target.closest("[data-language-switch-stay]")) {
+            event.preventDefault();
+            const switchInput = languageEditionForm?.querySelector("[name=switchToLanguage]");
+            if (switchInput) {
+                switchInput.value = "";
+            }
+            languageSwitchDialog.close();
+            pendingLanguageLink = null;
+        }
     });
 
     document.addEventListener("htmx:confirm", event => {

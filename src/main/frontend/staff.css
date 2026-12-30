@@ -390,6 +390,92 @@
     overflow-wrap: break-word;
   }
 
+  .staff-shell .staff-edition-tabs {
+    max-inline-size: 100%;
+  }
+
+  .staff-shell .staff-edition-tabs ul {
+    display: flex;
+    max-inline-size: 100%;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    padding: 0.25rem;
+    border: 1px solid var(--staff-border);
+    border-radius: 0.75rem;
+    background: var(--color-white);
+    list-style: none;
+  }
+
+  .staff-shell .staff-edition-tabs li {
+    min-inline-size: 0;
+    flex: 1 1 8rem;
+  }
+
+  .staff-shell .staff-edition-tab {
+    display: flex;
+    min-inline-size: 0;
+    min-block-size: 3.25rem;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid transparent;
+    border-radius: 0.5rem;
+    background: transparent;
+    text-align: start;
+  }
+
+  .staff-shell .staff-edition-tab[aria-current="page"] {
+    border-color: var(--staff-border);
+    background: var(--color-mist);
+    color: var(--color-basalt);
+    font-weight: 700;
+  }
+
+  .staff-shell .staff-edition-tab .staff-edition-code {
+    flex: none;
+  }
+
+  .staff-shell .staff-edition-tab .staff-publication-status {
+    min-inline-size: 0;
+  }
+
+  .staff-shell .staff-language-switch-dialog {
+    inline-size: min(34rem, calc(100% - 2rem));
+    max-block-size: calc(100dvh - 2rem);
+    margin: auto;
+    padding: 1.25rem;
+    overflow: auto;
+    border: 1px solid var(--staff-border);
+    border-radius: 0.75rem;
+    background: var(--color-white);
+    color: var(--color-basalt);
+  }
+
+  .staff-shell .staff-language-switch-dialog[open] {
+    display: grid;
+    gap: 1rem;
+  }
+
+  .staff-shell .staff-language-switch-dialog::backdrop {
+    background: color-mix(in srgb, var(--color-basalt) 50%, transparent);
+  }
+
+  .staff-shell .staff-language-switch-live-effect {
+    padding: 0.75rem;
+    border: 1px solid var(--staff-border);
+    border-radius: 0.5rem;
+    background: var(--staff-status-info-surface);
+    color: var(--staff-status-info-text);
+  }
+
+  .staff-shell .staff-language-switch-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.5rem;
+  }
+
   .staff-shell [data-status="NEW"]::before,
   .staff-shell [data-status="DRAFT"]::before,
   .staff-shell [data-status="PUBLISHED"]::before,
@@ -434,6 +520,16 @@
 
     .staff-shell .staff-workbench-rail {
       position: static;
+    }
+  }
+
+  @media (width < 40rem) {
+    .staff-shell .staff-language-switch-actions {
+      flex-direction: column;
+    }
+
+    .staff-shell .staff-language-switch-actions button {
+      inline-size: 100%;
     }
   }
 

@@ -158,7 +158,7 @@ class ServiceEditorTests {
         assertThat(page.select("h1").text()).isEqualTo("Visa assistance");
         assertThat(page.select(".staff-page-description").text()).isNotBlank();
         assertThat(page.select(".staff-workbench-layout.has-rail")).hasSize(1);
-        assertThat(page.select(".staff-language-rail[aria-label='Languages']")).hasSize(1);
+        assertThat(page.select(".staff-language-rail[aria-label='Language editions']")).hasSize(1);
         assertThat(page.select(".staff-workbench-rail .staff-language-row[data-language=HY] [data-status=NEW]")).hasSize(1);
         assertThat(page.select(".staff-workbench-rail .staff-language-row[data-language=EN] [data-status=DRAFT]")).hasSize(1);
         assertThat(page.select(".staff-workbench-rail .staff-language-row[data-language=RU] [data-status=NEW]")).hasSize(1);
@@ -169,8 +169,34 @@ class ServiceEditorTests {
         assertThat(page.text()).doesNotContain("Article cover", "Service sections");
         assertThat(page.select("button:not([type])")).isEmpty();
         assertThat(page.select("nav[aria-label]")).hasSize(page.select("nav").size());
-        assertThat(page.select("nav[aria-label]").eachAttr("aria-label")).contains("Breadcrumb", "Languages")
+        assertThat(page.select("nav[aria-label]").eachAttr("aria-label"))
+                .contains("Breadcrumb", "Language editions")
                 .doesNotHaveDuplicates();
+
+        var editionPage = Jsoup.parse(mvc.perform(get(en).param("lang", "en").with(user("editor")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(editionPage.select("h1").text()).isEqualTo("Visa assistance — English");
+        assertThat(editionPage.select("title").text()).isEqualTo("Visa assistance — English");
+        assertThat(editionPage.select(".staff-breadcrumbs li[aria-current=page]").text()).isEqualTo("English");
+        assertThat(editionPage.select(".staff-edition-tabs li").eachAttr("data-language"))
+                .containsExactly("HY", "EN", "RU");
+        assertThat(editionPage.select(".staff-edition-tab[aria-current=page]").attr("data-language"))
+                .isEqualTo("EN");
+        assertThat(editionPage.select(".staff-edition-tab[data-language=EN] [data-status=DRAFT]")).hasSize(1);
+        assertThat(editionPage.select(".staff-edition-tab[data-language=HY] [data-status=NEW]")).hasSize(1);
+        assertThat(editionPage.select(".staff-edition-tab[data-language=RU] [data-status=NEW]")).hasSize(1);
+        assertThat(editionPage.select("a[data-language-switch]").eachAttr("target")).containsOnly("_blank");
+        assertThat(editionPage.select(".staff-language-switch-dialog")).hasSize(1);
+        assertThat(editionPage.select(".staff-language-switch-live-effect")).isEmpty();
+    }
+
+    @Test
+    void shouldSaveServiceAndSwitchToRequestedLanguage() throws Exception {
+        String shared = createService("editor");
+        String english = shared + "/editions/EN";
+
+        mvc.perform(copy(english, revision(english), "title", "Visa assistance").param("switchToLanguage", "RU"))
+                .andExpect(redirectedUrl(shared + "/editions/RU"));
     }
 
     @Test

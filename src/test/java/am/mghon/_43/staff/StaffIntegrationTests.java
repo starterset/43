@@ -407,7 +407,7 @@ class StaffIntegrationTests {
         var serviceDoc = Jsoup.parse(serviceHtml);
         assertThat(serviceDoc.select("nav:not([aria-label])")).isEmpty();
         assertThat(serviceDoc.select("nav[aria-label]").eachAttr("aria-label"))
-                .contains("Languages")
+                .contains("Language editions")
                 .doesNotContain("Service sections", "Template sections")
                 .doesNotHaveDuplicates();
 

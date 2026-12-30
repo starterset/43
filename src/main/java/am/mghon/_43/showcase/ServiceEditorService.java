@@ -165,6 +165,12 @@ public class ServiceEditorService {
         return currentLanguageEdition(id, language).map(LanguageEditionValues::from);
     }
 
+    List<LanguageEditionSummary> languageEditionSummaries(long id) {
+        var allLanguageEditions = languageEditions.findByTemplateIdOrderByLanguageAsc(id);
+        return LanguageEditionSummary.build(allLanguageEditions, ServiceLanguageEdition::language,
+                ServiceLanguageEdition::status, ServiceLanguageEdition::title);
+    }
+
     private static List<TourLanguage> publishedLanguages(List<ServiceLanguageEdition> allLanguageEditions) {
         return allLanguageEditions.stream().filter(translation -> translation.status() == PUBLISHED)
                 .map(ServiceLanguageEdition::language).toList();

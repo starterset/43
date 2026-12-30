@@ -1,5 +1,6 @@
 package am.mghon._43.catalog;
 
+import am.mghon._43.foundation.LanguageEditionSummary;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -113,6 +114,13 @@ class CatalogEditorQueries {
     Optional<LanguageEditionValues> languageEdition(long templateId, TourLanguage language) {
         requireTemplate(templateId);
         return languageEditions.findByTemplateIdAndLanguage(templateId, language).map(LanguageEditionValues::from);
+    }
+
+    List<LanguageEditionSummary> languageEditionSummaries(long templateId) {
+        requireTemplate(templateId);
+        var editions = languageEditions.findByTemplateIdOrderByLanguage(templateId);
+        return LanguageEditionSummary.build(editions, TourLanguageEdition::language,
+                TourLanguageEdition::status, TourLanguageEdition::title);
     }
 
     List<SeasonalRate> rates(long templateId) {

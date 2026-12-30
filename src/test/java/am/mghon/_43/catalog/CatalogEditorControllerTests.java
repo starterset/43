@@ -200,6 +200,9 @@ class CatalogEditorControllerTests {
                 7L, "walk", "Walking", false, "a".repeat(64), List.of()));
         when(queries.templates(TourLanguage.HY)).thenReturn(List.of(new CatalogEditorQueries.TemplateRow(
                 TOUR_PUBLIC_ID, "Քայլարշավ")));
+        var emptyEditions = Arrays.stream(TourLanguage.values())
+                .map(language -> new LanguageEditionSummary(language, null, null)).toList();
+        when(queries.languageEditionSummaries(anyLong())).thenReturn(emptyEditions);
         when(queries.templateId(TOUR_PUBLIC_ID)).thenReturn(3L);
         when(queries.templatePublicId(3)).thenReturn(TOUR_PUBLIC_ID);
         when(queries.templateTitle(eq(3L), any())).thenReturn("Valley walk");
@@ -232,7 +235,7 @@ class CatalogEditorControllerTests {
                 TRANSLATION, RATES, RATE_PATH, OPTIONS, OPTION_PATH, TOUR_PATH + "/countries",
                 root + "/services", root + "/services/new",
                 root + "/blog", root + "/blog/new", root + "/blog/" + blogPublicId + "/article/EN",
-                root + "/pages", root + "/pages/about/editions/EN", root + "/pages/contacts/editions/RU",
+                root + "/pages",
                 root + "/destinations", root + "/destinations/new",
                 root + "/questionnaire", root + "/questionnaire/questions/new")) {
             mvc.perform(get(path).with(user("both")).cookie(new Cookie("language", language)))
@@ -269,7 +272,7 @@ class CatalogEditorControllerTests {
         assertThat(document.select(".staff-page-description").text()).isNotBlank();
         assertThat(document.select(".staff-form-footer")).hasSize(1);
         assertThat(document.select(".staff-form-footer a.btn-secondary[href='" + TOURS + "']")).hasSize(1);
-        assertThat(document.select(".staff-language-rail[aria-label='Languages']")).hasSize(1);
+        assertThat(document.select(".staff-language-rail[aria-label='Language editions']")).hasSize(1);
         assertThat(document.select(".staff-language-row")).hasSize(3);
         assertThat(document.select(".staff-language-row[data-language=HY] [data-status=DRAFT]")).hasSize(1);
         assertThat(document.select(".staff-language-row[data-language=EN] [data-status=PUBLISHED]")).hasSize(1);
@@ -285,6 +288,42 @@ class CatalogEditorControllerTests {
                 .contains("Countries", "Assign countries", "2");
         assertThat(document.select(".staff-record-danger-card .staff-record-creator").text()).contains("vahe");
         assertThat(document.select(".staff-record-danger-card .btn-danger-outline")).hasSize(1);
+    }
+
+    @Test
+    void shouldRenderTourEditionWorkbenchWithLocalizedTitleAndStatuses() throws Exception {
+        var editions = List.of(
+                new LanguageEditionSummary(TourLanguage.HY, LanguageEditionStatus.DRAFT, "Հայերեն վերնագիր"),
+                new LanguageEditionSummary(TourLanguage.EN, LanguageEditionStatus.PUBLISHED, "Valley walk"),
+                new LanguageEditionSummary(TourLanguage.RU, null, null));
+        var copy = new LanguageEditionCopy("Valley walk", "A walk through a mountain valley", "Families",
+                "A lake picnic", "A two-day hiking trail");
+        when(queries.languageEdition(3, TourLanguage.EN))
+                .thenReturn(Optional.of(new LanguageEditionValues(LanguageEditionStatus.PUBLISHED, copy)));
+        when(queries.languageEditionSummaries(3)).thenReturn(editions);
+
+        var page = Jsoup.parse(mvc.perform(get(TRANSLATION).with(user("editor")).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+
+        assertThat(page.select("h1").text()).isEqualTo("Valley walk — English");
+        assertThat(page.select("title").text()).isEqualTo("Valley walk — English");
+        assertThat(page.select(".staff-breadcrumbs li[aria-current=page]").text()).isEqualTo("English");
+        assertThat(page.select(".staff-edition-tabs li").eachAttr("data-language"))
+                .containsExactly("HY", "EN", "RU");
+        assertThat(page.select(".staff-edition-tab[aria-current=page]").attr("data-language")).isEqualTo("EN");
+        assertThat(page.select(".staff-edition-tab[data-language=HY] [data-status=DRAFT]")).hasSize(1);
+        assertThat(page.select(".staff-edition-tab[data-language=EN] [data-status=PUBLISHED]")).hasSize(1);
+        assertThat(page.select(".staff-edition-tab[data-language=RU] [data-status=NEW]")).hasSize(1);
+        assertThat(page.select(".staff-language-switch-live-effect")).hasSize(1);
+    }
+
+    @Test
+    void shouldSaveTourAndSwitchToRequestedLanguage() throws Exception {
+        mvc.perform(submit(TRANSLATION).param("revision", TEMPLATE_REVISION).param("title", "Valley walk")
+                        .param("summary", "A mountain valley walk").param("whomItSuits", "Families")
+                        .param("signatureExperience", "A lake picnic").param("itinerary", "A two-day hike")
+                        .param("switchToLanguage", "RU"))
+                .andExpect(redirectedUrl(TOUR_PATH + "/editions/RU"));
     }
 
     @Test
@@ -355,6 +394,11 @@ class CatalogEditorControllerTests {
         var copy = new LanguageEditionCopy("Walking", "Summary", "Families", "Picnic", "Trail");
         for (LanguageEditionStatus state : LanguageEditionStatus.values()) {
             when(queries.languageEdition(3, TourLanguage.EN)).thenReturn(Optional.of(new LanguageEditionValues(state, copy)));
+            when(queries.languageEditionSummaries(3)).thenReturn(Arrays.stream(TourLanguage.values())
+                    .map(language -> language == TourLanguage.EN
+                            ? new LanguageEditionSummary(language, state, copy.title())
+                            : new LanguageEditionSummary(language, null, null))
+                    .toList());
             String allowed = state == LanguageEditionStatus.PUBLISHED ? "/withdraw" : "/publish";
             String unavailable = state == LanguageEditionStatus.PUBLISHED ? "/publish" : "/withdraw";
             mvc.perform(get(TRANSLATION).with(user("editor")))
@@ -755,7 +799,7 @@ class CatalogEditorControllerTests {
         mvc.perform(submit(TRANSLATION).param("revision", "old").param("title", "Unsaved copy"))
                 .andExpect(status().isConflict())
                 .andExpect(content().string(containsString("Reload the page")))
-                .andExpect(content().string(containsString("editor-stale")))
+                .andExpect(content().string(containsString("class=\"staff-alert-error\"")))
                 .andExpect(content().string(containsString("id=\"editor-domain-error\"")))
                 .andExpect(content().string(containsString("href=\"" + TRANSLATION + "\"")))
                 .andExpect(content().string(containsString("value=\"Unsaved copy\"")));

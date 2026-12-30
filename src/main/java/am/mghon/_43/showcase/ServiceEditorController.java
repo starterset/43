@@ -5,12 +5,15 @@ import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.foundation.DeleteConfirmationForm;
 import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.LanguageEditionSummary;
+import am.mghon._43.foundation.LanguageEditionWorkbenchLabels;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.media.*;
 import am.mghon._43.media.InlineImageService.GalleryAction;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
+import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -38,13 +41,15 @@ class ServiceEditorController {
     private final CoverEditor covers;
     private final InlineImageService inlineImages;
     private final InlineCaptionConflicts captionConflicts;
+    private final MessageSource messages;
 
     ServiceEditorController(ServiceEditorService editor, CoverEditor covers, InlineImageService inlineImages,
-                            InlineCaptionConflicts captionConflicts) {
+                            InlineCaptionConflicts captionConflicts, MessageSource messages) {
         this.editor = editor;
         this.covers = covers;
         this.inlineImages = inlineImages;
         this.captionConflicts = captionConflicts;
+        this.messages = messages;
     }
 
     private static void showError(CatalogEditException error, Model model, HttpServletResponse response) {
@@ -63,7 +68,11 @@ class ServiceEditorController {
     }
 
     private static String languageEditionPath(UUID publicId, TourLanguage language) {
-        return sharedPath(publicId) + "/editions/" + language.name();
+        return languageEditionPathBase(publicId) + "/" + language.name();
+    }
+
+    private static String languageEditionPathBase(UUID publicId) {
+        return sharedPath(publicId) + "/editions";
     }
 
     private static UUID parsePublicId(String reference) {
@@ -215,6 +224,7 @@ class ServiceEditorController {
     @PostMapping(LANGUAGE_EDITION_PATH)
     String saveLanguageEdition(@PathVariable("id") String reference, @PathVariable TourLanguage language,
                            @Valid @ModelAttribute("form") LanguageEditionForm form, BindingResult binding,
+                           @RequestParam(required = false) TourLanguage switchToLanguage,
                            Principal principal, HttpSession session, Model model, HttpServletResponse response) {
         UUID publicId = parsePublicId(reference);
         var template = editor.template(publicId);
@@ -226,7 +236,8 @@ class ServiceEditorController {
                 editor.saveLanguageEdition(id, language, form.revision(), form.copy(),
                         form.inlineAltTexts(), form.inlineCaptions(), conflicts, form.captionConflictChoices());
                 captionConflicts.clear(session, principal.getName(), MediaService.CoverOwner.SERVICE, id, language);
-                return "redirect:" + languageEditionPath(publicId, language);
+                return "redirect:" + languageEditionPath(publicId,
+                        switchToLanguage == null ? language : switchToLanguage);
             } catch (InlineImageService.StaleCaptionConflictsException error) {
                 response.setStatus(HttpStatus.CONFLICT.value());
                 var current = editor.languageEdition(id, language);
@@ -446,10 +457,19 @@ class ServiceEditorController {
             form = new LanguageEditionForm(copy.title(), copy.summary(), copy.description(), copy.callToAction(), revision);
             model.addAttribute("form", form);
         }
-        model.addAttribute("templatePublicId", publicId);
+        var editions = editor.languageEditionSummaries(id);
+        model.addAttribute("sectionPath", ROOT);
+        model.addAttribute("sectionLabelKey", "editor.services");
         model.addAttribute("templatePath", sharedPath(publicId));
-        model.addAttribute("templateTitle", template.serviceKey());
-        model.addAttribute("templateLabel", "editor.service.identifier");
+        model.addAttribute("languagePathBase", languageEditionPathBase(publicId));
+        String editionTitle = LanguageEditionSummary.titleFor(editions, language);
+        var labels = LanguageEditionWorkbenchLabels.resolve(messages,
+                editionTitle == null ? template.serviceKey() : editionTitle,
+                "editor.languageEdition.untitledService", language, LocaleContextHolder.getLocale());
+        model.addAttribute("parentTitle", labels.parentTitle());
+        model.addAttribute("languageName", labels.languageName());
+        model.addAttribute("pageTitle", labels.pageTitle());
+        model.addAttribute("languageEditions", editions);
         model.addAttribute("copyFields", List.of("summary", "description", "callToAction"));
         var copy = form.copy();
         var richTextCopy = Map.of("summary", RichText.sanitizeForRender(copy.summary()),

@@ -3,12 +3,15 @@ package am.mghon._43.catalog;
 import am.mghon._43.foundation.DeleteConfirmationForm;
 import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.LanguageEditionSummary;
+import am.mghon._43.foundation.LanguageEditionWorkbenchLabels;
 import am.mghon._43.media.*;
 import am.mghon._43.media.InlineImageService.GalleryAction;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import jakarta.validation.groups.Default;
+import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -43,11 +46,12 @@ class CatalogEditorController {
     private final CoverEditor covers;
     private final InlineImageService inlineImages;
     private final InlineCaptionConflicts captionConflicts;
+    private final MessageSource messages;
 
     CatalogEditorController(CatalogEditorQueries queries, TagEditorService tags,
                             TourEditorService tours, SeasonalRateEditorService rates,
                             TourOptionEditorService options, CoverEditor covers, InlineImageService inlineImages,
-                            InlineCaptionConflicts captionConflicts) {
+                            InlineCaptionConflicts captionConflicts, MessageSource messages) {
         this.queries = queries;
         this.tags = tags;
         this.tours = tours;
@@ -56,6 +60,7 @@ class CatalogEditorController {
         this.covers = covers;
         this.inlineImages = inlineImages;
         this.captionConflicts = captionConflicts;
+        this.messages = messages;
     }
 
     private static LanguageEditionForm languageEditionForm(Optional<LanguageEditionValues> current, String revision) {
@@ -74,7 +79,11 @@ class CatalogEditorController {
     }
 
     private static String languageEditionPath(UUID publicId, TourLanguage language) {
-        return tourPath(publicId) + "/editions/" + language.name();
+        return languageEditionPathBase(publicId) + "/" + language.name();
+    }
+
+    private static String languageEditionPathBase(UUID publicId) {
+        return tourPath(publicId) + "/editions";
     }
 
     private static String ratesPath(UUID publicId) {
@@ -464,6 +473,7 @@ class CatalogEditorController {
     @PostMapping("/tours/{publicId}/editions/{language}")
     String saveLanguageEdition(@PathVariable UUID publicId, @PathVariable TourLanguage language,
                            @Valid @ModelAttribute("form") LanguageEditionForm form, BindingResult binding, Model model,
+                           @RequestParam(required = false) TourLanguage switchToLanguage,
                            Principal principal, HttpSession session, HttpServletResponse response) {
         long id = queries.templateId(publicId);
         var current = queries.languageEdition(id, language);
@@ -474,7 +484,8 @@ class CatalogEditorController {
                 tours.saveLanguageEdition(id, language, form.revision(), form.copy(), form.inlineAltTexts(),
                         form.inlineCaptions(), conflicts, form.captionConflictChoices());
                 captionConflicts.clear(session, principal.getName(), MediaService.CoverOwner.TOUR, id, language);
-                return redirect(languageEditionPath(publicId, language));
+                return redirect(languageEditionPath(publicId,
+                        switchToLanguage == null ? language : switchToLanguage));
             } catch (InlineImageService.StaleCaptionConflictsException error) {
                 response.setStatus(HttpStatus.CONFLICT.value());
                 current = queries.languageEdition(id, language);
@@ -652,8 +663,18 @@ class CatalogEditorController {
     private String languageEditionPage(UUID publicId, long id, TourLanguage language, Optional<LanguageEditionValues> current,
                                    Principal principal, HttpSession session, Model model) {
         model.addAttribute("language", language);
-        model.addAttribute("templatePublicId", publicId);
-        model.addAttribute("templateTitle", queries.templateTitle(id, language));
+        var editions = queries.languageEditionSummaries(id);
+        model.addAttribute("sectionPath", TOUR_URL);
+        model.addAttribute("sectionLabelKey", "editor.tours");
+        model.addAttribute("templatePath", tourPath(publicId));
+        model.addAttribute("languagePathBase", languageEditionPathBase(publicId));
+        var labels = LanguageEditionWorkbenchLabels.resolve(messages,
+                LanguageEditionSummary.titleFor(editions, language),
+                "editor.languageEdition.untitledTour", language, LocaleContextHolder.getLocale());
+        model.addAttribute("parentTitle", labels.parentTitle());
+        model.addAttribute("languageName", labels.languageName());
+        model.addAttribute("pageTitle", labels.pageTitle());
+        model.addAttribute("languageEditions", editions);
         model.addAttribute("path", languageEditionPath(publicId, language));
         model.addAttribute("bodyReplacementPath", languageEditionPath(publicId, language) + "/media");
         if (!model.containsAttribute("bodyReplacement")) {

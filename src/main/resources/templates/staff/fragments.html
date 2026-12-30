@@ -27,6 +27,15 @@
     </ol>
 </nav>
 
+<nav class="staff-breadcrumbs" th:aria-label="#{editor.breadcrumbs.label}"
+     th:fragment="languageEditionBreadcrumbs(sectionHref, sectionLabel, parentHref, parentLabel, currentLabel)">
+    <ol role="list">
+        <li><a th:href="@{${sectionHref}}" th:text="${sectionLabel}"></a></li>
+        <li><a th:href="@{${parentHref}}" th:text="${parentLabel}"></a></li>
+        <li aria-current="page" th:text="${currentLabel}"></li>
+    </ol>
+</nav>
+
 <div th:attr="role=${tone == 'error' or tone == 'warning' ? 'alert' : 'status'}"
      th:class="${'staff-alert-' + tone}"
      th:fragment="flashBanner(messageKey, tone, bannerId, reloadPath, reloadRequired, fields)"

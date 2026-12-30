@@ -213,8 +213,14 @@ public class BlogEditorService {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     LanguageEditionPreview languageEditionPreview(long id, TourLanguage language) {
         article(id);
-        var values = currentLanguageEdition(id, language).map(LanguageEditionValues::from);
-        return new LanguageEditionPreview(values, languageEditionRevision(id, values));
+        var allLanguageEditions = languageEditions.findByArticleIdOrderByLanguageAsc(id);
+        var values = allLanguageEditions.stream()
+                .filter(edition -> edition.language() == language)
+                .findFirst()
+                .map(LanguageEditionValues::from);
+        var summaries = LanguageEditionSummary.build(allLanguageEditions, BlogLanguageEdition::language,
+                BlogLanguageEdition::status, BlogLanguageEdition::title);
+        return new LanguageEditionPreview(values, languageEditionRevision(id, values), summaries);
     }
 
     @Transactional
@@ -394,7 +400,8 @@ public class BlogEditorService {
         return languageEditionRevision(id, current.map(LanguageEditionValues::from));
     }
 
-    record LanguageEditionPreview(Optional<LanguageEditionValues> values, String revision) {
+    record LanguageEditionPreview(Optional<LanguageEditionValues> values, String revision,
+                                  List<LanguageEditionSummary> editions) {
     }
 
     record SharedPreview(BlogArticle article, String revision, CoverState cover,

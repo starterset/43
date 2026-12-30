@@ -1,19 +1,44 @@
 <!doctype html>
-<html th:replace="~{editor/layout :: page(${translationStatus == null} ? #{editor.languageEdition.create(#{${'editor.languageName.' + #strings.toLowerCase(language.name())}})} : #{editor.languageEdition.edit(#{${'editor.languageName.' + #strings.toLowerCase(language.name())}})}, ~{::section})}"
+<html th:replace="~{staff/layout :: page(${pageTitle}, ~{::section}, ${path}, 'editor-main staff-entity-workbench')}"
       xmlns:th="http://www.thymeleaf.org">
-<section class="space-y-4">
-    <a class="underline" hx-boost="true"
-       th:href="@{${templatePath ?: '/staff/editor/tours/' + (templatePublicId ?: templateId)}}"
-       th:text="${pageLabel == null} ? (${#strings.isEmpty(#strings.trim(templateTitle))} ? #{${templateLabel ?: 'editor.tour.identifier'}(${templatePublicId ?: templateId})} : ${templateTitle}) : #{${pageLabel}}"></a>
-    <p class="editor-status" th:attr="data-status=${translationStatus ?: 'NEW'}"
-       th:text="#{${'editor.status.' + (translationStatus ?: 'NEW')}}"></p>
-    <th:block th:replace="~{editor/layout :: domainError}"></th:block>
+<section class="staff-entity-workbench-page space-y-4">
+    <th:block th:replace="~{staff/fragments :: languageEditionBreadcrumbs(
+        ${sectionPath}, #{${sectionLabelKey}}, ${templatePath}, ${parentTitle}, ${languageName})}"></th:block>
+    <th:block th:replace="~{staff/fragments :: pageHeader(${pageTitle}, ${pageTitle}, null)}"></th:block>
+    <nav class="staff-edition-tabs" th:aria-label="#{editor.languageEditions}">
+        <ul role="list">
+            <li th:each="edition : ${languageEditions}"
+                th:attr="data-language=${edition.language().name()}"
+                th:with="statusKey=${edition.status() == null ? 'NEW' : edition.status().name()}">
+                <a class="staff-edition-tab" data-language-switch rel="noopener" target="_blank"
+                   th:attr="data-language=${edition.language().name()}"
+                   th:href="@{${languagePathBase + '/' + edition.language().name()}}"
+                   th:if="${edition.language() != language}">
+                    <span class="staff-edition-code" th:text="${edition.language().name()}"></span>
+                    <span class="staff-publication-status" th:attr="data-status=${statusKey}"
+                          th:text="#{${'editor.status.' + statusKey}}"></span>
+                    <span class="sr-only" data-language-switch-new-tab
+                          th:text="#{editor.languageEdition.opensNewTab}"></span>
+                </a>
+                <span aria-current="page" class="staff-edition-tab is-current"
+                      th:attr="data-language=${edition.language().name()}"
+                      th:if="${edition.language() == language}">
+                    <span class="staff-edition-code" th:text="${edition.language().name()}"></span>
+                    <span class="staff-publication-status" th:attr="data-status=${statusKey}"
+                          th:text="#{${'editor.status.' + statusKey}}"></span>
+                </span>
+            </li>
+        </ul>
+    </nav>
+    <th:block th:replace="~{staff/fragments :: flashBanner(${domainError}, 'error', 'editor-domain-error', ${path}, ${reloadRequired}, ${errorFields})}"></th:block>
     <div th:if="${transition != null}" th:object="${transition}">
         <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
     </div>
-    <form class="space-y-4" method="post" th:action="@{${path}}"
-          th:attr="enctype=${inlineImagePath != null or bodyReplacementPath != null ? 'multipart/form-data' : null}"
+    <form class="space-y-4" data-language-edition-form method="post" th:action="@{${path}}"
+          th:attr="data-initially-dirty=${#fields.hasErrors('*') or domainError != null},
+                   enctype=${inlineImagePath != null or bodyReplacementPath != null ? 'multipart/form-data' : null}"
           th:object="${form}">
+        <input name="switchToLanguage" type="hidden" value="">
         <input th:field="*{revision}" th:if="${inlineImages == null}" type="hidden">
         <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
         <div>
@@ -436,7 +461,8 @@
             </div>
         </section>
         <button class="button-primary"
-                th:text="${translationStatus == null or translationStatus.name() == 'DRAFT'} ? #{editor.draft} : #{editor.save}"></button>
+                th:text="${translationStatus == null or translationStatus.name() == 'DRAFT'} ? #{editor.draft} : #{editor.save}"
+                type="submit"></button>
     </form>
     <form class="space-y-2" method="post"
           th:action="@{${path + '/publish'}}"
@@ -445,7 +471,7 @@
         <input data-gallery-transition-revision name="revision"
                th:value="${galleryRequest == true ? form.revision : currentRevision}" type="hidden">
         <p th:text="#{editor.publish.help}"></p>
-        <button class="button-secondary" th:text="#{editor.publish}"></button>
+        <button class="button-secondary" th:text="#{editor.publish}" type="submit"></button>
     </form>
     <form class="space-y-2" method="post"
           th:action="@{${path + '/withdraw'}}"
@@ -453,8 +479,24 @@
                   and translationStatus.name() == 'PUBLISHED'}">
         <input data-gallery-transition-revision name="revision"
                th:value="${galleryRequest == true ? form.revision : currentRevision}" type="hidden">
-        <button class="button-secondary" th:text="#{editor.withdraw}"></button>
+        <button class="button-secondary" th:text="#{editor.withdraw}" type="submit"></button>
     </form>
+    <dialog aria-describedby="language-switch-description" aria-labelledby="language-switch-title"
+            class="staff-language-switch-dialog" data-language-switch-dialog>
+        <h2 id="language-switch-title" th:text="#{editor.languageEdition.switch.title}"></h2>
+        <p id="language-switch-description" th:text="#{editor.languageEdition.switch.description}"></p>
+        <p class="staff-language-switch-live-effect"
+           th:if="${translationStatus != null and translationStatus.name() == 'PUBLISHED'}"
+           th:text="#{editor.languageEdition.switch.publishedEffect}"></p>
+        <div class="staff-language-switch-actions">
+            <button class="btn-primary" data-language-switch-save
+                    th:text="#{editor.languageEdition.switch.save}" type="button"></button>
+            <button class="btn-danger-outline" data-language-switch-discard
+                    th:text="#{editor.languageEdition.switch.discard}" type="button"></button>
+            <button class="btn-ghost" data-language-switch-stay
+                    th:text="#{editor.languageEdition.switch.stay}" type="button"></button>
+        </div>
+    </dialog>
 </section>
 <button class="button-secondary" formenctype="application/x-www-form-urlencoded" formnovalidate
         hx-params="not inlineImage"

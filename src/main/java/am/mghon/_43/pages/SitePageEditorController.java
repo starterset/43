@@ -2,8 +2,12 @@ package am.mghon._43.pages;
 
 import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.TourLanguage;
+import am.mghon._43.foundation.LanguageEditionSummary;
+import am.mghon._43.foundation.LanguageEditionWorkbenchLabels;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -30,9 +34,11 @@ class SitePageEditorController {
     private static final String LANGUAGE_EDITION_PATH = "/{key}/editions/{language}";
 
     private final SitePageEditorService editor;
+    private final MessageSource messages;
 
-    SitePageEditorController(SitePageEditorService editor) {
+    SitePageEditorController(SitePageEditorService editor, MessageSource messages) {
         this.editor = editor;
+        this.messages = messages;
     }
 
     private static String contactsPage(Model model) {
@@ -42,7 +48,11 @@ class SitePageEditorController {
     }
 
     private static String languageEditionPath(String key, TourLanguage language) {
-        return ROOT + "/" + key + "/editions/" + language.name();
+        return languageEditionPathBase(key) + "/" + language.name();
+    }
+
+    private static String languageEditionPathBase(String key) {
+        return ROOT + "/" + key + "/editions";
     }
 
     private static void showError(CatalogEditException error, Model model, HttpServletResponse response) {
@@ -101,11 +111,13 @@ class SitePageEditorController {
     @PostMapping(LANGUAGE_EDITION_PATH)
     String saveLanguageEdition(@PathVariable String key, @PathVariable TourLanguage language,
                            @Valid @ModelAttribute("form") LanguageEditionForm form, BindingResult binding,
+                           @RequestParam(required = false) TourLanguage switchToLanguage,
                            Model model, HttpServletResponse response) {
         if (!binding.hasErrors()) {
             try {
                 editor.saveLanguageEdition(key, language, form.revision(), form.copy(key));
-                return "redirect:" + languageEditionPath(key, language);
+                return "redirect:" + languageEditionPath(key,
+                        switchToLanguage == null ? language : switchToLanguage);
             } catch (CatalogEditException error) {
                 showError(error, model, response);
             }
@@ -141,8 +153,18 @@ class SitePageEditorController {
             model.addAttribute("form", new LanguageEditionForm(copy.title(), copy.curators(), copy.selection(), copy.intro(),
                     copy.address(), copy.hours(), revision));
         }
+        var editions = editor.languageEditionSummaries(key);
+        model.addAttribute("sectionPath", ROOT);
+        model.addAttribute("sectionLabelKey", "editor.pages");
         model.addAttribute("templatePath", ROOT);
-        model.addAttribute("pageLabel", "pages.nav." + key);
+        model.addAttribute("languagePathBase", languageEditionPathBase(key));
+        var labels = LanguageEditionWorkbenchLabels.resolve(messages,
+                LanguageEditionSummary.titleFor(editions, language), "pages.nav." + key,
+                language, LocaleContextHolder.getLocale());
+        model.addAttribute("parentTitle", labels.parentTitle());
+        model.addAttribute("languageName", labels.languageName());
+        model.addAttribute("pageTitle", labels.pageTitle());
+        model.addAttribute("languageEditions", editions);
         model.addAttribute("copyFields", ABOUT.equals(key) ? List.of("curators", "selection")
                 : List.of("intro", "address", "hours"));
         model.addAttribute("language", language);

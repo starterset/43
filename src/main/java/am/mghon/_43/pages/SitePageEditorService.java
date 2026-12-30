@@ -3,6 +3,7 @@ package am.mghon._43.pages;
 import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.catalog.LanguageEditionStatus;
+import am.mghon._43.foundation.LanguageEditionSummary;
 import jakarta.mail.internet.AddressException;
 import jakarta.mail.internet.InternetAddress;
 import org.springframework.stereotype.Service;
@@ -147,6 +148,15 @@ public class SitePageEditorService {
             throw new CatalogEditException(NOT_FOUND);
         }
         return languageEditions.findByPageKeyAndLanguage(key, language).map(LanguageEditionValues::from);
+    }
+
+    List<LanguageEditionSummary> languageEditionSummaries(String key) {
+        if (!pages.existsById(key)) {
+            throw new CatalogEditException(NOT_FOUND);
+        }
+        var editions = languageEditions.findAllByPageKeyIn(List.of(key));
+        return LanguageEditionSummary.build(editions, SitePageLanguageEdition::language,
+                SitePageLanguageEdition::status, edition -> edition.copy().title());
     }
 
     @Transactional

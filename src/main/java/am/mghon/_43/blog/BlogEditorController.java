@@ -5,12 +5,15 @@ import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.foundation.DeleteConfirmationForm;
 import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.LanguageEditionSummary;
+import am.mghon._43.foundation.LanguageEditionWorkbenchLabels;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.media.*;
 import am.mghon._43.media.InlineImageService.GalleryAction;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
+import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -43,16 +46,18 @@ class BlogEditorController {
     private final InlineCaptionConflicts captionConflicts;
     private final MediaRetryList retryLists;
     private final BlogInlineUploads inlineUploads;
+    private final MessageSource messages;
 
     BlogEditorController(BlogEditorService editor, CoverEditor covers, InlineImageService inlineImages,
                          InlineCaptionConflicts captionConflicts, MediaRetryList retryLists,
-                         BlogInlineUploads inlineUploads) {
+                         BlogInlineUploads inlineUploads, MessageSource messages) {
         this.editor = editor;
         this.covers = covers;
         this.inlineImages = inlineImages;
         this.captionConflicts = captionConflicts;
         this.retryLists = retryLists;
         this.inlineUploads = inlineUploads;
+        this.messages = messages;
     }
 
     private static void showError(CatalogEditException error, Model model, HttpServletResponse response) {
@@ -72,7 +77,11 @@ class BlogEditorController {
     }
 
     private String languageEditionPath(long id, TourLanguage language) {
-        return sharedPath(id) + "/article/" + language.name();
+        return languageEditionPathBase(id) + "/" + language.name();
+    }
+
+    private String languageEditionPathBase(long id) {
+        return sharedPath(id) + "/article";
     }
 
     @InitBinder
@@ -217,6 +226,7 @@ class BlogEditorController {
     @PostMapping(LANGUAGE_EDITION_PATH)
     String saveLanguageEdition(@PathVariable UUID publicId, @PathVariable TourLanguage language,
                            @Valid @ModelAttribute("form") LanguageEditionForm form, BindingResult binding,
+                           @RequestParam(required = false) TourLanguage switchToLanguage,
                            Principal principal, HttpSession session, Model model, HttpServletResponse response) {
         long id = editor.internalId(publicId);
         if (!binding.hasErrors()) {
@@ -226,7 +236,8 @@ class BlogEditorController {
                 editor.saveLanguageEdition(id, language, form.revision(), form.copy(), form.inlineAltTexts(),
                         form.inlineCaptions(), conflicts, form.captionConflictChoices());
                 captionConflicts.clear(session, principal.getName(), MediaService.CoverOwner.ARTICLE, id, language);
-                return "redirect:" + languageEditionPath(id, language);
+                return "redirect:" + languageEditionPath(id,
+                        switchToLanguage == null ? language : switchToLanguage);
             } catch (InlineImageService.StaleCaptionConflictsException error) {
                 response.setStatus(HttpStatus.CONFLICT.value());
                 var preview = editor.languageEditionPreview(id, language);
@@ -506,9 +517,18 @@ class BlogEditorController {
                     RichText.sanitize(submitted.body()), submitted.revision(), submitted.inlineAltTexts(),
                     submitted.inlineCaptions(), submitted.captionConflictChoices()));
         }
-        model.addAttribute("templateId", editor.article(id).publicId());
-        model.addAttribute("templatePath", sharedPath(id));
-        model.addAttribute("templateLabel", "editor.blog.identifier");
+        String templatePath = sharedPath(id);
+        model.addAttribute("sectionPath", ROOT);
+        model.addAttribute("sectionLabelKey", "editor.blog");
+        model.addAttribute("templatePath", templatePath);
+        model.addAttribute("languagePathBase", languageEditionPathBase(id));
+        var labels = LanguageEditionWorkbenchLabels.resolve(messages,
+                LanguageEditionSummary.titleFor(preview.editions(), language),
+                "editor.languageEdition.untitledArticle", language, LocaleContextHolder.getLocale());
+        model.addAttribute("parentTitle", labels.parentTitle());
+        model.addAttribute("languageName", labels.languageName());
+        model.addAttribute("pageTitle", labels.pageTitle());
+        model.addAttribute("languageEditions", preview.editions());
         model.addAttribute("copyFields", List.of("summary", "body"));
         model.addAttribute("richTextFields", Set.of("body"));
         model.addAttribute("language", language);

@@ -154,6 +154,42 @@ class SitePageStaffTests {
         assertThat(updated.select("a[href='" + CONTACTS_COPY + "']").text()).isEqualTo("Create English edition");
     }
 
+    @Test
+    void shouldRenderFixedPageEditionWorkbenchAndKeepFailedSaveOnCurrentLanguage() throws Exception {
+        mvc.perform(aboutCopy("editor", revision(ABOUT_COPY, "editor"), "About the agency"))
+                .andExpect(redirectedUrl(ABOUT_COPY));
+
+        String originalRevision = revision(ABOUT_COPY, "editor");
+        mvc.perform(aboutCopy("editor", originalRevision, "Concurrent saved edit"))
+                .andExpect(redirectedUrl(ABOUT_COPY));
+        var failed = mvc.perform(submit(ABOUT_COPY, "editor", originalRevision).param("title", "Unsaved title")
+                        .param("curators", "Unsaved curators").param("selection", "Unsaved selection")
+                        .param("switchToLanguage", "RU"))
+                .andExpect(status().isConflict()).andReturn();
+        var failedPage = Jsoup.parse(html(failed));
+        assertThat(failedPage.select("h1").text()).isEqualTo("Concurrent saved edit — Английский");
+        assertThat(failedPage.select(".staff-edition-tab[aria-current=page]").attr("data-language")).isEqualTo("EN");
+        assertThat(failedPage.select("#title").attr("value")).isEqualTo("Unsaved title");
+        assertThat(failedPage.select("form[data-language-edition-form]").attr("data-initially-dirty")).isEqualTo("true");
+
+        var page = Jsoup.parse(html(mvc.perform(get(ABOUT_COPY).with(user("editor")).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn()));
+        assertThat(page.select("h1").text()).isEqualTo("Concurrent saved edit — English");
+        assertThat(page.select(".staff-breadcrumbs li").eachText())
+                .containsExactly("Site pages", "Concurrent saved edit", "English");
+        assertThat(page.select(".staff-edition-tabs li").eachAttr("data-language"))
+                .containsExactly("HY", "EN", "RU");
+        assertThat(page.select(".staff-edition-tab[data-language=EN] [data-status=DRAFT]")).hasSize(1);
+        assertThat(page.select(".staff-edition-tab[data-language=HY] [data-status=NEW]")).hasSize(1);
+        assertThat(page.select(".staff-edition-tab[data-language=RU] [data-status=NEW]")).hasSize(1);
+        assertThat(page.select("a[data-language-switch]").eachAttr("target")).containsOnly("_blank");
+        assertThat(page.select(".staff-language-switch-dialog")).hasSize(1);
+
+        mvc.perform(aboutCopy("editor", revision(ABOUT_COPY, "editor"), "Updated about")
+                        .param("switchToLanguage", "RU"))
+                .andExpect(redirectedUrl(ROOT + "/about/editions/RU"));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"hy", "en", "ru"})
     void shouldRenderSharedContactsInTheUnifiedWorkbenchWithoutJavaScript(String language) throws Exception {

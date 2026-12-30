@@ -33,10 +33,14 @@ class StaffLayoutContractTests {
             "editor/tour-countries.html",
             "editor/tour.html"
     );
-    private static final List<String> MIGRATED_TEMPLATES = Stream.concat(
-            SHELL_AND_FRAGMENTS.stream(), S2_EDITOR_TEMPLATES.stream()).toList();
+    private static final List<String> S3_EDITOR_TEMPLATES = List.of("editor/language-edition.html");
+    private static final List<String> MIGRATED_TEMPLATES = Stream.of(
+                    SHELL_AND_FRAGMENTS, S2_EDITOR_TEMPLATES, S3_EDITOR_TEMPLATES)
+            .flatMap(List::stream).toList();
     private static final Pattern INLINE_STYLE = Pattern.compile("\\bstyle\\s*=");
-    private static final Pattern BUTTON_WITHOUT_TYPE = Pattern.compile("<button\\b(?![^>]*\\btype=)");
+    private static final Pattern BUTTON_TAG = Pattern.compile(
+            "<button\\b(?:[^<>\\\"']|\\\"[^\\\"]*\\\"|'[^']*')*>", Pattern.DOTALL);
+    private static final Pattern BUTTON_TYPE = Pattern.compile("\\btype\\s*=");
     private static final Pattern REMOVE_BUTTON = Pattern.compile("<button[^>]*th:text=\"#\\{editor\\.remove\\}\"[^>]*>");
 
     @Test
@@ -51,8 +55,12 @@ class StaffLayoutContractTests {
                     .as("%s must not contain inline style attributes", relativePath).isFalse();
             assertThat(html).as("%s must use aria-describedby instead of aria-errormessage", relativePath)
                     .doesNotContain("aria-errormessage");
-            assertThat(BUTTON_WITHOUT_TYPE.matcher(html).find())
-                    .as("%s must declare explicit type on every button", relativePath).isFalse();
+            var buttonMatcher = BUTTON_TAG.matcher(html);
+            while (buttonMatcher.find()) {
+                assertThat(BUTTON_TYPE.matcher(buttonMatcher.group()).find())
+                        .as("%s must declare explicit type on every button; offending tag: %s", relativePath,
+                                buttonMatcher.group()).isTrue();
+            }
         }
     }
 

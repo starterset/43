@@ -1,0 +1,197 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import test from "node:test";
+import vm from "node:vm";
+
+const script = readFileSync(new URL("../../main/resources/static/assets/staff-workspace.js", import.meta.url), "utf8");
+
+function createHarness() {
+    const listeners = new Map();
+    const workspace = {};
+    const navigations = [];
+
+    class FakeElement {
+        constructor({insideWorkspace = false, dataset = {}, attributes = {}} = {}) {
+            this.insideWorkspace = insideWorkspace;
+            this.dataset = dataset;
+            this.attributes = {...attributes};
+            this.hidden = false;
+        }
+
+        closest(selector) {
+            if (selector === "#staff-main" && this.insideWorkspace) {
+                return workspace;
+            }
+            if (selector === "[data-language-switch]" && this.dataset.language) {
+                return this;
+            }
+            if (selector === "[data-language-switch-save]" && this.dataset.languageSwitchSave !== undefined) {
+                return this;
+            }
+            if (selector === "[data-language-switch-discard]" && this.dataset.languageSwitchDiscard !== undefined) {
+                return this;
+            }
+            if (selector === "[data-language-switch-stay]" && this.dataset.languageSwitchStay !== undefined) {
+                return this;
+            }
+            return null;
+        }
+
+        matches() {
+            return false;
+        }
+
+        removeAttribute(name) {
+            delete this.attributes[name];
+        }
+    }
+
+    class FakeForm extends FakeElement {
+        constructor() {
+            super({insideWorkspace: true});
+            this.requestSubmitCount = 0;
+            this.switchLanguage = {value: ""};
+        }
+
+        querySelector(selector) {
+            return selector === "[name=switchToLanguage]" ? this.switchLanguage : null;
+        }
+
+        requestSubmit() {
+            this.requestSubmitCount++;
+        }
+    }
+
+    const link = new FakeElement({
+        insideWorkspace: true,
+        dataset: {language: "RU"},
+        attributes: {target: "_blank", rel: "noopener"}
+    });
+    link.href = "/staff/editor/blog/example/article/RU";
+    link.newTabLabel = {hidden: false};
+    link.querySelector = selector => selector === "[data-language-switch-new-tab]" ? link.newTabLabel : null;
+
+    const form = new FakeForm();
+    const input = new FakeElement({insideWorkspace: true});
+    const dialog = {
+        open: false,
+        showModal() {
+            this.open = true;
+        },
+        close() {
+            this.open = false;
+        }
+    };
+    const buttons = {
+        save: new FakeElement({dataset: {languageSwitchSave: ""}}),
+        discard: new FakeElement({dataset: {languageSwitchDiscard: ""}}),
+        stay: new FakeElement({dataset: {languageSwitchStay: ""}})
+    };
+    const document = {
+        body: {dataset: {unsavedChangesMessage: "Unsaved changes"}},
+        readyState: "complete",
+        addEventListener(type, listener) {
+            const registered = listeners.get(type) ?? [];
+            registered.push(listener);
+            listeners.set(type, registered);
+        },
+        querySelector(selector) {
+            if (selector === "[data-language-edition-form]") {
+                return form;
+            }
+            if (selector === "[data-language-switch-dialog]") {
+                return dialog;
+            }
+            return null;
+        },
+        querySelectorAll(selector) {
+            return selector === "[data-language-switch]" ? [link] : [];
+        }
+    };
+    const window = {
+        location: {
+            assign(path) {
+                navigations.push(path);
+            }
+        },
+        addEventListener(type, listener) {
+            const registered = listeners.get(`window:${type}`) ?? [];
+            registered.push(listener);
+            listeners.set(`window:${type}`, registered);
+        }
+    };
+
+    vm.runInNewContext(script, {document, window, Element: FakeElement, HTMLFormElement: FakeForm});
+
+    function dispatch(type, target, detail = {}) {
+        let prevented = false;
+        for (const listener of listeners.get(type) ?? []) {
+            listener({
+                target,
+                detail,
+                defaultPrevented: false,
+                preventDefault() {
+                    prevented = true;
+                }
+            });
+        }
+        return prevented;
+    }
+
+    function dispatchWindow(type) {
+        let prevented = false;
+        const event = {
+            preventDefault() {
+                prevented = true;
+            }
+        };
+        for (const listener of listeners.get(`window:${type}`) ?? []) {
+            listener(event);
+        }
+        return {prevented, returnValue: event.returnValue};
+    }
+
+    return {buttons, dialog, dispatch, dispatchWindow, form, input, link, navigations};
+}
+
+test("enhances no-JavaScript language links and prompts only for dirty editions", () => {
+    const harness = createHarness();
+    assert.equal(harness.link.attributes.target, undefined);
+    assert.equal(harness.link.newTabLabel.hidden, true);
+    assert.equal(harness.dispatch("click", harness.link), false);
+
+    harness.dispatch("input", harness.input);
+    assert.equal(harness.dispatch("click", harness.link), true);
+    assert.equal(harness.dialog.open, true);
+});
+
+test("saves pending changes before switching and keeps the requested language", () => {
+    const harness = createHarness();
+    harness.dispatch("input", harness.input);
+    harness.dispatch("click", harness.link);
+    harness.dispatch("click", harness.buttons.save);
+
+    assert.equal(harness.form.switchLanguage.value, "RU");
+    assert.equal(harness.form.requestSubmitCount, 1);
+    assert.equal(harness.dialog.open, false);
+    assert.deepEqual(harness.navigations, []);
+    assert.equal(harness.dispatchWindow("beforeunload").prevented, true);
+});
+
+test("discards to the requested language or stays on the current edition", () => {
+    const stay = createHarness();
+    stay.dispatch("input", stay.input);
+    stay.dispatch("click", stay.link);
+    stay.dispatch("click", stay.buttons.stay);
+    assert.equal(stay.dialog.open, false);
+    assert.equal(stay.form.switchLanguage.value, "");
+    assert.equal(stay.dispatchWindow("beforeunload").prevented, true);
+    assert.deepEqual(stay.navigations, []);
+
+    const discard = createHarness();
+    discard.dispatch("input", discard.input);
+    discard.dispatch("click", discard.link);
+    discard.dispatch("click", discard.buttons.discard);
+    assert.deepEqual(discard.navigations, [discard.link.href]);
+    assert.equal(discard.dialog.open, false);
+});

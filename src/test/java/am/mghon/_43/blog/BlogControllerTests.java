@@ -2,6 +2,7 @@ package am.mghon._43.blog;
 
 import am.mghon._43.PostgresIntegrationTest;
 import am.mghon._43.catalog.TourLanguage;
+import am.mghon._43.foundation.LanguageEditionWorkbenchLabels;
 import am.mghon._43.media.*;
 import am.mghon._43.staff.StaffAccountFixtures;
 import am.mghon._43.staff.StaffAccountRepository;
@@ -17,6 +18,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.MessageSource;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -81,6 +83,8 @@ class BlogControllerTests {
     BlogLanguageEditionRepository translations;
     @Autowired
     StaffAccountRepository staffAccounts;
+    @Autowired
+    MessageSource messages;
     @Autowired
     MediaService media;
     @Autowired
@@ -1214,6 +1218,11 @@ class BlogControllerTests {
                 "Подробный путеводитель по истории, культуре и самым интересным местам Армении", "Кратко", "Текст");
         russian.changeStatus(WITHDRAWN);
         translations.saveAll(List.of(armenian, english, russian));
+        var sharedPage = Jsoup.parse(mvc.perform(get(path).with(user("editor")).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(sharedPage.select(".staff-record-danger-card")).hasSize(1);
+        assertThat(sharedPage.select(".staff-record-danger-card a.btn-danger-outline").attr("href"))
+                .isEqualTo(path + "/delete");
 
         Map<String, String> headings = Map.of(
                 "hy", "Հայաստանով ճանապարհորդություն․ պատմություն և մշակույթ բացահայտելու ամբողջական ուղեցույց",
@@ -1222,44 +1231,58 @@ class BlogControllerTests {
         for (String language : List.of("hy", "en", "ru")) {
             var bundle = ResourceBundle.getBundle("messages",
                     language.equals("hy") ? Locale.ROOT : Locale.forLanguageTag(language));
-            var page = Jsoup.parse(mvc.perform(get(path).with(user("editor")).param("lang", language))
+            String pageTitle = headings.get(language) + " — "
+                    + bundle.getString("editor.languageName." + language);
+            assertThat(LanguageEditionWorkbenchLabels.resolve(messages, headings.get(language),
+                    "editor.languageEdition.untitledArticle", TourLanguage.valueOf(language.toUpperCase(Locale.ROOT)),
+                    Locale.forLanguageTag(language)).pageTitle()).isEqualTo(pageTitle);
+            var page = Jsoup.parse(mvc.perform(get(path + "/article/" + language.toUpperCase(Locale.ROOT))
+                            .with(user("editor")).param("lang", language))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
 
-            assertThat(page.selectFirst("h1").text()).isEqualTo(headings.get(language));
-            assertThat(page.selectFirst("title").text()).isEqualTo(headings.get(language));
+            assertThat(page.selectFirst("title").text()).isEqualTo(pageTitle);
+            assertThat(page.selectFirst("h1").text()).isEqualTo(pageTitle);
             assertThat(page.selectFirst("h1").text()).doesNotContain(article.publicId().toString());
-            assertThat(page.select(".staff-language-rail .staff-language-row").eachAttr("data-language"))
+            assertThat(page.select(".staff-edition-tabs li").eachAttr("data-language"))
                     .containsExactly("HY", "EN", "RU");
-            assertThat(page.select(".staff-language-row[data-language=HY] .staff-language-title").text())
-                    .isEqualTo(headings.get("hy"));
-            assertThat(page.select(".staff-language-row[data-language=EN] .staff-language-title").text())
-                    .isEqualTo(headings.get("en"));
-            assertThat(page.select(".staff-language-row[data-language=RU] .staff-language-title").text())
-                    .isEqualTo(headings.get("ru"));
-            assertThat(page.select(".staff-language-row[data-language=HY] [data-status]").text())
+            assertThat(page.select(".staff-edition-tab[aria-current=page]").attr("data-language"))
+                    .isEqualTo(language.toUpperCase(Locale.ROOT));
+            assertThat(page.select(".staff-edition-tab[data-language=HY] [data-status]").text())
                     .isEqualTo(bundle.getString("editor.status.PUBLISHED"));
-            assertThat(page.select(".staff-language-row[data-language=EN] [data-status]").text())
+            assertThat(page.select(".staff-edition-tab[data-language=EN] [data-status]").text())
                     .isEqualTo(bundle.getString("editor.status.DRAFT"));
-            assertThat(page.select(".staff-language-row[data-language=RU] [data-status]").text())
+            assertThat(page.select(".staff-edition-tab[data-language=RU] [data-status]").text())
                     .isEqualTo(bundle.getString("editor.status.WITHDRAWN"));
-            assertThat(page.select(".staff-record-danger-card").text()).contains("editor");
-            assertThat(page.select(".staff-record-danger-card a.btn-danger-outline").attr("href"))
-                    .isEqualTo(path + "/delete");
+            assertThat(page.select("a[data-language-switch]").eachAttr("target")).containsOnly("_blank");
+            assertThat(page.select("[data-language-switch-new-tab]").eachText())
+                    .containsOnly(bundle.getString("editor.languageEdition.opensNewTab"));
+            assertThat(page.select(".staff-language-switch-live-effect").isEmpty()).isEqualTo(!language.equals("hy"));
             assertThat(page.select("button:not([type=submit]):not([type=button])")).isEmpty();
         }
 
         var articleWithoutEditions = articles.save(new BlogArticle(DATE));
-        var emptyRailPage = Jsoup.parse(mvc.perform(get(editorPath(articleWithoutEditions.id()))
+        var emptyEditionPage = Jsoup.parse(mvc.perform(get(editorPath(articleWithoutEditions.id()) + "/article/EN")
                         .with(user("editor")).param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-        assertThat(emptyRailPage.select(".staff-language-rail .staff-language-row")).hasSize(3);
-        assertThat(emptyRailPage.select(".staff-language-row [data-status]").eachText())
+        assertThat(emptyEditionPage.select(".staff-edition-tabs li")).hasSize(3);
+        assertThat(emptyEditionPage.select(".staff-edition-tab [data-status]").eachText())
                 .containsOnly(ResourceBundle.getBundle("messages", Locale.ENGLISH).getString("editor.status.NEW"));
 
         var newArticlePage = Jsoup.parse(mvc.perform(get(EDITOR + "/new").with(user("editor"))
                         .param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(newArticlePage.select(".staff-workbench-rail")).isEmpty();
+    }
+
+    @Test
+    void shouldSaveArticleAndSwitchToRequestedLanguage() throws Exception {
+        var article = articles.save(new BlogArticle(DATE));
+        String path = editorPath(article.id()) + "/article/EN";
+
+        mvc.perform(submit(path).param("revision", revision(path)).param("title", "English title")
+                        .param("summary", "English summary").param("body", "<p>English body</p>")
+                        .param("switchToLanguage", "RU"))
+                .andExpect(redirectedUrl(editorPath(article.id()) + "/article/RU"));
     }
 
     @Test
