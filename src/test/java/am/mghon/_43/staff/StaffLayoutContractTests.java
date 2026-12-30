@@ -1,5 +1,6 @@
 package am.mghon._43.staff;
 
+import org.jsoup.Jsoup;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -111,5 +112,30 @@ class StaffLayoutContractTests {
         assertThat(compiledCss)
                 .contains(".staff-shell")
                 .contains("@media (min-width:64rem)");
+    }
+
+    @Test
+    void shouldKeepRichTextControlsGroupedAndUseTheStaffFocusRing() throws IOException {
+        String template = Files.readString(
+                TEMPLATES_ROOT.resolve("editor/language-edition.html"), StandardCharsets.UTF_8);
+        var toolbar = Jsoup.parse(template).selectFirst("[data-rich-text-toolbar]");
+        assertThat(toolbar).isNotNull();
+        assertThat(toolbar.select("[role=group]")).extracting(group -> group.select("[data-rt-cmd]").size())
+                .containsExactly(3, 4, 3, 2);
+        assertThat(toolbar.select("button[data-rt-cmd] svg[aria-hidden=true]")).hasSize(12);
+        assertThat(template)
+                .contains("data-rich-text-source-help", "data-itinerary-swap")
+                .doesNotContain("rich-text-btn focus-ring", "aria-hidden=\"true\">URL",
+                        "aria-hidden=\"true\">&times;");
+
+        String editorCss = Files.readString(Path.of("src/main/frontend/tailwind.input.css"), StandardCharsets.UTF_8);
+        assertThat(editorCss)
+                .contains(".rich-text-tool-group", ".itinerary-swap-chip", ".itinerary-swap-chip[hidden]",
+                        "min-block-size: 2.75rem")
+                .doesNotContain(".rich-text-editor .ql-editor:focus-visible");
+        String staffCss = Files.readString(Path.of("src/main/frontend/staff.css"), StandardCharsets.UTF_8);
+        assertThat(staffCss)
+                .contains(".staff-shell :is(a[href], button, summary, input, select, textarea, [tabindex], .ql-editor):focus-visible")
+                .contains("outline: 3px solid var(--staff-focus)");
     }
 }

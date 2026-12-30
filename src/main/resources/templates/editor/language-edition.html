@@ -61,78 +61,134 @@
                               data-invalid-link-message=#{editor.richText.error.invalidLink},
                               data-inline-caption-label=#{editor.blog.inline.captionLabel},
                               data-inline-remove-label=#{editor.gallery.removePlacement}">
+                    <div class="itinerary-swap-tools" data-itinerary-swap-tools role="group"
+                         th:aria-label="#{editor.itinerary.insertGroup}"
+                         th:if="${field == 'itinerary' and itinerarySwaps != null and !#lists.isEmpty(itinerarySwaps)}">
+                        <div class="itinerary-swap-option" th:each="swap : ${itinerarySwaps}">
+                            <button class="itinerary-swap-chip" hidden
+                                    th:aria-label="#{editor.itinerary.insertSwap(${swap.label})}"
+                                    th:attr="data-itinerary-swap=${swap.marker}"
+                                    th:text="${swap.label}" th:title="${swap.marker}" type="button"></button>
+                            <code class="itinerary-swap-marker" data-itinerary-swap-marker
+                                  th:text="${swap.marker}"></code>
+                        </div>
+                    </div>
                     <p class="text-small" data-rich-text-source-help th:id="${'editor-source-help-' + field}"
                        th:text="#{editor.richText.sourceHelp}"></p>
                     <div class="rich-text-shell" data-rich-text-shell hidden>
                         <div class="rich-text-toolbar" data-rich-text-toolbar role="toolbar"
                              th:aria-label="#{editor.richText.toolbar}">
-                            <button class="rich-text-btn focus-ring" data-rt-cmd="bold"
-                                    th:aria-label="#{editor.richText.bold}"
-                                    th:title="#{editor.richText.bold}" type="button">
-                                <span aria-hidden="true" class="font-bold">B</span>
-                            </button>
-                            <button class="rich-text-btn focus-ring" data-rt-cmd="italic"
-                                    th:aria-label="#{editor.richText.italic}"
-                                    th:title="#{editor.richText.italic}" type="button">
-                                <span aria-hidden="true" class="italic">I</span>
-                            </button>
-                            <button class="rich-text-btn focus-ring" data-rt-cmd="underline"
-                                    th:aria-label="#{editor.richText.underline}"
-                                    th:title="#{editor.richText.underline}"
-                                    type="button">
-                                <span aria-hidden="true" class="underline">U</span>
-                            </button>
-                            <button class="rich-text-btn focus-ring" data-rt-cmd="paragraph"
-                                    th:aria-label="#{editor.richText.paragraph}"
-                                    th:title="#{editor.richText.paragraph}"
-                                    type="button">
-                                <span aria-hidden="true">&para;</span>
-                            </button>
-                            <button class="rich-text-btn focus-ring" data-rt-cmd="header" data-rt-value="2"
-                                    th:aria-label="#{editor.richText.heading2}"
-                                    th:title="#{editor.richText.heading2}" type="button">
-                                <span aria-hidden="true">H2</span>
-                            </button>
-                            <button class="rich-text-btn focus-ring" data-rt-cmd="header" data-rt-value="3"
-                                    th:aria-label="#{editor.richText.heading3}"
-                                    th:title="#{editor.richText.heading3}" type="button">
-                                <span aria-hidden="true">H3</span>
-                            </button>
-                            <button class="rich-text-btn focus-ring" data-rt-cmd="softbreak"
-                                    th:aria-label="#{editor.richText.lineBreak}"
-                                    th:title="#{editor.richText.lineBreak}"
-                                    type="button">
-                                <span aria-hidden="true">&crarr;</span>
-                            </button>
-                            <button class="rich-text-btn focus-ring" data-rt-cmd="list" data-rt-value="bullet"
-                                    th:aria-label="#{editor.richText.bulletList}"
-                                    th:title="#{editor.richText.bulletList}"
-                                    type="button">
-                                <span aria-hidden="true">&bull;</span>
-                            </button>
-                            <button class="rich-text-btn focus-ring" data-rt-cmd="list" data-rt-value="ordered"
-                                    th:aria-label="#{editor.richText.orderedList}"
-                                    th:title="#{editor.richText.orderedList}"
-                                    type="button">
-                                <span aria-hidden="true">1.</span>
-                            </button>
-                            <button class="rich-text-btn focus-ring" data-rt-cmd="blockquote"
-                                    th:aria-label="#{editor.richText.blockquote}"
-                                    th:title="#{editor.richText.blockquote}"
-                                    type="button">
-                                <span aria-hidden="true">&ldquo;&rdquo;</span>
-                            </button>
-                            <button class="rich-text-btn focus-ring" data-rt-cmd="link"
-                                    th:aria-label="#{editor.richText.link}"
-                                    th:title="#{editor.richText.link}" type="button">
-                                <span aria-hidden="true">URL</span>
-                            </button>
-                            <button class="rich-text-btn focus-ring" data-rt-cmd="clean"
-                                    th:aria-label="#{editor.richText.clearFormatting}"
-                                    th:title="#{editor.richText.clearFormatting}"
-                                    type="button">
-                                <span aria-hidden="true">&times;</span>
-                            </button>
+                            <div class="rich-text-tool-group" role="group"
+                                 th:aria-label="#{editor.richText.group.inline}">
+                                <button class="rich-text-btn" data-rt-cmd="bold"
+                                        th:aria-label="#{editor.richText.bold}"
+                                        th:title="#{editor.richText.bold}" type="button">
+                                    <svg aria-hidden="true" class="rich-text-icon" focusable="false"
+                                         viewBox="0 0 24 24">
+                                        <path d="M7 4h6a4 4 0 0 1 0 8H7zM7 12h7a4 4 0 0 1 0 8H7z"></path>
+                                    </svg>
+                                </button>
+                                <button class="rich-text-btn" data-rt-cmd="italic"
+                                        th:aria-label="#{editor.richText.italic}"
+                                        th:title="#{editor.richText.italic}" type="button">
+                                    <svg aria-hidden="true" class="rich-text-icon" focusable="false"
+                                         viewBox="0 0 24 24">
+                                        <path d="M10 4h9M5 20h9M15 4 9 20"></path>
+                                    </svg>
+                                </button>
+                                <button class="rich-text-btn" data-rt-cmd="underline"
+                                        th:aria-label="#{editor.richText.underline}"
+                                        th:title="#{editor.richText.underline}" type="button">
+                                    <svg aria-hidden="true" class="rich-text-icon" focusable="false"
+                                         viewBox="0 0 24 24">
+                                        <path d="M6 4v7a6 6 0 0 0 12 0V4M4 20h16"></path>
+                                    </svg>
+                                </button>
+                            </div>
+                            <div class="rich-text-tool-group" role="group"
+                                 th:aria-label="#{editor.richText.group.blocks}">
+                                <button class="rich-text-btn" data-rt-cmd="paragraph"
+                                        th:aria-label="#{editor.richText.paragraph}"
+                                        th:title="#{editor.richText.paragraph}" type="button">
+                                    <svg aria-hidden="true" class="rich-text-icon" focusable="false"
+                                         viewBox="0 0 24 24">
+                                        <path d="M18 20V4h-7a5 5 0 0 0 0 10h7M12 14v6"></path>
+                                    </svg>
+                                </button>
+                                <button class="rich-text-btn" data-rt-cmd="header" data-rt-value="2"
+                                        th:aria-label="#{editor.richText.heading2}"
+                                        th:title="#{editor.richText.heading2}" type="button">
+                                    <svg aria-hidden="true" class="rich-text-icon" focusable="false"
+                                         viewBox="0 0 24 24">
+                                        <path d="M3 5v14M11 5v14M3 12h8M15 8a3 3 0 1 1 6 0c0 2-2 3-6 7h6"></path>
+                                    </svg>
+                                </button>
+                                <button class="rich-text-btn" data-rt-cmd="header" data-rt-value="3"
+                                        th:aria-label="#{editor.richText.heading3}"
+                                        th:title="#{editor.richText.heading3}" type="button">
+                                    <svg aria-hidden="true" class="rich-text-icon" focusable="false"
+                                         viewBox="0 0 24 24">
+                                        <path d="M3 5v14M11 5v14M3 12h8M15 6c3-2 5 1 2.5 3.2 2.8.4 2.8 4.2 0 5.5-1.6.7-3.1.4-4.3-.6"></path>
+                                    </svg>
+                                </button>
+                                <button class="rich-text-btn" data-rt-cmd="softbreak"
+                                        th:aria-label="#{editor.richText.lineBreak}"
+                                        th:title="#{editor.richText.lineBreak}" type="button">
+                                    <svg aria-hidden="true" class="rich-text-icon" focusable="false"
+                                         viewBox="0 0 24 24">
+                                        <path d="M4 7h10a4 4 0 0 1 0 8H7m0 0 3-3m-3 3 3 3"></path>
+                                    </svg>
+                                </button>
+                            </div>
+                            <div class="rich-text-tool-group" role="group"
+                                 th:aria-label="#{editor.richText.group.lists}">
+                                <button class="rich-text-btn" data-rt-cmd="list" data-rt-value="bullet"
+                                        th:aria-label="#{editor.richText.bulletList}"
+                                        th:title="#{editor.richText.bulletList}" type="button">
+                                    <svg aria-hidden="true" class="rich-text-icon" focusable="false"
+                                         viewBox="0 0 24 24">
+                                        <circle cx="4" cy="6" r="1"></circle>
+                                        <circle cx="4" cy="12" r="1"></circle>
+                                        <circle cx="4" cy="18" r="1"></circle>
+                                        <path d="M9 6h11M9 12h11M9 18h11"></path>
+                                    </svg>
+                                </button>
+                                <button class="rich-text-btn" data-rt-cmd="list" data-rt-value="ordered"
+                                        th:aria-label="#{editor.richText.orderedList}"
+                                        th:title="#{editor.richText.orderedList}" type="button">
+                                    <svg aria-hidden="true" class="rich-text-icon" focusable="false"
+                                         viewBox="0 0 24 24">
+                                        <path d="M3.5 6H5v4M3.5 10H6M3.5 15c.2-1 2.5-1.3 2.5 0 0 1-2.5 1.5-2.5 2.5H6M10 7h11M10 12h11M10 17h11"></path>
+                                    </svg>
+                                </button>
+                                <button class="rich-text-btn" data-rt-cmd="blockquote"
+                                        th:aria-label="#{editor.richText.blockquote}"
+                                        th:title="#{editor.richText.blockquote}" type="button">
+                                    <svg aria-hidden="true" class="rich-text-icon" focusable="false"
+                                         viewBox="0 0 24 24">
+                                        <path d="M10 11H5a4 4 0 0 1 4-4v5a5 5 0 0 1-5 5M21 11h-5a4 4 0 0 1 4-4v5a5 5 0 0 1-5 5"></path>
+                                    </svg>
+                                </button>
+                            </div>
+                            <div class="rich-text-tool-group" role="group"
+                                 th:aria-label="#{editor.richText.group.links}">
+                                <button class="rich-text-btn" data-rt-cmd="link"
+                                        th:aria-label="#{editor.richText.link}"
+                                        th:title="#{editor.richText.link}" type="button">
+                                    <svg aria-hidden="true" class="rich-text-icon" focusable="false"
+                                         viewBox="0 0 24 24">
+                                        <path d="M10 13.5a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.7 1.7M14 10.5a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 19.2l1.7-1.7"></path>
+                                    </svg>
+                                </button>
+                                <button class="rich-text-btn" data-rt-cmd="clean"
+                                        th:aria-label="#{editor.richText.clearFormatting}"
+                                        th:title="#{editor.richText.clearFormatting}" type="button">
+                                    <svg aria-hidden="true" class="rich-text-icon" focusable="false"
+                                         viewBox="0 0 24 24">
+                                        <path d="m3 15 9-9a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3l-5 5H8zM7 11l6 6M16 19h5"></path>
+                                    </svg>
+                                </button>
+                            </div>
                         </div>
                         <dialog class="rich-text-link-dialog space-y-2" data-rich-text-link-dialog
                                 th:aria-label="#{editor.richText.linkDialog}">
@@ -165,7 +221,7 @@
                                        aria-describedby=${hasFieldErr ? 'editor-error-' + field : (hasDomainErr ? 'editor-domain-error' : 'editor-source-help-' + field)}"
                               th:field="*{__${field}__}"
                               th:unless="${richTextCopy != null}"></textarea>
-                    <p class="text-small"
+                    <p class="text-small" data-rich-text-source-help
                        th:if="${(inlineMarkerFields != null and inlineMarkerFields.contains(field)) or (inlineImagePath != null and field == 'body')}"
                        th:text="#{editor.inline.markerHelp}"></p>
                 </div>

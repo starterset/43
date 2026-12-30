@@ -104,3 +104,93 @@ test("reveals new inline image insertion controls after gallery swaps in visual 
     assert.equal(runGallerySwap(true), false);
     assert.equal(runGallerySwap(false), true);
 });
+
+class FakeElement {
+    constructor(closestValues = {}) {
+        this.closestValues = closestValues;
+        this.dataset = {};
+    }
+
+    closest(selector) {
+        return this.closestValues[selector] ?? null;
+    }
+}
+
+function runItinerarySwapClick(value, selectionStart, selectionEnd, marker) {
+    const listeners = new Map();
+    const dispatchedEvents = [];
+    const textarea = {
+        value,
+        selectionStart,
+        selectionEnd,
+        setRangeText(replacement, start, end, selectMode) {
+            this.value = this.value.slice(0, start) + replacement + this.value.slice(end);
+            this.selectionStart = selectMode === "end" ? start + replacement.length : start;
+            this.selectionEnd = this.selectionStart;
+        },
+        dispatchEvent(event) {
+            dispatchedEvents.push(event.type);
+            return true;
+        },
+        focus() {
+        }
+    };
+    const container = {
+        querySelector: selector => selector === "[data-rich-text-source]" ? textarea : null
+    };
+    const button = new FakeElement({"[data-rich-text-field]": container});
+    button.dataset.itinerarySwap = marker;
+    const target = new FakeElement({"[data-itinerary-swap]": button});
+    let prevented = false;
+    const document = {
+        currentScript: {src: "https://example.test/assets/rich-text.js"},
+        readyState: "complete",
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        getElementById: () => null,
+        addEventListener(type, listener) {
+            const registered = listeners.get(type) ?? [];
+            registered.push(listener);
+            listeners.set(type, registered);
+        }
+    };
+
+    vm.runInNewContext(script, {
+        document,
+        window: {},
+        Node: {TEXT_NODE: 3},
+        Element: FakeElement,
+        HTMLInputElement: FakeInput,
+        HTMLFormElement: class {
+        },
+        CustomEvent: class {
+            constructor(type) {
+                this.type = type;
+            }
+        },
+        Event: class {
+            constructor(type) {
+                this.type = type;
+            }
+        }
+    });
+    for (const listener of listeners.get("click") ?? []) {
+        listener({
+            target,
+            preventDefault() {
+                prevented = true;
+            }
+        });
+    }
+
+    return {value: textarea.value, dispatchedEvents, prevented};
+}
+
+test("inserts itinerary swap markers over the textarea selection and marks the form dirty", () => {
+    const marker = "[[forest-trail|Forest trail]]";
+    const result = runItinerarySwapClick("Walk this trail", 5, 9, marker);
+
+    assert.equal(result.value, `Walk ${marker} trail`);
+    assert.deepEqual(result.dispatchedEvents, ["input", "staff:form-dirty"]);
+    assert.equal(result.prevented, true);
+});

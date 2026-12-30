@@ -1608,12 +1608,26 @@ a[href] {
   .rich-text-toolbar {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--spacing-1);
+    gap: var(--spacing-2);
     padding: var(--spacing-2);
     border-block-end: 1px solid color-mix(in srgb, var(--color-basalt) 25%, transparent);
     border-start-start-radius: var(--radius-control);
     border-start-end-radius: var(--radius-control);
     background-color: var(--color-mist);
+  }
+
+  .rich-text-tool-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacing-1);
+    padding-inline-end: var(--spacing-2);
+    border-inline-end: 1px solid color-mix(in srgb, var(--color-basalt) 25%, transparent);
+  }
+
+  .rich-text-tool-group:last-child {
+    padding-inline-end: 0;
+    border-inline-end: 0;
   }
 
   .rich-text-btn {
@@ -1632,10 +1646,72 @@ a[href] {
     cursor: pointer;
   }
 
+  .rich-text-icon {
+    display: block;
+    inline-size: 1.125rem;
+    block-size: 1.125rem;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.75;
+  }
+
   .rich-text-btn[aria-pressed="true"] {
     border-color: var(--color-sevan);
     background-color: var(--color-sevan);
     color: var(--color-white);
+  }
+
+  .itinerary-swap-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacing-2);
+  }
+
+  .itinerary-swap-option {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacing-1);
+  }
+
+  .itinerary-swap-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 2.75rem;
+    min-block-size: 2.75rem;
+    padding: var(--spacing-1) var(--spacing-3);
+    border: 1px solid color-mix(in srgb, var(--color-basalt) 35%, transparent);
+    border-radius: var(--radius-pill);
+    background-color: var(--color-white);
+    color: var(--color-basalt);
+    font-size: var(--text-small);
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .itinerary-swap-chip[hidden] {
+    display: none;
+  }
+
+  .itinerary-swap-chip:hover {
+    background-color: var(--color-mist);
+  }
+
+  .itinerary-swap-marker {
+    display: inline-block;
+    max-inline-size: 100%;
+    padding: var(--spacing-1) var(--spacing-2);
+    border: 1px solid color-mix(in srgb, var(--color-basalt) 25%, transparent);
+    border-radius: var(--radius-control);
+    background-color: var(--color-mist);
+    color: var(--color-basalt);
+    font-size: var(--text-small);
+    overflow-wrap: anywhere;
   }
 
   .rich-text-link-dialog {
@@ -1654,13 +1730,6 @@ a[href] {
 
   .rich-text-link-dialog::backdrop {
     background-color: color-mix(in srgb, var(--color-basalt) 40%, transparent);
-  }
-
-  .rich-text-editor .ql-editor:focus-visible {
-    outline: 2px solid var(--color-sevan);
-    outline-offset: -2px;
-    border-end-start-radius: var(--radius-control);
-    border-end-end-radius: var(--radius-control);
   }
 
   @media (width < 40rem) {

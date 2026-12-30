@@ -696,6 +696,15 @@ class CatalogEditorController {
         model.addAttribute("richTextCopy", richTextCopy);
         model.addAttribute("richTextFields", richTextCopy.keySet());
         model.addAttribute("inlineMarkerFields", List.of("signatureExperience", "itinerary"));
+        model.addAttribute("itinerarySwaps", options.list(id).stream()
+                .filter(option -> option.values().kind() == TourOption.Kind.SUBSTITUTION
+                        && option.values().activityKey() != null)
+                .map(option -> {
+                    var values = option.values();
+                    String label = option.label(language);
+                    return new ItinerarySwap("[[" + values.activityKey() + "|" + label + "]]", label);
+                })
+                .toList());
         model.addAttribute("inlineImages", inlineImages.editorImages(MediaService.CoverOwner.TOUR, id, language,
                 form.inlineAltTexts(), form.inlineCaptions()));
         var state = captionConflicts.current(session, principal.getName(), MediaService.CoverOwner.TOUR,
@@ -707,6 +716,9 @@ class CatalogEditorController {
         }
         model.addAttribute("captionConflicts", state == null ? List.of() : state.conflicts().values());
         return "editor/language-edition";
+    }
+
+    public record ItinerarySwap(String marker, String label) {
     }
 
     @GetMapping("/tours/{publicId}/rates")

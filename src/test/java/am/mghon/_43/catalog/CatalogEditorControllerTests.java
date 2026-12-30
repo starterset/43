@@ -317,6 +317,48 @@ class CatalogEditorControllerTests {
         assertThat(page.select(".staff-language-switch-live-effect")).hasSize(1);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"hy", "en", "ru"})
+    void shouldRenderLocalizedItinerarySwapChipsWithNoJavaScriptMarkers(String language) throws Exception {
+        var substitutions = new TourOption.Values(TourOption.Kind.SUBSTITUTION, "forest-trail",
+                "Անտառային արահետ", "Forest trail", "Лесная тропа", 0);
+        var substitution = new TourOption(new TourTemplate(TourPace.RELAXED, Set.of(), Set.of(5)),
+                "forest-trail-swap", substitutions);
+        var extra = new TourOption(new TourTemplate(TourPace.RELAXED, Set.of(), Set.of(5)),
+                "lake-excursion", EXTRA);
+        when(options.list(3)).thenReturn(List.of(substitution, extra));
+
+        String editionPath = TOUR_PATH + "/editions/" + language.toUpperCase(Locale.ROOT);
+        var page = Jsoup.parse(mvc.perform(get(editionPath).with(user("editor")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+
+        String label = switch (language) {
+            case "hy" -> substitutions.hy();
+            case "en" -> substitutions.en();
+            case "ru" -> substitutions.ru();
+            default -> throw new IllegalStateException("Unexpected language: " + language);
+        };
+        String marker = "[[forest-trail|" + label + "]]";
+        var toolbar = page.selectFirst("[data-rich-text-toolbar]");
+        assertThat(toolbar).isNotNull();
+        assertThat(toolbar.select("[role=group]")).extracting(group -> group.select("[data-rt-cmd]").size())
+                .containsExactly(3, 4, 3, 2);
+        assertThat(toolbar.select("button[data-rt-cmd]")).hasSize(12);
+        assertThat(toolbar.select("button[data-rt-cmd] svg[aria-hidden=true]")).hasSize(12);
+        assertThat(toolbar.select(".rich-text-btn.focus-ring")).isEmpty();
+        assertThat(page.select("[data-rich-text-source-help]").text()).contains("[image:");
+        assertThat(page.select("[data-rich-text-source-help][hidden]")).isEmpty();
+        var chip = page.selectFirst("[data-itinerary-swap]");
+        assertThat(chip).isNotNull();
+        assertThat(chip.closest("[data-rich-text-field]")).isNotNull();
+        assertThat(chip.hasAttr("hidden")).isTrue();
+        assertThat(chip.attr("data-itinerary-swap")).isEqualTo(marker);
+        assertThat(chip.text()).isEqualTo(label);
+        var markerText = page.selectFirst(".itinerary-swap-marker");
+        assertThat(markerText).isNotNull();
+        assertThat(markerText.text()).isEqualTo(marker);
+    }
+
     @Test
     void shouldSaveTourAndSwitchToRequestedLanguage() throws Exception {
         mvc.perform(submit(TRANSLATION).param("revision", TEMPLATE_REVISION).param("title", "Valley walk")

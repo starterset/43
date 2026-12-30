@@ -283,6 +283,58 @@
         });
     }
 
+    function revealItinerarySwapButtons(root, sourceFallback = false) {
+        root.querySelectorAll("[data-itinerary-swap]").forEach((button) => {
+            const container = button.closest("[data-rich-text-field]");
+            const textarea = container?.querySelector("[data-rich-text-source]");
+            if (!sourceFallback && textarea?.hidden !== true) {
+                return;
+            }
+            button.hidden = false;
+            if (!sourceFallback) {
+                const marker = button.parentElement?.querySelector("[data-itinerary-swap-marker]");
+                if (marker) {
+                    marker.hidden = true;
+                }
+            }
+        });
+    }
+
+    function insertItinerarySwap(button) {
+        const container = button.closest("[data-rich-text-field]");
+        const textarea = container?.querySelector("[data-rich-text-source]");
+        const marker = button.dataset.itinerarySwap;
+        if (!container || !textarea || !marker) {
+            return;
+        }
+
+        const state = editorStates.get(container);
+        if (!state) {
+            const start = Number.isInteger(textarea.selectionStart) ? textarea.selectionStart : textarea.value.length;
+            const end = Number.isInteger(textarea.selectionEnd) ? textarea.selectionEnd : start;
+            textarea.setRangeText(marker, start, end, "end");
+            textarea.dispatchEvent(new Event("input", {bubbles: true}));
+            textarea.dispatchEvent(new CustomEvent("staff:form-dirty", {bubbles: true}));
+            textarea.focus({preventScroll: true});
+            return;
+        }
+
+        const quill = state.quill;
+        const currentRange = state.range ?? quill.getSelection();
+        const range = currentRange ?? {index: Math.max(0, quill.getLength() - 1), length: 0};
+        const index = Math.max(0, Math.min(range.index, quill.getLength() - 1));
+        const length = Math.max(0, Math.min(range.length, quill.getLength() - index - 1));
+        quill.focus({preventScroll: true});
+        quill.setSelection(index, length, "silent");
+        if (length > 0) {
+            quill.deleteText(index, length, "user");
+        }
+        quill.insertText(index, marker, "user");
+        quill.setSelection(index + marker.length, 0, "silent");
+        state.range = {index: index + marker.length, length: 0};
+        state.textarea.value = exportHtml(quill);
+    }
+
     function insertGalleryImage(button) {
         const state = currentEditorState();
         if (!state) {
@@ -337,7 +389,7 @@
         const shell = container.querySelector("[data-rich-text-shell]");
         const toolbar = container.querySelector("[data-rich-text-toolbar]");
         const editorHost = container.querySelector("[data-rich-text-editor]");
-        const sourceHelp = container.querySelector("[data-rich-text-source-help]");
+        const sourceHelp = container.querySelectorAll("[data-rich-text-source-help]");
         const linkDialog = container.querySelector("[data-rich-text-link-dialog]");
         const linkInput = container.querySelector("[data-rich-text-link-input]");
         const linkError = container.querySelector("[data-rich-text-link-error]");
@@ -683,9 +735,10 @@
         shell.hidden = false;
         textarea.hidden = true;
         revealInlineImageInsertButtons(document);
-        if (sourceHelp) {
-            sourceHelp.hidden = true;
-        }
+        revealItinerarySwapButtons(container);
+        sourceHelp.forEach((help) => {
+            help.hidden = true;
+        });
         return true;
     }
 
@@ -737,6 +790,7 @@
         }
         const Quill = await loadQuill();
         if (!Quill) {
+            revealItinerarySwapButtons(document, true);
             return;
         }
 
@@ -802,6 +856,16 @@
         }
         event.preventDefault();
         insertGalleryImage(button);
+    });
+
+    document.addEventListener("click", (event) => {
+        const button = event.target instanceof Element
+            ? event.target.closest("[data-itinerary-swap]") : null;
+        if (!button) {
+            return;
+        }
+        event.preventDefault();
+        insertItinerarySwap(button);
     });
 
     document.addEventListener("submit", (event) => {
