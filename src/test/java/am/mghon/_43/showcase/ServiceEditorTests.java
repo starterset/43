@@ -41,9 +41,9 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static am.mghon._43.catalog.CatalogEditException.Code.INVALID_TRANSITION;
-import static am.mghon._43.catalog.TourLanguage.EN;
 import static am.mghon._43.catalog.LanguageEditionStatus.DRAFT;
 import static am.mghon._43.catalog.LanguageEditionStatus.PUBLISHED;
+import static am.mghon._43.catalog.TourLanguage.EN;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;

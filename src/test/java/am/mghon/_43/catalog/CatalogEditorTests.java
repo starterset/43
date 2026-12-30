@@ -30,11 +30,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static am.mghon._43.catalog.CatalogEditException.Code.*;
+import static am.mghon._43.catalog.LanguageEditionStatus.*;
 import static am.mghon._43.catalog.SeasonalRateEditorService.RateValues;
 import static am.mghon._43.catalog.TagEditorService.TagLabels;
 import static am.mghon._43.catalog.TourEditorService.*;
 import static am.mghon._43.catalog.TourLanguage.*;
-import static am.mghon._43.catalog.LanguageEditionStatus.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 

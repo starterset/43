@@ -1,8 +1,8 @@
 package am.mghon._43.showcase;
 
 import am.mghon._43.catalog.CatalogEditException;
-import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.catalog.LanguageEditionStatus;
+import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.LanguageEditionSummary;
 import am.mghon._43.foundation.PublicationReadiness;

@@ -48,9 +48,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
-import static am.mghon._43.catalog.TourLanguage.*;
 import static am.mghon._43.catalog.LanguageEditionStatus.PUBLISHED;
 import static am.mghon._43.catalog.LanguageEditionStatus.WITHDRAWN;
+import static am.mghon._43.catalog.TourLanguage.*;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.*;

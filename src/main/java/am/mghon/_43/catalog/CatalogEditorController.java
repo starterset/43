@@ -1,10 +1,6 @@
 package am.mghon._43.catalog;
 
-import am.mghon._43.foundation.DeleteConfirmationForm;
-import am.mghon._43.foundation.EditorRevision;
-import am.mghon._43.foundation.LanguageEditionSummary;
-import am.mghon._43.foundation.LanguageEditionWorkbenchLabels;
-import am.mghon._43.foundation.PublicationReadiness;
+import am.mghon._43.foundation.*;
 import am.mghon._43.media.*;
 import am.mghon._43.media.InlineImageService.GalleryAction;
 import jakarta.servlet.http.HttpServletResponse;
@@ -681,6 +677,14 @@ class CatalogEditorController {
         return languageEditionPage(publicId, id, language, current, principal, session, model);
     }
 
+    private static boolean hasUnresolvedCaptionConflicts(InlineCaptionConflicts.State state,
+                                                         Map<UUID, String> choices) {
+        return state != null && state.conflicts().values().stream().anyMatch(conflict -> {
+            String choice = choices == null ? conflict.choice() : choices.getOrDefault(conflict.imageId(), conflict.choice());
+            return choice == null || choice.isBlank();
+        });
+    }
+
     private String languageEditionPage(UUID publicId, long id, TourLanguage language, Optional<LanguageEditionValues> current,
                                    Principal principal, HttpSession session, Model model) {
         model.addAttribute("language", language);
@@ -749,7 +753,7 @@ class CatalogEditorController {
         }
         Set<UUID> placedImages = placedImages(copy.signatureExperience(), copy.itinerary());
         if (inlineImages.editorImages(MediaService.CoverOwner.TOUR, id, language,
-                form.inlineAltTexts(), form.inlineCaptions()).stream()
+                        form.inlineAltTexts(), form.inlineCaptions()).stream()
                 .anyMatch(image -> image.altMissing() && !placedImages.contains(image.publicId()))) {
             advisories.add("editor.readiness.unplacedAlt");
         }
@@ -766,14 +770,6 @@ class CatalogEditorController {
         model.addAttribute("publicationReadiness", new PublicationReadiness(List.copyOf(blockers),
                 List.copyOf(advisories)));
         return "editor/language-edition";
-    }
-
-    private static boolean hasUnresolvedCaptionConflicts(InlineCaptionConflicts.State state,
-                                                          Map<UUID, String> choices) {
-        return state != null && state.conflicts().values().stream().anyMatch(conflict -> {
-            String choice = choices == null ? conflict.choice() : choices.getOrDefault(conflict.imageId(), conflict.choice());
-            return choice == null || choice.isBlank();
-        });
     }
 
     private static Set<UUID> placedImages(String... fields) {

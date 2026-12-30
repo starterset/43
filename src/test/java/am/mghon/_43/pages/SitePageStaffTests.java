@@ -31,8 +31,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
-import static am.mghon._43.catalog.TourLanguage.EN;
 import static am.mghon._43.catalog.LanguageEditionStatus.*;
+import static am.mghon._43.catalog.TourLanguage.EN;
 import static am.mghon._43.pages.SitePage.ABOUT;
 import static am.mghon._43.pages.SitePage.CONTACTS;
 import static am.mghon._43.pages.SitePageEditorService.contactsRevision;

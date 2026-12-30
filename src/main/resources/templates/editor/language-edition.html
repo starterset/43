@@ -548,15 +548,15 @@
                         th:text="${translationStatus != null and translationStatus.name() == 'PUBLISHED'} ? #{editor.saveLive} : (${translationStatus != null and translationStatus.name() == 'WITHDRAWN'} ? #{editor.savePrivate} : #{editor.draft})"
                         type="submit"></button>
                 <button class="button-secondary" data-edition-action="publish"
+                        th:disabled="${reloadRequired == true}"
                         th:formaction="@{${path + '/publish'}}"
                         th:if="${reloadRequired != true and translationStatus != null and (translationStatus.name() == 'DRAFT' or translationStatus.name() == 'WITHDRAWN')}"
-                        th:disabled="${reloadRequired == true}"
                         th:text="${translationStatus.name() == 'WITHDRAWN'} ? #{editor.saveAndRepublish} : #{editor.saveAndPublish}"
                         type="submit"></button>
                 <button class="btn-danger-outline" data-edition-action="withdraw"
                         form="language-edition-withdraw-form"
-                        th:if="${reloadRequired != true and translationStatus != null and translationStatus.name() == 'PUBLISHED'}"
                         th:disabled="${reloadRequired == true}"
+                        th:if="${reloadRequired != true and translationStatus != null and translationStatus.name() == 'PUBLISHED'}"
                         th:text="#{editor.withdraw}" type="submit"></button>
             </div>
         </div>

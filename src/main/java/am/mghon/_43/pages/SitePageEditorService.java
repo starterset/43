@@ -1,8 +1,8 @@
 package am.mghon._43.pages;
 
 import am.mghon._43.catalog.CatalogEditException;
-import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.catalog.LanguageEditionStatus;
+import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.foundation.LanguageEditionSummary;
 import am.mghon._43.foundation.PublicationReadiness;
 import jakarta.mail.internet.AddressException;
@@ -10,14 +10,7 @@ import jakarta.mail.internet.InternetAddress;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.ArrayList;
-import java.util.EnumSet;
-import java.util.HashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 import java.util.regex.Pattern;
 
 import static am.mghon._43.catalog.CatalogEditException.Code.*;

@@ -10,8 +10,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 import java.util.Optional;
 import java.util.stream.Stream;
 
-import static am.mghon._43.catalog.TourLanguage.EN;
 import static am.mghon._43.catalog.LanguageEditionStatus.*;
+import static am.mghon._43.catalog.TourLanguage.EN;
 import static am.mghon._43.pages.SitePage.ABOUT;
 import static am.mghon._43.pages.SitePage.CONTACTS;
 import static am.mghon._43.pages.SitePageEditorService.contactsRevision;

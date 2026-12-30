@@ -2,12 +2,7 @@ package am.mghon._43.blog;
 
 import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.TourLanguage;
-import am.mghon._43.foundation.DeleteConfirmationForm;
-import am.mghon._43.foundation.EditorRevision;
-import am.mghon._43.foundation.LanguageEditionSummary;
-import am.mghon._43.foundation.LanguageEditionWorkbenchLabels;
-import am.mghon._43.foundation.PublicationReadiness;
-import am.mghon._43.foundation.RichText;
+import am.mghon._43.foundation.*;
 import am.mghon._43.media.*;
 import am.mghon._43.media.InlineImageService.GalleryAction;
 import jakarta.servlet.http.HttpServletResponse;
@@ -596,7 +591,7 @@ class BlogEditorController {
     }
 
     private static boolean hasUnresolvedCaptionConflicts(InlineCaptionConflicts.State state,
-                                                          Map<UUID, String> choices) {
+                                                         Map<UUID, String> choices) {
         return state != null && state.conflicts().values().stream().anyMatch(conflict -> {
             String choice = choices == null ? conflict.choice() : choices.getOrDefault(conflict.imageId(), conflict.choice());
             return choice == null || choice.isBlank();

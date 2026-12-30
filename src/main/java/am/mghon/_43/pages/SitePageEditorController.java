@@ -24,7 +24,8 @@ import static am.mghon._43.catalog.LanguageEditionStatus.PUBLISHED;
 import static am.mghon._43.catalog.LanguageEditionStatus.WITHDRAWN;
 import static am.mghon._43.pages.SitePage.ABOUT;
 import static am.mghon._43.pages.SitePage.CONTACTS;
-import static am.mghon._43.pages.SitePageEditorForms.*;
+import static am.mghon._43.pages.SitePageEditorForms.SharedContacts;
+import static am.mghon._43.pages.SitePageEditorForms.Transition;
 import static am.mghon._43.pages.SitePageEditorService.*;
 
 @Controller
