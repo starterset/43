@@ -265,7 +265,7 @@ class StaffIntegrationTests {
         assertThat(articlePath).startsWith("/staff/editor/blog/");
 
         for (String language : List.of("hy", "en", "ru")) {
-            for (String path : List.of(articlePath + "/translations/HY", articlePath + "/delete")) {
+            for (String path : List.of(articlePath + "/article/HY", articlePath + "/delete")) {
                 for (boolean htmx : List.of(false, true)) {
                     var request = get(path).session(session).param("lang", language);
                     if (htmx) {
@@ -407,7 +407,7 @@ class StaffIntegrationTests {
         var serviceDoc = Jsoup.parse(serviceHtml);
         assertThat(serviceDoc.select("nav:not([aria-label])")).isEmpty();
         assertThat(serviceDoc.select("nav[aria-label]").eachAttr("aria-label"))
-                .contains("Language editions")
+                .contains("Languages")
                 .doesNotContain("Service sections", "Template sections")
                 .doesNotHaveDuplicates();
 

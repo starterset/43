@@ -865,9 +865,9 @@ class QuestionnaireControllerTests {
         mvc.perform(get(path + "/options").with(user("editor")).cookie(ENGLISH))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("forest-trail")))
-                .andExpect(content().string(containsString("href=\"" + path + "/translations/RU\"")))
-                .andExpect(content().string(containsString("href=\"" + path + "/translations/HY\"")))
-                .andExpect(content().string(not(containsString("href=\"" + path + "/translations/EN\""))));
+                .andExpect(content().string(containsString("href=\"" + path + "/editions/RU\"")))
+                .andExpect(content().string(containsString("href=\"" + path + "/editions/HY\"")))
+                .andExpect(content().string(not(containsString("href=\"" + path + "/editions/EN\""))));
     }
 
     @Test

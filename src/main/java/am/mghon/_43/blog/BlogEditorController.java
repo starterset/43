@@ -35,7 +35,7 @@ import static am.mghon._43.catalog.LanguageEditionStatus.WITHDRAWN;
 @RequestMapping(BlogEditorController.ROOT)
 class BlogEditorController {
     static final String ROOT = "/staff/editor/blog";
-    private static final String LANGUAGE_EDITION_PATH = "/{publicId}/translations/{language}";
+    private static final String LANGUAGE_EDITION_PATH = "/{publicId}/article/{language}";
 
     private final BlogEditorService editor;
     private final CoverEditor covers;
@@ -72,7 +72,7 @@ class BlogEditorController {
     }
 
     private String languageEditionPath(long id, TourLanguage language) {
-        return sharedPath(id) + "/translations/" + language.name();
+        return sharedPath(id) + "/article/" + language.name();
     }
 
     @InitBinder
@@ -535,7 +535,7 @@ class BlogEditorController {
         model.addAttribute("captionConflicts", state == null ? List.of() : state.conflicts().values());
         model.addAttribute("translationStatus", current.map(LanguageEditionValues::status).orElse(null));
         model.addAttribute("currentRevision", revision);
-        return "editor/translation";
+        return "editor/language-edition";
     }
 
     @ExceptionHandler(CatalogEditException.class)

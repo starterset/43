@@ -632,7 +632,7 @@ class BlogControllerTests {
         assertThat(revision(shared)).isEqualTo(original);
 
         var pending = coverPreview(shared, replacement, newDate, original);
-        String hy = shared + "/translations/HY";
+        String hy = shared + "/article/HY";
         mvc.perform(submit(hy + "/withdraw").param("revision", revision(hy)))
                 .andExpect(status().is3xxRedirection());
         var stale = mvc.perform(reviewedReplacement(shared, replacement, newDate, original,
@@ -696,7 +696,7 @@ class BlogControllerTests {
                 .andExpect(status().is3xxRedirection()).andReturn().getResponse();
         String shared = requireNonNull(response.getRedirectedUrl());
         for (TourLanguage language : languages) {
-            String translation = shared + "/translations/" + language;
+            String translation = shared + "/article/" + language;
             mvc.perform(submit(translation).param("revision", revision(translation)).param("title", "Cover story")
                             .param("summary", "Summary").param("body", "<p>Body</p>"))
                     .andExpect(status().is3xxRedirection());
@@ -756,7 +756,7 @@ class BlogControllerTests {
         mvc.perform(get(url).header("If-None-Match", etag)).andExpect(status().isNotFound())
                 .andExpect(header().string("Cache-Control", "no-store"));
 
-        String translation = shared + "/translations/EN";
+        String translation = shared + "/article/EN";
         mvc.perform(submit(translation).param("revision", revision(translation)).param("title", "Cover story")
                         .param("summary", "Summary").param("body", "<p>Body</p>"))
                 .andExpect(status().is3xxRedirection());
@@ -1128,7 +1128,7 @@ class BlogControllerTests {
     @Test
     void shouldRequireEditorRoleForEveryReadAndWriteAndCsrfForWrites() throws Exception {
         String shared = editorPath(articles.save(new BlogArticle(DATE)).id());
-        String copy = shared + "/translations/EN";
+        String copy = shared + "/article/EN";
         for (String path : List.of(EDITOR, EDITOR + "/new", shared, copy)) {
             assertEditorAccess(get(path), get(path), get(path), get(path));
         }
@@ -1139,6 +1139,25 @@ class BlogControllerTests {
                 mvc.perform(post(path).with(user(login))).andExpect(status().isForbidden());
             }
         }
+    }
+
+    @Test
+    void shouldRetireLegacyLanguageEditionRouteWithoutMutation() throws Exception {
+        String legacy = editorPath(articles.save(new BlogArticle(DATE)).id()) + "/translations/EN";
+        UUID imageId = UUID.randomUUID();
+        List<String> retiredPaths = List.of(legacy, legacy + "/publish", legacy + "/withdraw",
+                legacy + "/media/" + imageId + "/replace", legacy + "/gallery/" + imageId + "/DELETE",
+                legacy + "/inline-image");
+        long editionCount = translations.count();
+
+        for (String path : retiredPaths) {
+            mvc.perform(get(path).with(user("editor"))).andExpect(status().isNotFound());
+            mvc.perform(submit(path).param("title", "Legacy title").param("summary", "Summary")
+                            .param("body", "Body"))
+                    .andExpect(status().isNotFound());
+        }
+
+        assertThat(translations.count()).isEqualTo(editionCount);
     }
 
     @Test
@@ -1156,16 +1175,15 @@ class BlogControllerTests {
         assertThat(editPage.select("input[type=hidden]").eachAttr("value"))
                 .doesNotContain(Long.toString(article.id()));
         assertThat(editPage.select(".staff-language-rail .staff-language-row a").eachAttr("href"))
-                .containsExactly(shared + "/translations/HY", shared + "/translations/EN",
-                        shared + "/translations/RU");
+                .containsExactly(shared + "/article/HY", shared + "/article/EN", shared + "/article/RU");
         assertThat(editPage.select(".staff-record-danger-card a.btn-danger-outline").eachAttr("href"))
                 .containsExactly(shared + "/delete");
-        var languageEditionPage = Jsoup.parse(mvc.perform(get(shared + "/translations/EN").with(user("editor"))
+        var languageEditionPage = Jsoup.parse(mvc.perform(get(shared + "/article/EN").with(user("editor"))
                         .param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(requireNonNull(languageEditionPage.selectFirst("form[method=post][action='" + shared
-                + "/translations/EN']")).attr("action"))
-                .isEqualTo(shared + "/translations/EN");
+                + "/article/EN']")).attr("action"))
+                .isEqualTo(shared + "/article/EN");
         assertThat(languageEditionPage.select("input[type=hidden]").eachAttr("value"))
                 .doesNotContain(Long.toString(article.id()));
         assertThat(languageEditionPage.select("a[href]").eachAttr("href")).contains(shared);
@@ -1297,9 +1315,9 @@ class BlogControllerTests {
                 .andExpect(content().string(containsString("href=\"" + shared + "\"")));
         assertVisibility(id);
 
-        String hy = shared + "/translations/HY";
-        String en = shared + "/translations/EN";
-        String ru = shared + "/translations/RU";
+        String hy = shared + "/article/HY";
+        String en = shared + "/article/EN";
+        String ru = shared + "/article/RU";
         mvc.perform(submit(hy).param("revision", revision(hy)).param("title", "Draft"))
                 .andExpect(redirectedUrl(hy));
         saveCompleteCopy(en, revision(en), "English article");
@@ -1415,7 +1433,7 @@ class BlogControllerTests {
         UUID publicId = UUID.fromString(createdPath.substring(EDITOR.length() + 1));
         assertThat(publicId.version()).isEqualTo(4);
         long createdId = articles.findByPublicId(publicId).orElseThrow().id();
-        saveCompleteCopy(createdPath + "/translations/EN", revision(createdPath + "/translations/EN"), "Authored post");
+        saveCompleteCopy(createdPath + "/article/EN", revision(createdPath + "/article/EN"), "Authored post");
 
         staffService.disable(creatorLogin);
 
@@ -1446,7 +1464,7 @@ class BlogControllerTests {
         assertThat(articles.findById(createdId)).isPresent();
 
         // Intervening publish invalidates delete confirmation with 409.
-        transition(createdPath + "/translations/EN", "publish");
+        transition(createdPath + "/article/EN", "publish");
         mvc.perform(submit(deletePath).param("revision", staleDeleteRev))
                 .andExpect(status().isConflict())
                 .andExpect(content().string(containsString("Reload the confirmation page")));
@@ -1855,7 +1873,7 @@ class BlogControllerTests {
             mvc.perform(get(asset)).andExpect(status().isOk());
         }
 
-        mvc.perform(get("/staff/editor/pages/about/translations/EN").with(user("editor")).param("lang", "en"))
+        mvc.perform(get("/staff/editor/pages/about/editions/EN").with(user("editor")).param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString("data-rich-text-field"))))
                 .andExpect(content().string(containsString("/assets/rich-text.js")))
@@ -1997,7 +2015,7 @@ class BlogControllerTests {
     }
 
     private String languageEditionPath(long id, String language) {
-        return editorPath(id) + "/translations/" + language;
+        return editorPath(id) + "/article/" + language;
     }
 
     private String publicPath(long id) {

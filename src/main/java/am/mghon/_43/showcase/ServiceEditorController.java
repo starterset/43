@@ -31,7 +31,7 @@ import static am.mghon._43.showcase.ServiceEditorService.*;
 @RequestMapping(ServiceEditorController.ROOT)
 class ServiceEditorController {
     static final String ROOT = "/staff/editor/services";
-    private static final String LANGUAGE_EDITION_PATH = "/{id}/translations/{language}";
+    private static final String LANGUAGE_EDITION_PATH = "/{id}/editions/{language}";
 
     private final ServiceEditorService editor;
 
@@ -63,7 +63,7 @@ class ServiceEditorController {
     }
 
     private static String languageEditionPath(UUID publicId, TourLanguage language) {
-        return sharedPath(publicId) + "/translations/" + language.name();
+        return sharedPath(publicId) + "/editions/" + language.name();
     }
 
     private static UUID parsePublicId(String reference) {
@@ -476,7 +476,7 @@ class ServiceEditorController {
                     id, language, revision, bodyRevision);
         }
         model.addAttribute("captionConflicts", state == null ? List.of() : state.conflicts().values());
-        return "editor/translation";
+        return "editor/language-edition";
     }
 
     @ExceptionHandler(CatalogEditException.class)

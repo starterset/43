@@ -1,5 +1,5 @@
 <!doctype html>
-<html th:replace="~{editor/layout :: page(#{editor.translation.language(#{${'language.' + #strings.toLowerCase(language.name())}})}, ~{::section})}"
+<html th:replace="~{editor/layout :: page(${translationStatus == null} ? #{editor.languageEdition.create(#{${'editor.languageName.' + #strings.toLowerCase(language.name())}})} : #{editor.languageEdition.edit(#{${'editor.languageName.' + #strings.toLowerCase(language.name())}})}, ~{::section})}"
       xmlns:th="http://www.thymeleaf.org">
 <section class="space-y-4">
     <a class="underline" hx-boost="true"

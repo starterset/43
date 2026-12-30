@@ -76,7 +76,7 @@ class CatalogEditorControllerTests {
     private static final UUID PACE_TAG_PUBLIC_ID = UUID.fromString("00000000-0000-0000-0000-000000000008");
     private static final String TOUR_PATH = TOURS + "/" + TOUR_PUBLIC_ID;
     private static final String TAG_PATH = TAGS + "/" + TAG_PUBLIC_ID;
-    private static final String TRANSLATION = TOUR_PATH + "/translations/EN";
+    private static final String TRANSLATION = TOUR_PATH + "/editions/EN";
     private static final String RATES = TOUR_PATH + "/rates";
     private static final String OPTIONS = TOUR_PATH + "/options";
     private static final String RATE_PATH = RATES + "/" + RATE_PUBLIC_ID;
@@ -188,6 +188,7 @@ class CatalogEditorControllerTests {
     @BeforeEach
     void setUp() {
         when(covers.resolve(anyList())).thenReturn(Map.of());
+        when(sitePageEditor.fixedPageSavedLanguages()).thenReturn(Map.of("about", Set.of(), "contacts", Set.of()));
         var tag = new Tag("walk", TagCategory.INTEREST, "Քայլք", "Walking", "Прогулки");
         ReflectionTestUtils.setField(tag, "id", 7L);
         ReflectionTestUtils.setField(tag, "publicId", TAG_PUBLIC_ID);
@@ -230,8 +231,8 @@ class CatalogEditorControllerTests {
         for (String path : List.of(TAGS, TAGS + "/new", TAG_PATH, TOURS, TOURS + "/new", TOUR_PATH,
                 TRANSLATION, RATES, RATE_PATH, OPTIONS, OPTION_PATH, TOUR_PATH + "/countries",
                 root + "/services", root + "/services/new",
-                root + "/blog", root + "/blog/new", root + "/blog/" + blogPublicId + "/translations/EN",
-                root + "/pages", root + "/pages/about/translations/EN", root + "/pages/contacts/translations/RU",
+                root + "/blog", root + "/blog/new", root + "/blog/" + blogPublicId + "/article/EN",
+                root + "/pages", root + "/pages/about/editions/EN", root + "/pages/contacts/editions/RU",
                 root + "/destinations", root + "/destinations/new",
                 root + "/questionnaire", root + "/questionnaire/questions/new")) {
             mvc.perform(get(path).with(user("both")).cookie(new Cookie("language", language)))
@@ -268,7 +269,7 @@ class CatalogEditorControllerTests {
         assertThat(document.select(".staff-page-description").text()).isNotBlank();
         assertThat(document.select(".staff-form-footer")).hasSize(1);
         assertThat(document.select(".staff-form-footer a.btn-secondary[href='" + TOURS + "']")).hasSize(1);
-        assertThat(document.select(".staff-language-rail[aria-label='Language editions']")).hasSize(1);
+        assertThat(document.select(".staff-language-rail[aria-label='Languages']")).hasSize(1);
         assertThat(document.select(".staff-language-row")).hasSize(3);
         assertThat(document.select(".staff-language-row[data-language=HY] [data-status=DRAFT]")).hasSize(1);
         assertThat(document.select(".staff-language-row[data-language=EN] [data-status=PUBLISHED]")).hasSize(1);
@@ -405,8 +406,22 @@ class CatalogEditorControllerTests {
     }
 
     @Test
+    void shouldRetireLegacyTourLanguageEditionRoute() throws Exception {
+        String legacy = TOUR_PATH + "/translations/EN";
+        String imageId = UUID.randomUUID().toString();
+        List<String> retiredPaths = List.of(legacy, legacy + "/publish", legacy + "/withdraw",
+                legacy + "/media/" + imageId + "/replace", legacy + "/gallery/" + imageId + "/DELETE");
+
+        for (String path : retiredPaths) {
+            mvc.perform(get(path).with(user("editor"))).andExpect(status().isNotFound());
+            mvc.perform(post(path).with(user("editor")).with(csrf()))
+                    .andExpect(status().isNotFound());
+        }
+    }
+
+    @Test
     void shouldRetireNumericTourEditorReferences() throws Exception {
-        for (String path : List.of(TOURS + "/3", TOURS + "/3/translations/EN", TOURS + "/3/rates",
+        for (String path : List.of(TOURS + "/3", TOURS + "/3/editions/EN", TOURS + "/3/rates",
                 TOURS + "/3/rates/11", TOURS + "/3/options/12", TOURS + "/3/countries", TAGS + "/7")) {
             mvc.perform(get(path).with(user("editor"))).andExpect(status().isNotFound());
         }
@@ -415,7 +430,7 @@ class CatalogEditorControllerTests {
     @Test
     void shouldRetireNumericServiceEditorReferences() throws Exception {
         String root = "/staff/editor/services/3";
-        for (String path : List.of(root, root + "/translations/EN", root + "/delete")) {
+        for (String path : List.of(root, root + "/editions/EN", root + "/delete")) {
             mvc.perform(get(path).with(user("editor"))).andExpect(status().isNotFound());
         }
     }
@@ -903,7 +918,7 @@ class CatalogEditorControllerTests {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(blocked.select("button.btn-danger, button.btn-primary, button.button-primary")).isEmpty();
         assertThat(blocked.select("a.btn-secondary").eachAttr("href")).containsExactly(
-                TOUR_PATH + "/translations/HY", TOUR_PATH + "/translations/EN", TOUR_PATH + "/translations/RU",
+                TOUR_PATH + "/editions/HY", TOUR_PATH + "/editions/EN", TOUR_PATH + "/editions/RU",
                 TOUR_PATH);
     }
 

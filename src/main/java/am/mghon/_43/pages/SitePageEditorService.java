@@ -9,13 +9,18 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import static am.mghon._43.catalog.CatalogEditException.Code.*;
 import static am.mghon._43.catalog.LanguageEditionStatus.*;
 import static am.mghon._43.foundation.EditorRevision.revision;
+import static am.mghon._43.pages.SitePage.ABOUT;
 import static am.mghon._43.pages.SitePage.CONTACTS;
 
 @Service
@@ -123,6 +128,18 @@ public class SitePageEditorService {
 
     SitePage.Contacts contacts() {
         return pages.findById(CONTACTS).orElseThrow(() -> new CatalogEditException(NOT_FOUND)).contacts();
+    }
+
+    public Map<String, Set<TourLanguage>> fixedPageSavedLanguages() {
+        List<String> keys = List.of(ABOUT, CONTACTS);
+        Map<String, Set<TourLanguage>> savedLanguages = new HashMap<>();
+        keys.forEach(key -> savedLanguages.put(key, EnumSet.noneOf(TourLanguage.class)));
+        for (SitePageLanguageEdition edition : languageEditions.findAllByPageKeyIn(keys)) {
+            savedLanguages.get(edition.page().key()).add(edition.language());
+        }
+        Map<String, Set<TourLanguage>> immutableSavedLanguages = new HashMap<>();
+        savedLanguages.forEach((key, languages) -> immutableSavedLanguages.put(key, Set.copyOf(languages)));
+        return Map.copyOf(immutableSavedLanguages);
     }
 
     Optional<LanguageEditionValues> languageEdition(String key, TourLanguage language) {

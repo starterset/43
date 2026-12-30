@@ -14,6 +14,9 @@ interface SitePageLanguageEditionRepository extends JpaRepository<SitePageLangua
     Optional<SitePageLanguageEdition> findByPageKeyAndLanguage(String key, TourLanguage language);
 
     @EntityGraph(attributePaths = "page")
+    List<SitePageLanguageEdition> findAllByPageKeyIn(List<String> pageKeys);
+
+    @EntityGraph(attributePaths = "page")
     Optional<SitePageLanguageEdition> findByPageKeyAndLanguageAndStatus(
             String key, TourLanguage language, LanguageEditionStatus status);
 

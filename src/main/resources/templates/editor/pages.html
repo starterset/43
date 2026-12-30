@@ -10,8 +10,8 @@
         <ul class="editor-actions">
             <li th:each="language : ${languages}">
                 <a class="underline"
-                   th:href="@{/staff/editor/pages/{key}/translations/{language}(key=${key},language=${language.name()})}"
-                   th:text="#{editor.translation.language(#{${'language.' + #strings.toLowerCase(language.name())}})}"></a>
+                   th:href="@{/staff/editor/pages/{key}/editions/{language}(key=${key},language=${language.name()})}"
+                   th:text="${savedEditions.get(key).contains(language)} ? #{editor.languageEdition.edit(#{${'editor.languageName.' + #strings.toLowerCase(language.name())}})} : #{editor.languageEdition.create(#{${'editor.languageName.' + #strings.toLowerCase(language.name())}})}"></a>
             </li>
         </ul>
     </div>

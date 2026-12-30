@@ -884,7 +884,7 @@ class InquiryIntegrationTests {
                 """, String.class).setParameter("tourId", tourId).getResultList())
                 .containsExactly("forest-walking");
         String detail = "/tours/" + tourPublicId;
-        String translation = tour + "/translations/EN";
+        String translation = tour + "/editions/EN";
         saveEditorCopy(session, translation, "Lori forest walk");
         assertTourUnavailable(detail, "en");
 
@@ -1220,7 +1220,7 @@ class InquiryIntegrationTests {
         String publicId = shared.substring(root.length() + 1);
         long internalId = jdbc.sql("SELECT id FROM service_template WHERE public_id = :publicId")
                 .param("publicId", UUID.fromString(publicId)).query(Long.class).single();
-        String translation = shared + "/translations/EN";
+        String translation = shared + "/editions/EN";
         String title = "Travel document assistance";
         saveServiceCopy(translation, editor, title);
         mvc.perform(post(translation + "/publish").with(user(editor)).with(csrf())

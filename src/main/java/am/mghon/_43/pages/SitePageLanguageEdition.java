@@ -41,6 +41,10 @@ class SitePageLanguageEdition {
         return page;
     }
 
+    TourLanguage language() {
+        return language;
+    }
+
     LanguageEditionStatus status() {
         return status;
     }

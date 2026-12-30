@@ -141,7 +141,7 @@ class ServiceEditorTests {
     @Test
     void shouldRenderServiceWorkbenchWithLocalizedTitleAndLanguageStatusRail() throws Exception {
         String shared = createService("editor");
-        String en = shared + "/translations/EN";
+        String en = shared + "/editions/EN";
         saveCompleteCopy(en, "Visa assistance", "editor");
 
         String newHtml = mvc.perform(get(ROOT + "/new").param("lang", "en").with(user("editor")))
@@ -158,7 +158,7 @@ class ServiceEditorTests {
         assertThat(page.select("h1").text()).isEqualTo("Visa assistance");
         assertThat(page.select(".staff-page-description").text()).isNotBlank();
         assertThat(page.select(".staff-workbench-layout.has-rail")).hasSize(1);
-        assertThat(page.select(".staff-language-rail[aria-label='Language editions']")).hasSize(1);
+        assertThat(page.select(".staff-language-rail[aria-label='Languages']")).hasSize(1);
         assertThat(page.select(".staff-workbench-rail .staff-language-row[data-language=HY] [data-status=NEW]")).hasSize(1);
         assertThat(page.select(".staff-workbench-rail .staff-language-row[data-language=EN] [data-status=DRAFT]")).hasSize(1);
         assertThat(page.select(".staff-workbench-rail .staff-language-row[data-language=RU] [data-status=NEW]")).hasSize(1);
@@ -169,7 +169,7 @@ class ServiceEditorTests {
         assertThat(page.text()).doesNotContain("Article cover", "Service sections");
         assertThat(page.select("button:not([type])")).isEmpty();
         assertThat(page.select("nav[aria-label]")).hasSize(page.select("nav").size());
-        assertThat(page.select("nav[aria-label]").eachAttr("aria-label")).contains("Breadcrumb", "Language editions")
+        assertThat(page.select("nav[aria-label]").eachAttr("aria-label")).contains("Breadcrumb", "Languages")
                 .doesNotHaveDuplicates();
     }
 
@@ -178,15 +178,15 @@ class ServiceEditorTests {
         String shared = createService("both");
         UUID publicId = publicId(shared);
         long internalId = id(shared);
-        String hy = shared + "/translations/HY";
-        String en = shared + "/translations/EN";
-        String ru = shared + "/translations/RU";
+        String hy = shared + "/editions/HY";
+        String en = shared + "/editions/EN";
+        String ru = shared + "/editions/RU";
         String editorList = mvc.perform(get(ROOT).with(user("editor"))).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(editorList).contains("href=\"" + shared + "\"")
                 .doesNotContain("href=\"" + ROOT + "/" + internalId + "\"");
         mvc.perform(get(ROOT + "/" + internalId).with(user("editor"))).andExpect(status().isNotFound());
-        mvc.perform(get(ROOT + "/" + internalId + "/translations/EN").with(user("editor")))
+        mvc.perform(get(ROOT + "/" + internalId + "/editions/EN").with(user("editor")))
                 .andExpect(status().isNotFound());
         String sharedHtml = mvc.perform(get(shared).with(user("both"))).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
@@ -278,7 +278,7 @@ class ServiceEditorTests {
                 .andExpect(model().attributeHasFieldErrors("form", "order"));
 
         String shared = createService("editor");
-        String en = shared + "/translations/EN";
+        String en = shared + "/editions/EN";
         saveCompleteCopy(en, "Service", "editor");
         changeStatus(en, "publish", "editor");
         for (String order : List.of("", "1.5")) {
@@ -292,7 +292,7 @@ class ServiceEditorTests {
     @MethodSource("blankCopy")
     void shouldRejectMissingOrBlankCopyOnPublishAndPublishedSave(String field, String blank) throws Exception {
         String shared = createService("editor");
-        String path = shared + "/translations/EN";
+        String path = shared + "/editions/EN";
         mvc.perform(copy(path, revision(path), field, blank)).andExpect(redirectedUrl(path));
         mvc.perform(submit(path + "/publish", "editor").param("revision", revision(path)))
                 .andExpect(model().attribute("domainError", "editor.error.REQUIRED_FOR_PUBLICATION"))
@@ -309,7 +309,7 @@ class ServiceEditorTests {
     @Test
     void shouldRejectMalformedImageMarkersInServiceDescription() throws Exception {
         String shared = createService("editor");
-        String path = shared + "/translations/EN";
+        String path = shared + "/editions/EN";
 
         mvc.perform(copy(path, revision(path), "description", "<p>Visa guidance</p><p>[image:abc]</p>"))
                 .andExpect(status().isOk())
@@ -320,9 +320,9 @@ class ServiceEditorTests {
     @Test
     void shouldRequireOwnedServiceImageAndLocalizedAltTextBeforePublication() throws Exception {
         String ownerPath = createService("editor");
-        String ownerTranslation = ownerPath + "/translations/EN";
+        String ownerTranslation = ownerPath + "/editions/EN";
         String otherPath = createService("editor");
-        String otherTranslation = otherPath + "/translations/EN";
+        String otherTranslation = otherPath + "/editions/EN";
         long imageId = tx.execute(status -> media.addBodyImage(MediaService.CoverOwner.SERVICE, id(ownerPath), EN,
                 inlineImage(), "", null));
         UUID publicId = media.bodyImages(MediaService.CoverOwner.SERVICE, id(ownerPath), EN).getFirst().publicId();
@@ -352,7 +352,7 @@ class ServiceEditorTests {
     @Test
     void shouldRedisplaySanitizedFormattedCopyOnStaleSave() throws Exception {
         String shared = createService("editor");
-        String path = shared + "/translations/EN";
+        String path = shared + "/editions/EN";
         String original = revision(path);
         mvc.perform(copy(path, original, "callToAction", "<p><b>Plan a visit</b></p>"))
                 .andExpect(redirectedUrl(path));
@@ -367,7 +367,7 @@ class ServiceEditorTests {
     @Test
     void shouldRejectInvalidTransitionsIncludingPublishedToDraft() throws Exception {
         String shared = createService("editor");
-        String path = shared + "/translations/EN";
+        String path = shared + "/editions/EN";
         assertInvalidAction(path, "publish");
         assertInvalidAction(path, "withdraw");
         saveCompleteCopy(path, "Service", "editor");
@@ -385,7 +385,7 @@ class ServiceEditorTests {
     @Test
     void shouldDenyAgentOnlyOnEveryServiceEditorRoute() throws Exception {
         String shared = createService("editor");
-        String path = shared + "/translations/EN";
+        String path = shared + "/editions/EN";
         for (String url : List.of(ROOT, ROOT + "/new", shared, path)) {
             mvc.perform(get(url).with(user("agent"))).andExpect(status().isForbidden());
         }
@@ -395,9 +395,26 @@ class ServiceEditorTests {
     }
 
     @Test
+    void shouldRetireLegacyServiceLanguageEditionRouteWithoutMutation() throws Exception {
+        String legacy = createService("editor") + "/translations/EN";
+        String imageId = UUID.randomUUID().toString();
+        List<String> retiredPaths = List.of(legacy, legacy + "/publish", legacy + "/withdraw",
+                legacy + "/media/" + imageId + "/replace", legacy + "/gallery/" + imageId + "/DELETE");
+        long editionCount = translations.count();
+
+        for (String path : retiredPaths) {
+            mvc.perform(get(path).with(user("editor"))).andExpect(status().isNotFound());
+            mvc.perform(post(path).with(user("editor")).with(csrf()))
+                    .andExpect(status().isNotFound());
+        }
+
+        assertThat(translations.count()).isEqualTo(editionCount);
+    }
+
+    @Test
     void shouldKeepFirstSaveAndPreserveSecondEditorsInputWithReloadPrompt() throws Exception {
         String shared = createService("editor");
-        String path = shared + "/translations/EN";
+        String path = shared + "/editions/EN";
         saveCompleteCopy(path, "Original", "editor");
         String revision = revision(path);
         mvc.perform(copy(path, revision, "title", "First editor")).andExpect(redirectedUrl(path));
@@ -425,7 +442,7 @@ class ServiceEditorTests {
     @Test
     void shouldSerializeConcurrentSavesFromTheSameForm() throws Exception {
         String shared = createService("editor");
-        String path = shared + "/translations/EN";
+        String path = shared + "/editions/EN";
         saveCompleteCopy(path, "Original", "editor");
         String revision = revision(path);
         var start = new CyclicBarrier(2);
@@ -448,7 +465,7 @@ class ServiceEditorTests {
     @Test
     void shouldRejectTheStaleActionWhenPublishingRacesWithACopyEdit() throws Exception {
         String shared = createService("editor");
-        String path = shared + "/translations/EN";
+        String path = shared + "/editions/EN";
         saveCompleteCopy(path, "Original", "editor");
         String revision = revision(path);
         var start = new CyclicBarrier(2);
@@ -496,7 +513,7 @@ class ServiceEditorTests {
     void shouldHardDeleteUnreferencedServiceWithTranslationsAndEnforceRolesCsrfAndGetSafety() throws Exception {
         String shared = createService("editor");
         long serviceId = id(shared);
-        saveCompleteCopy(shared + "/translations/EN", "Deletable service", "editor");
+        saveCompleteCopy(shared + "/editions/EN", "Deletable service", "editor");
         String deletePath = shared + "/delete";
 
         mvc.perform(get(deletePath).with(user("agent"))).andExpect(status().isForbidden());
@@ -510,7 +527,7 @@ class ServiceEditorTests {
         assertThat(templates.findById(serviceId)).isPresent();
 
         // Intervening edit invalidates delete revision with 409.
-        saveCompleteCopy(shared + "/translations/EN", "Edited before delete", "editor");
+        saveCompleteCopy(shared + "/editions/EN", "Edited before delete", "editor");
         mvc.perform(submit(deletePath, "both").param("revision", deleteRev))
                 .andExpect(status().isConflict())
                 .andExpect(content().string(containsString("Reload the confirmation page")));
@@ -527,7 +544,7 @@ class ServiceEditorTests {
     void shouldBlockServiceDeleteWhenReferencedByInquiryAndOfferWithdrawal() throws Exception {
         String shared = createService("editor");
         long serviceId = id(shared);
-        String enPath = shared + "/translations/EN";
+        String enPath = shared + "/editions/EN";
         saveCompleteCopy(enPath, "Referenced service", "editor");
         changeStatus(enPath, "publish", "editor");
 
@@ -559,7 +576,7 @@ class ServiceEditorTests {
         // Race 1: Publish vs delete.
         String shared = createService("editor");
         long serviceId = id(shared);
-        String enPath = shared + "/translations/EN";
+        String enPath = shared + "/editions/EN";
         saveCompleteCopy(enPath, "Race service", "editor");
         String pubRev = revision(enPath);
         String delRev = revision(shared + "/delete");
@@ -582,7 +599,7 @@ class ServiceEditorTests {
         // Race 2: Inquiry creation referencing service_id racing service delete.
         String racingShared = createService("editor");
         long racingId = id(racingShared);
-        String racingEn = racingShared + "/translations/EN";
+        String racingEn = racingShared + "/editions/EN";
         saveCompleteCopy(racingEn, "Callback race service", "editor");
         changeStatus(racingEn, "publish", "editor");
         String racingDeleteRev = revision(racingShared + "/delete");

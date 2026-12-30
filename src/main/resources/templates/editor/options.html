@@ -18,8 +18,8 @@
                 <li th:each="swap : ${unmappedSwaps}">
                     <span th:text="#{editor.option.unmapped(${swap.optionKey},${swap.activityKey})}"></span>
                     <a class="staff-link"
-                       th:href="@{/staff/editor/tours/{id}/translations/{lang}(id=${templatePublicId},lang=${swap.language})}"
-                       th:text="#{editor.translation.language(#{${'language.' + #strings.toLowerCase(swap.language.name())}})}"></a>
+                       th:href="@{/staff/editor/tours/{id}/editions/{lang}(id=${templatePublicId},lang=${swap.language})}"
+                       th:text="#{editor.languageEdition.edit(#{${'editor.languageName.' + #strings.toLowerCase(swap.language.name())}})}"></a>
                 </li>
             </ul>
             <ul class="grid gap-3" th:unless="${#lists.isEmpty(options)}">

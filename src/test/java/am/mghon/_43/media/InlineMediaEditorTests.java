@@ -96,7 +96,7 @@ class InlineMediaEditorTests {
     }
 
     private String languageEditionPath(long articleId, TourLanguage language) {
-        return BLOG + "/" + publicId(articleId) + "/translations/" + language.name();
+        return BLOG + "/" + publicId(articleId) + "/article/" + language.name();
     }
 
     private UUID publicId(long articleId) {

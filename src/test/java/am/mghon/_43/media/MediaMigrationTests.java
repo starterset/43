@@ -153,7 +153,7 @@ class MediaMigrationTests {
                 em.persist(new MediaLanguageEdition(images.getReferenceById(imageId), EN, "Duplicate", null))))
                 .isInstanceOf(RuntimeException.class).hasMessageContaining("media_translation_pkey");
 
-        String translation = path + "/translations/EN";
+        String translation = path + "/article/EN";
         mvc.perform(post(translation).with(user("editor")).with(csrf()).param("revision", revision(translation))
                         .param("title", "Title").param("summary", "Summary").param("body", "Body"))
                 .andExpect(status().is3xxRedirection());

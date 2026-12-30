@@ -72,7 +72,7 @@
         </div>
         <aside class="staff-workbench-rail" th:if="${templatePublicId != null}">
             <th:block
-                    th:replace="~{staff/fragments :: languageRail(${editions}, ${path}, #{editor.languageEditions})}"></th:block>
+                    th:replace="~{staff/fragments :: languageRail(${editions}, ${path}, #{editor.languageEditions}, 'editions')}"></th:block>
             <th:block
                     th:replace="~{staff/fragments :: subResourceCard(#{editor.rates}, null, ${path + '/rates'}, #{editor.rates.manage}, ${rateCount})}"></th:block>
             <th:block

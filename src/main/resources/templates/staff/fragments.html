@@ -53,12 +53,12 @@
 </span>
 
 <nav class="staff-card staff-language-rail" th:aria-label="${label}"
-     th:fragment="languageRail(editions, basePath, label)">
+     th:fragment="languageRail(editions, basePath, label, routeSegment)">
     <h2 th:text="${label}"></h2>
     <ul>
         <li class="staff-language-row" th:attr="data-language=${edition.language().name()}"
             th:each="edition : ${editions}">
-            <a th:href="@{${basePath + '/translations/' + edition.language().name()}}">
+            <a th:href="@{${basePath + '/' + routeSegment + '/' + edition.language().name()}}">
                 <th:block th:replace="~{staff/fragments :: languageBadges(${edition})}"></th:block>
             </a>
         </li>

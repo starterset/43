@@ -52,8 +52,8 @@ class SitePageStaffTests {
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
 
     private static final String ROOT = "/staff/editor/pages";
-    private static final String ABOUT_COPY = ROOT + "/about/translations/EN";
-    private static final String CONTACTS_COPY = ROOT + "/contacts/translations/EN";
+    private static final String ABOUT_COPY = ROOT + "/about/editions/EN";
+    private static final String CONTACTS_COPY = ROOT + "/contacts/editions/EN";
     private static final String SHARED = ROOT + "/contacts";
     private static final String EMAIL = "agency@example.org";
     private static final Pattern REVISION = Pattern.compile("name=\"revision\" value=\"([a-f0-9]+)\"");
@@ -110,7 +110,7 @@ class SitePageStaffTests {
         assertThat(list).contains("href=\"" + SHARED + "\"");
         for (String key : List.of(ABOUT, CONTACTS)) {
             for (String language : List.of("HY", "EN", "RU")) {
-                String path = ROOT + "/" + key + "/translations/" + language;
+                String path = ROOT + "/" + key + "/editions/" + language;
                 assertThat(list).contains("href=\"" + path + "\"");
                 revision(path, login);
             }
@@ -136,6 +136,22 @@ class SitePageStaffTests {
         }
         mvc.perform(get("/contacts").param("lang", "en")).andExpect(status().isOk())
                 .andExpect(content().string(containsString("Hours copy")));
+    }
+
+    @Test
+    void shouldLabelMissingAndSavedPageLanguageEditionsByTheirAction() throws Exception {
+        var initial = Jsoup.parse(html(mvc.perform(get(ROOT).with(user("editor")).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn()));
+        assertThat(initial.select("a[href='" + ABOUT_COPY + "']").text()).isEqualTo("Create English edition");
+        assertThat(initial.select("a[href='" + CONTACTS_COPY + "']").text()).isEqualTo("Create English edition");
+
+        mvc.perform(aboutCopy("editor", revision(ABOUT_COPY, "editor"), "About the agency"))
+                .andExpect(redirectedUrl(ABOUT_COPY));
+
+        var updated = Jsoup.parse(html(mvc.perform(get(ROOT).with(user("editor")).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn()));
+        assertThat(updated.select("a[href='" + ABOUT_COPY + "']").text()).isEqualTo("Edit English");
+        assertThat(updated.select("a[href='" + CONTACTS_COPY + "']").text()).isEqualTo("Create English edition");
     }
 
     @ParameterizedTest
@@ -187,11 +203,26 @@ class SitePageStaffTests {
     }
 
     @Test
+    void shouldRetireLegacyFixedPageLanguageEditionRouteWithoutMutation() throws Exception {
+        String legacy = ROOT + "/about/translations/EN";
+        List<String> retiredPaths = List.of(legacy, legacy + "/publish", legacy + "/withdraw");
+
+        for (String path : retiredPaths) {
+            mvc.perform(get(path).with(user("editor"))).andExpect(status().isNotFound());
+            mvc.perform(post(path).with(user("editor")).with(csrf()).param("title", "Legacy title"))
+                    .andExpect(status().isNotFound());
+        }
+
+        assertThat(translations.count()).isZero();
+        assertThat(editor.languageEdition(ABOUT, EN)).isEmpty();
+    }
+
+    @Test
     void shouldExposeOnlyTheTwoFixedPagesWithoutCreationOrDeletionRoutes() throws Exception {
         mvc.perform(get(ROOT + "/new").with(user("editor"))).andExpect(status().isNotFound());
         mvc.perform(post(ROOT).with(user("editor")).with(csrf())).andExpect(status().isMethodNotAllowed());
-        mvc.perform(get(ROOT + "/new-page/translations/EN").with(user("editor"))).andExpect(status().isNotFound());
-        mvc.perform(submit(ROOT + "/new-page/translations/EN", "editor", revision(ABOUT_COPY, "editor")))
+        mvc.perform(get(ROOT + "/new-page/editions/EN").with(user("editor"))).andExpect(status().isNotFound());
+        mvc.perform(submit(ROOT + "/new-page/editions/EN", "editor", revision(ABOUT_COPY, "editor")))
                 .andExpect(status().isNotFound());
         mvc.perform(delete(SHARED).with(user("editor")).with(csrf())).andExpect(status().isMethodNotAllowed());
         mvc.perform(delete(ROOT + "/about").with(user("editor")).with(csrf())).andExpect(status().isNotFound());

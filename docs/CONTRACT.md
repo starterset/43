@@ -37,15 +37,15 @@ resource UUID as a submission key or completion identifier.
 
 ## Publication and editing
 
-Start each translation in DRAFT. Allow DRAFT → PUBLISHED, PUBLISHED → WITHDRAWN and WITHDRAWN → PUBLISHED. Reject other
-transitions, including PUBLISHED → DRAFT, repeats and actions on missing translations. Require the active MVC language
-(HY by default, EN and RU supported). Lists show only eligible published translations and return 200 when empty. Unknown
-IDs and missing, draft or withdrawn translations return 404 on direct routes, with no fallback. Withdrawing the last
-translation hides the item everywhere while preserving its identity for inquiries and republication. Public links and
-available translation options follow publication eligibility.
+Start each language edition in DRAFT. Allow DRAFT → PUBLISHED, PUBLISHED → WITHDRAWN and WITHDRAWN → PUBLISHED. Reject other
+transitions, including PUBLISHED → DRAFT, repeats and actions on missing language editions. Require the active MVC language
+(HY by default, EN and RU supported). Lists show only eligible published language editions and return 200 when empty. Unknown
+IDs and missing, draft or withdrawn language editions return 404 on direct routes, with no fallback. Withdrawing the last
+language edition hides the item everywhere while preserving its identity for inquiries and republication. Public links and
+available language edition options follow publication eligibility.
 
-At publish, republish and published save, check shared fields and the selected translation. Drafts and sibling
-translations may be incomplete or absent. Reject shared edits that would invalidate any published translation.
+At publish, republish and published save, check shared fields and the selected language edition. Drafts and sibling
+language editions may be incomplete or absent. Reject shared edits that would invalidate any published language edition.
 
 - **Tours.** Require one pace (RELAXED, MODERATE or ACTIVE), at least one suitable month (1–12), one interest tag, one
   assigned country, and localized title, summary, audience, signature experience and itinerary. Rates, budget bands and
@@ -65,8 +65,8 @@ translations may be incomplete or absent. Reject shared edits that would invalid
   optional `@`. Treat whitespace-only input as omitted. Localized address and hours are optional. Store page copy as
   plain text, normalize line endings, split at blank lines and escape paragraphs while retaining internal line breaks.
 
-Serialize shared and translation edits, publication and deletes on the parent row. Under the lock, compare the submitted
-original revision with stored values, including translation existence and status where applicable. On stale writes, keep
+Serialize shared and language edition edits, publication and deletes on the parent row. Under the lock, compare the submitted
+original revision with stored values, including language edition existence and status where applicable. On stale writes, keep
 the winning change and redisplay input with a localized reload prompt. Return 409 for stale page submissions and delete
 confirmations. A delete that commits first leaves subsequent edits with 404. Serialize tag edits on the tag row and lock
 the questionnaire singleton before its children.
@@ -94,23 +94,23 @@ Armenia residency, scoring and pricing, staff access and attribution, and inquir
 - Drafts may reference BODY images without localized alt text and show a warning. Publish, republish and published
   saves require nonblank alt text in the active language for each placed image. Alt text is plain text up to 250
   characters. Captions are optional plain text up to 500 characters. Escape both and use only the active language's
-  metadata. Reject shared media changes that would invalidate any published translation. Decorative cover cards use
+  metadata. Reject shared media changes that would invalidate any published language edition. Decorative cover cards use
   empty alt text. Missing detail-cover alt text triggers an editor warning.
 - Preserve the image's internal and external IDs on replacement. Preview the final image and review stored
-  alt text and captions in all published languages for a cover, or each published language referencing a BODY
+  alt text and captions in all published languages for a cover, or each published language edition referencing a BODY
   image. Require acknowledgment per
   affected language and explicit confirmation. Bind review to the proposed image and crop, metadata, references and
   revision. Commit reviewed metadata and variants atomically. Keep pending captions through replacement, cancellation
-  and failure. Resolve conflicting pending and reviewed values before translation save. On a further stale caption
+  and failure. Resolve conflicting pending and reviewed values before language edition save. On a further stale caption
   change, retain the input and reopen only affected conflicts.
 - Require editor authorization and CSRF for writes. Process images before taking the parent lock. Under the lock,
   compare revisions covering publication and media, including ordered IDs, roles, variant hashes and dimensions, and
   localized metadata. Recheck ownership, limits, references and publication. Return localized 409 with submitted input
-  when stale, or 404 when deletion won. Commit pending captions with translation text, including captions for images
+  when stale, or 404 when deletion won. Commit pending captions with language edition text, including captions for images
   whose placement was removed.
 - Serve same-origin JPEG by image public ID, variant and current digest. Article and service media require an eligible
-  published translation in any language. Tours also require a country assignment. Country derivatives require an
-  assigned eligible published tour. BODY requires an exact reference in an eligible published translation of its
+  published language edition in any language. Tours also require a country assignment. Country derivatives require an
+  assigned eligible published tour. BODY requires an exact reference in an eligible published language edition of its
   owner. Page eligibility still follows the active language. Keep BODY delivery private until reference checks exist.
 - Retain images on withdrawal for editing and republication. Recheck eligibility and digest before serving bytes or
   evaluating conditional requests. Missing, stale and ineligible URLs return 404 with `no-store`. Public media uses
@@ -130,19 +130,19 @@ closure, cascading to contacts, consent, snapshots and notifications and releasi
 inquiries.
 
 Require a confirmation page and CSRF-protected POST for deletion. Compare a validated revision of the entire object,
-including children, translations, assignments and publication state, under its parent lock. Translate concurrent
+including children, language editions, assignments and publication state, under its parent lock. Translate concurrent
 foreign-key restrictions after rollback.
 
 | Item                       | Deletion behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 |----------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Tour                       | Hard-delete with translations, options, rates, seasons, joins and owned media when unreferenced. An inquiry FK restricts deletion. Offer withdrawal.                                                                                                                                                                                                                                                                                                                        |
-| Service                    | Hard-delete with translations and owned media when unreferenced. An inquiry FK restricts deletion. Offer withdrawal.                                                                                                                                                                                                                                                                                                                                                        |
-| Article                    | Hard-delete with translations and owned media.                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Tour                       | Hard-delete with language editions, options, rates, seasons, joins and owned media when unreferenced. An inquiry FK restricts deletion. Offer withdrawal.                                                                                                                                                                                                                                                                                                                   |
+| Service                    | Hard-delete with language editions and owned media when unreferenced. An inquiry FK restricts deletion. Offer withdrawal.                                                                                                                                                                                                                                                                                                                                                   |
+| Article                    | Hard-delete with language editions and owned media.                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Region, country, subregion | Block for child destinations, assigned tours or active questionnaire mappings. Otherwise hard-delete, including cover bytes and country derivatives. Restrict country-side tour assignments.                                                                                                                                                                                                                                                                                |
 | Tag                        | Protect fixed pace tags. Block if linked to a template, option mapping or scoring weight. Show the blocking reference type.                                                                                                                                                                                                                                                                                                                                                 |
 | Questionnaire              | Deleting a question deletes its options and mappings. Deleting an option deletes its mappings. Clearing the definition removes questions, options, mappings and geographic targets in one transaction. Preserve global weights, journeys, completion IDs, attributed inquiries and cohort outcomes. Invalid definitions stay unavailable until reopened. Reject stale sessions before accepting steps or starting assisted inquiries, after checking for committed replays. |
 
-Block BODY deletion while the image appears in any saved translation, regardless of status, or in the current
+Block BODY deletion while the image appears in any saved language edition, regardless of status, or in the current
 submitted editor input. Report reference fields and languages and recheck at confirmation and final POST under the
 parent lock. Warn about pending captions and discard only the deleted image's pending caption after commit. Cascading
 owner deletion includes variants, payloads and localized media metadata and preserves existing owner restrictions.

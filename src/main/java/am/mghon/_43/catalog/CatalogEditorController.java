@@ -74,7 +74,7 @@ class CatalogEditorController {
     }
 
     private static String languageEditionPath(UUID publicId, TourLanguage language) {
-        return tourPath(publicId) + "/translations/" + language.name();
+        return tourPath(publicId) + "/editions/" + language.name();
     }
 
     private static String ratesPath(UUID publicId) {
@@ -453,7 +453,7 @@ class CatalogEditorController {
         return "editor/tour";
     }
 
-    @GetMapping("/tours/{publicId}/translations/{language}")
+    @GetMapping("/tours/{publicId}/editions/{language}")
     String editLanguageEdition(@PathVariable UUID publicId, @PathVariable TourLanguage language, Principal principal,
                            HttpSession session, Model model) {
         long id = queries.templateId(publicId);
@@ -461,7 +461,7 @@ class CatalogEditorController {
         return languageEditionPage(publicId, id, language, current, principal, session, model);
     }
 
-    @PostMapping("/tours/{publicId}/translations/{language}")
+    @PostMapping("/tours/{publicId}/editions/{language}")
     String saveLanguageEdition(@PathVariable UUID publicId, @PathVariable TourLanguage language,
                            @Valid @ModelAttribute("form") LanguageEditionForm form, BindingResult binding, Model model,
                            Principal principal, HttpSession session, HttpServletResponse response) {
@@ -499,7 +499,7 @@ class CatalogEditorController {
         return languageEditionPage(publicId, id, language, current, principal, session, model);
     }
 
-    @PostMapping("/tours/{publicId}/translations/{language}/media/{imageId}/replace")
+    @PostMapping("/tours/{publicId}/editions/{language}/media/{imageId}/replace")
     String replaceBodyImage(@PathVariable UUID publicId, @PathVariable TourLanguage language, @PathVariable UUID imageId,
                             @Valid @ModelAttribute("form") LanguageEditionForm form, BindingResult binding,
                             @Valid @ModelAttribute("bodyReplacement") BodyReplacementForm replacement,
@@ -581,7 +581,7 @@ class CatalogEditorController {
         return languageEditionPage(publicId, id, language, queries.languageEdition(id, language), principal, session, model);
     }
 
-    @PostMapping("/tours/{publicId}/translations/{language}/gallery/{imageId}/{action}")
+    @PostMapping("/tours/{publicId}/editions/{language}/gallery/{imageId}/{action}")
     String manageGallery(@PathVariable UUID publicId, @PathVariable TourLanguage language, @PathVariable UUID imageId,
                          @PathVariable GalleryAction action, @ModelAttribute("form") LanguageEditionForm form,
                          BindingResult binding, @RequestParam(required = false) String galleryConfirmation,
@@ -630,7 +630,7 @@ class CatalogEditorController {
         return htmx ? page + " :: gallery" : page;
     }
 
-    @PostMapping("/tours/{publicId}/translations/{language}/{action:publish|withdraw}")
+    @PostMapping("/tours/{publicId}/editions/{language}/{action:publish|withdraw}")
     String transition(@PathVariable UUID publicId, @PathVariable TourLanguage language, @PathVariable String action,
                       @Valid @ModelAttribute("transition") RevisionForm form, BindingResult binding,
                       Principal principal, HttpSession session, Model model) {
@@ -685,7 +685,7 @@ class CatalogEditorController {
                     id, language, revision, bodyRevision);
         }
         model.addAttribute("captionConflicts", state == null ? List.of() : state.conflicts().values());
-        return "editor/translation";
+        return "editor/language-edition";
     }
 
     @GetMapping("/tours/{publicId}/rates")

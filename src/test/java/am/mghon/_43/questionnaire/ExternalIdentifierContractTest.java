@@ -348,7 +348,7 @@ class ExternalIdentifierContractTest {
                 "/staff/editor/tags/" + identifiers.tag().id(),
                 "/staff/editor/services/" + identifiers.service().id(),
                 "/staff/editor/blog/" + identifiers.article().id(),
-                "/staff/editor/blog/" + identifiers.article().id() + "/translations/EN")) {
+                "/staff/editor/blog/" + identifiers.article().id() + "/article/EN")) {
             assertRetiredReference(path, "editor");
         }
         assertRetiredReference("/staff/agent/inquiries/" + identifiers.inquiry().id(), "agent");

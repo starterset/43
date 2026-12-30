@@ -27,7 +27,7 @@ import static am.mghon._43.pages.SitePageEditorService.*;
 class SitePageEditorController {
     static final String ROOT = "/staff/editor/pages";
     private static final String CONTACTS_PATH = ROOT + "/contacts";
-    private static final String LANGUAGE_EDITION_PATH = "/{key}/translations/{language}";
+    private static final String LANGUAGE_EDITION_PATH = "/{key}/editions/{language}";
 
     private final SitePageEditorService editor;
 
@@ -42,7 +42,7 @@ class SitePageEditorController {
     }
 
     private static String languageEditionPath(String key, TourLanguage language) {
-        return ROOT + "/" + key + "/translations/" + language.name();
+        return ROOT + "/" + key + "/editions/" + language.name();
     }
 
     private static void showError(CatalogEditException error, Model model, HttpServletResponse response) {
@@ -67,6 +67,7 @@ class SitePageEditorController {
         model.addAttribute("path", ROOT);
         model.addAttribute("pageKeys", List.of(ABOUT, CONTACTS));
         model.addAttribute("languages", TourLanguage.values());
+        model.addAttribute("savedEditions", editor.fixedPageSavedLanguages());
         return "editor/pages";
     }
 
@@ -148,7 +149,7 @@ class SitePageEditorController {
         model.addAttribute("path", languageEditionPath(key, language));
         model.addAttribute("translationStatus", current.map(LanguageEditionValues::status).orElse(null));
         model.addAttribute("currentRevision", revision);
-        return "editor/translation";
+        return "editor/language-edition";
     }
 
     @ExceptionHandler(CatalogEditException.class)

@@ -344,7 +344,7 @@ class CatalogCoverEditorTests {
     private void fixturePublishedTranslations(String section, String shared) throws Exception {
         if (section.equals("services")) {
             for (TourLanguage language : Set.of(TourLanguage.EN, TourLanguage.RU)) {
-                String translation = shared + "/translations/" + language;
+                String translation = shared + "/editions/" + language;
                 mvc.perform(post(translation).with(user("editor")).with(csrf()).param("revision", revision(translation))
                                 .param("title", "Title").param("summary", "Summary")
                                 .param("description", "Description").param("callToAction", "CTA"))
@@ -387,7 +387,7 @@ class CatalogCoverEditorTests {
     }
 
     private void withdraw(String shared, String language) throws Exception {
-        String translation = shared + "/translations/" + language;
+        String translation = shared + "/editions/" + language;
         mvc.perform(post(translation + "/withdraw").with(user("editor")).with(csrf())
                         .param("revision", revision(translation)))
                 .andExpect(redirectedUrl(translation));
