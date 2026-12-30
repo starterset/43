@@ -28,6 +28,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -317,6 +318,74 @@ class CatalogEditorControllerTests {
         assertThat(page.select(".staff-language-switch-live-effect")).hasSize(1);
         assertThat(page.select(".staff-edition-action-bar .btn-primary[data-edition-action=save]")).hasSize(1);
         assertThat(page.select(".staff-edition-action-bar .staff-readiness-ready")).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @EnumSource(LanguageEditionStatus.class)
+    void shouldPrefillANewTourEditionFromASavedSiblingAndRenderAReadOnlyReference(
+            LanguageEditionStatus sourceStatus) throws Exception {
+        String imageMarker = "[image:00000000-0000-0000-0000-000000000099]";
+        var sourceCopy = new LanguageEditionCopy("Հայկական ուղի", "Ամփոփում", "Ընտանիքներ",
+                "<p>Հատուկ փորձառություն " + imageMarker + "</p>",
+                "<p>Օր առաջին</p><p>[[hike|Լեռնային քայլք]]</p>");
+        var source = new LanguageEditionValues(sourceStatus, sourceCopy);
+        when(queries.languageEdition(3, TourLanguage.HY)).thenReturn(Optional.of(source));
+        when(queries.languageEdition(3, TourLanguage.EN)).thenReturn(Optional.empty());
+        when(queries.languageEditionSummaries(3)).thenReturn(List.of(
+                new LanguageEditionSummary(TourLanguage.HY, sourceStatus, sourceCopy.title()),
+                new LanguageEditionSummary(TourLanguage.EN, null, null),
+                new LanguageEditionSummary(TourLanguage.RU, null, null)));
+
+        var page = Jsoup.parse(mvc.perform(get(TRANSLATION).with(user("editor")).param("lang", "en")
+                        .param("copyFromLanguage", "HY"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+
+        assertThat(page.select("#title").val()).isEqualTo(sourceCopy.title());
+        assertThat(page.select("#signatureExperience").text()).contains(imageMarker);
+        assertThat(page.select("#itinerary").text()).contains("[[hike|Լեռնային քայլք]]");
+        assertThat(page.select("[data-edition-copy-form] option").eachText())
+                .anySatisfy(text -> assertThat(text).contains("Armenian",
+                        messages.getMessage("editor.status." + sourceStatus.name(), null, Locale.ENGLISH)));
+        verify(tours, never()).saveLanguageEdition(anyLong(), any(), anyString(), any(), anyMap(), anyMap(), any(), anyMap());
+
+        String revision = page.select("input[name=revision]").val();
+        String updatedLabel = "[[hike|English hiking path]]";
+        mvc.perform(submit(TRANSLATION).param("revision", revision).param("title", "English trail")
+                        .param("summary", "English summary").param("whomItSuits", "Families")
+                        .param("signatureExperience", sourceCopy.signatureExperience())
+                        .param("itinerary", "<p>Day one</p><p>" + updatedLabel + "</p>"))
+                .andExpect(redirectedUrl(TRANSLATION));
+        verify(tours).saveLanguageEdition(eq(3L), eq(TourLanguage.EN), eq(revision),
+                argThat(copy -> copy.signatureExperience().contains(imageMarker)
+                        && copy.itinerary().contains(updatedLabel)), eq(Map.of()), eq(Map.of()), isNull(), eq(Map.of()));
+
+        mvc.perform(get(TRANSLATION + "/reference/HY").with(user("editor")).param("lang", "en"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "private, no-store"))
+                .andExpect(content().string(containsString("Լեռնային քայլք")));
+        mvc.perform(get(TRANSLATION + "/reference/RU").with(user("editor")).param("lang", "en"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void shouldIgnoreCopyRequestWhenTargetEditionAlreadyExists() throws Exception {
+        var savedTarget = new LanguageEditionValues(LanguageEditionStatus.DRAFT,
+                new LanguageEditionCopy("Saved English", "Saved summary", "Families", "Picnic", "Trail"));
+        var source = new LanguageEditionValues(LanguageEditionStatus.PUBLISHED,
+                new LanguageEditionCopy("Published Armenian", "Source summary", "Families", "Lake", "Route"));
+        when(queries.languageEdition(3, TourLanguage.EN)).thenReturn(Optional.of(savedTarget));
+        when(queries.languageEdition(3, TourLanguage.HY)).thenReturn(Optional.of(source));
+        when(queries.languageEditionSummaries(3)).thenReturn(List.of(
+                new LanguageEditionSummary(TourLanguage.HY, LanguageEditionStatus.PUBLISHED, source.copy().title()),
+                new LanguageEditionSummary(TourLanguage.EN, LanguageEditionStatus.DRAFT, savedTarget.copy().title()),
+                new LanguageEditionSummary(TourLanguage.RU, null, null)));
+
+        var page = Jsoup.parse(mvc.perform(get(TRANSLATION).with(user("editor")).param("lang", "en")
+                        .param("copyFromLanguage", "HY"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+
+        assertThat(page.select("#title").val()).isEqualTo("Saved English");
+        assertThat(page.select("[data-edition-copy-form]")).isEmpty();
+        verify(queries, never()).languageEdition(3, TourLanguage.HY);
     }
 
     @Test

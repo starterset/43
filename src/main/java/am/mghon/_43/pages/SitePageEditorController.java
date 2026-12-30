@@ -2,6 +2,7 @@ package am.mghon._43.pages;
 
 import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.TourLanguage;
+import am.mghon._43.foundation.LanguageEditionReferenceField;
 import am.mghon._43.foundation.LanguageEditionSummary;
 import am.mghon._43.foundation.LanguageEditionWorkbenchLabels;
 import am.mghon._43.foundation.PublicationReadiness;
@@ -24,6 +25,7 @@ import static am.mghon._43.catalog.LanguageEditionStatus.PUBLISHED;
 import static am.mghon._43.catalog.LanguageEditionStatus.WITHDRAWN;
 import static am.mghon._43.pages.SitePage.ABOUT;
 import static am.mghon._43.pages.SitePage.CONTACTS;
+import static am.mghon._43.pages.SitePageEditorForms.LanguageEditionForm;
 import static am.mghon._43.pages.SitePageEditorForms.SharedContacts;
 import static am.mghon._43.pages.SitePageEditorForms.Transition;
 import static am.mghon._43.pages.SitePageEditorService.*;
@@ -106,8 +108,49 @@ class SitePageEditorController {
     }
 
     @GetMapping(LANGUAGE_EDITION_PATH)
-    String editLanguageEdition(@PathVariable String key, @PathVariable TourLanguage language, Model model) {
-        return languageEditionPage(key, language, model);
+    String editLanguageEdition(@PathVariable String key, @PathVariable TourLanguage language, Model model,
+                               @RequestParam(required = false) TourLanguage copyFromLanguage) {
+        return languageEditionPage(key, language, model, copyFromLanguage);
+    }
+
+    @GetMapping(LANGUAGE_EDITION_PATH + "/reference/{referenceLanguage}")
+    String readOnlyLanguageEditionReference(@PathVariable String key, @PathVariable TourLanguage language,
+                                            @PathVariable TourLanguage referenceLanguage, Model model,
+                                            HttpServletResponse response) {
+        if (language == referenceLanguage) {
+            throw new CatalogEditException(NOT_FOUND);
+        }
+        var source = editor.languageEdition(key, referenceLanguage)
+                .orElseThrow(() -> new CatalogEditException(NOT_FOUND));
+        var editions = editor.languageEditionSummaries(key);
+        var labels = LanguageEditionWorkbenchLabels.resolve(messages,
+                LanguageEditionSummary.titleFor(editions, referenceLanguage), "pages.nav." + key,
+                referenceLanguage, LocaleContextHolder.getLocale());
+        var copy = source.copy();
+        response.setHeader("Cache-Control", "private, no-store");
+        model.addAttribute("sectionPath", ROOT);
+        model.addAttribute("sectionLabelKey", "editor.pages");
+        model.addAttribute("templatePath", ROOT);
+        model.addAttribute("parentTitle", labels.parentTitle());
+        model.addAttribute("languageName", labels.languageName());
+        model.addAttribute("path", languageEditionPath(key, language));
+        model.addAttribute("referenceBackPath", languageEditionPath(key, language));
+        model.addAttribute("referenceLanguage", referenceLanguage);
+        model.addAttribute("referenceLanguageName", labels.languageName());
+        model.addAttribute("referenceStatusKey", source.status().name());
+        model.addAttribute("referenceTitle", labels.parentTitle());
+        model.addAttribute("referenceFields", ABOUT.equals(key)
+                ? List.of(new LanguageEditionReferenceField("editor.field.title", copy.title(), false),
+                        new LanguageEditionReferenceField("editor.field.curators", copy.curators(), false),
+                        new LanguageEditionReferenceField("editor.field.selection", copy.selection(), false))
+                : List.of(new LanguageEditionReferenceField("editor.field.title", copy.title(), false),
+                        new LanguageEditionReferenceField("editor.field.intro", copy.intro(), false),
+                        new LanguageEditionReferenceField("editor.field.address", copy.address(), false),
+                        new LanguageEditionReferenceField("editor.field.hours", copy.hours(), false)));
+        model.addAttribute("referenceImages", List.of());
+        model.addAttribute("pageTitle", messages.getMessage("editor.languageEdition.reference.pageTitle",
+                new Object[]{labels.parentTitle(), labels.languageName()}, LocaleContextHolder.getLocale()));
+        return "editor/language-edition-reference";
     }
 
     @PostMapping(LANGUAGE_EDITION_PATH)
@@ -160,6 +203,11 @@ class SitePageEditorController {
     }
 
     private String languageEditionPage(String key, TourLanguage language, Model model) {
+        return languageEditionPage(key, language, model, null);
+    }
+
+    private String languageEditionPage(String key, TourLanguage language, Model model,
+                                       TourLanguage copyFromLanguage) {
         var current = editor.languageEdition(key, language);
         String revision = languageEditionRevision(current);
         if (Boolean.TRUE.equals(model.getAttribute("reloadRequired"))
@@ -170,6 +218,13 @@ class SitePageEditorController {
         if (!model.containsAttribute("form")) {
             var copy = current.map(LanguageEditionValues::copy)
                     .orElseGet(() -> new SitePageLanguageEdition.Copy(null, null, null, null, null, null));
+            if (current.isEmpty() && copyFromLanguage != null && copyFromLanguage != language) {
+                var source = editor.languageEdition(key, copyFromLanguage);
+                if (source.isPresent()) {
+                    copy = source.orElseThrow().copy();
+                    model.addAttribute("copiedFromLanguage", copyFromLanguage);
+                }
+            }
             form = new LanguageEditionForm(copy.title(), copy.curators(), copy.selection(), copy.intro(),
                     copy.address(), copy.hours(), revision);
             model.addAttribute("form", form);
@@ -188,6 +243,8 @@ class SitePageEditorController {
         model.addAttribute("languageName", labels.languageName());
         model.addAttribute("pageTitle", labels.pageTitle());
         model.addAttribute("languageEditions", editions);
+        model.addAttribute("copySources", editions.stream()
+                .filter(edition -> edition.language() != language && edition.status() != null).toList());
         model.addAttribute("copyFields", ABOUT.equals(key) ? List.of("curators", "selection")
                 : List.of("intro", "address", "hours"));
         model.addAttribute("language", language);

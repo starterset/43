@@ -461,10 +461,51 @@ class CatalogEditorController {
 
     @GetMapping("/tours/{publicId}/editions/{language}")
     String editLanguageEdition(@PathVariable UUID publicId, @PathVariable TourLanguage language, Principal principal,
-                           HttpSession session, Model model) {
+                           HttpSession session, Model model,
+                           @RequestParam(required = false) TourLanguage copyFromLanguage) {
         long id = queries.templateId(publicId);
         var current = queries.languageEdition(id, language);
-        return languageEditionPage(publicId, id, language, current, principal, session, model);
+        return languageEditionPage(publicId, id, language, current, principal, session, model, copyFromLanguage);
+    }
+
+    @GetMapping("/tours/{publicId}/editions/{language}/reference/{referenceLanguage}")
+    String readOnlyLanguageEditionReference(@PathVariable UUID publicId, @PathVariable TourLanguage language,
+                                            @PathVariable TourLanguage referenceLanguage, Model model,
+                                            HttpServletResponse response) {
+        if (language == referenceLanguage) {
+            throw new CatalogEditException(NOT_FOUND);
+        }
+        long id = queries.templateId(publicId);
+        var source = queries.languageEdition(id, referenceLanguage)
+                .orElseThrow(() -> new CatalogEditException(NOT_FOUND));
+        var editions = queries.languageEditionSummaries(id);
+        var labels = LanguageEditionWorkbenchLabels.resolve(messages,
+                LanguageEditionSummary.titleFor(editions, referenceLanguage),
+                "editor.languageEdition.untitledTour", referenceLanguage, LocaleContextHolder.getLocale());
+        var copy = source.copy().sanitized();
+        response.setHeader("Cache-Control", "private, no-store");
+        model.addAttribute("sectionPath", TOUR_URL);
+        model.addAttribute("sectionLabelKey", "editor.tours");
+        model.addAttribute("templatePath", tourPath(publicId));
+        model.addAttribute("parentTitle", labels.parentTitle());
+        model.addAttribute("languageName", labels.languageName());
+        model.addAttribute("path", languageEditionPath(publicId, language));
+        model.addAttribute("referenceBackPath", languageEditionPath(publicId, language));
+        model.addAttribute("referenceLanguage", referenceLanguage);
+        model.addAttribute("referenceLanguageName", labels.languageName());
+        model.addAttribute("referenceStatusKey", source.status().name());
+        model.addAttribute("referenceTitle", labels.parentTitle());
+        model.addAttribute("referenceFields", List.of(
+                new LanguageEditionReferenceField("editor.field.title", copy.title(), false),
+                new LanguageEditionReferenceField("editor.field.summary", copy.summary(), true),
+                new LanguageEditionReferenceField("editor.field.whomItSuits", copy.whomItSuits(), true),
+                new LanguageEditionReferenceField("editor.field.signatureExperience", copy.signatureExperience(), true),
+                new LanguageEditionReferenceField("editor.field.itinerary", copy.itinerary(), true)));
+        model.addAttribute("referenceImages", inlineImages.editorImages(MediaService.CoverOwner.TOUR, id,
+                referenceLanguage, Map.of(), Map.of()));
+        model.addAttribute("pageTitle", messages.getMessage("editor.languageEdition.reference.pageTitle",
+                new Object[]{labels.parentTitle(), labels.languageName()}, LocaleContextHolder.getLocale()));
+        return "editor/language-edition-reference";
     }
 
     @PostMapping("/tours/{publicId}/editions/{language}")
@@ -687,6 +728,12 @@ class CatalogEditorController {
 
     private String languageEditionPage(UUID publicId, long id, TourLanguage language, Optional<LanguageEditionValues> current,
                                    Principal principal, HttpSession session, Model model) {
+        return languageEditionPage(publicId, id, language, current, principal, session, model, null);
+    }
+
+    private String languageEditionPage(UUID publicId, long id, TourLanguage language,
+                                       Optional<LanguageEditionValues> current, Principal principal,
+                                       HttpSession session, Model model, TourLanguage copyFromLanguage) {
         model.addAttribute("language", language);
         var editions = queries.languageEditionSummaries(id);
         model.addAttribute("sectionPath", TOUR_URL);
@@ -700,6 +747,8 @@ class CatalogEditorController {
         model.addAttribute("languageName", labels.languageName());
         model.addAttribute("pageTitle", labels.pageTitle());
         model.addAttribute("languageEditions", editions);
+        model.addAttribute("copySources", editions.stream()
+                .filter(edition -> edition.language() != language && edition.status() != null).toList());
         model.addAttribute("path", languageEditionPath(publicId, language));
         model.addAttribute("bodyReplacementPath", languageEditionPath(publicId, language) + "/media");
         if (!model.containsAttribute("bodyReplacement")) {
@@ -712,7 +761,14 @@ class CatalogEditorController {
         if (model.getAttribute("form") instanceof LanguageEditionForm submitted) {
             form = submitted;
         } else {
-            form = languageEditionForm(current, revision);
+            Optional<LanguageEditionValues> initial = current;
+            if (current.isEmpty() && copyFromLanguage != null && copyFromLanguage != language) {
+                initial = queries.languageEdition(id, copyFromLanguage);
+                if (initial.isPresent()) {
+                    model.addAttribute("copiedFromLanguage", copyFromLanguage);
+                }
+            }
+            form = languageEditionForm(initial, revision);
             model.addAttribute("form", form);
         }
         var copy = form.copy().sanitized();

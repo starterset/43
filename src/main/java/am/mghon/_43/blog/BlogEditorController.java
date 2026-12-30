@@ -214,9 +214,46 @@ class BlogEditorController {
 
     @GetMapping(LANGUAGE_EDITION_PATH)
     String editLanguageEdition(@PathVariable UUID publicId, @PathVariable TourLanguage language, Principal principal,
-                           HttpSession session, Model model) {
+                           HttpSession session, Model model,
+                           @RequestParam(required = false) TourLanguage copyFromLanguage) {
         long id = editor.internalId(publicId);
-        return languageEditionPage(id, language, principal, session, model);
+        return languageEditionPage(id, language, principal, session, model, copyFromLanguage);
+    }
+
+    @GetMapping(LANGUAGE_EDITION_PATH + "/reference/{referenceLanguage}")
+    String readOnlyLanguageEditionReference(@PathVariable UUID publicId, @PathVariable TourLanguage language,
+                                            @PathVariable TourLanguage referenceLanguage, Model model,
+                                            HttpServletResponse response) {
+        if (language == referenceLanguage) {
+            throw new CatalogEditException(NOT_FOUND);
+        }
+        long id = editor.internalId(publicId);
+        var preview = editor.languageEditionPreview(id, referenceLanguage);
+        var source = preview.values().orElseThrow(() -> new CatalogEditException(NOT_FOUND));
+        Copy copy = source.copy();
+        var labels = LanguageEditionWorkbenchLabels.resolve(messages,
+                LanguageEditionSummary.titleFor(preview.editions(), referenceLanguage),
+                "editor.languageEdition.untitledArticle", referenceLanguage, LocaleContextHolder.getLocale());
+        response.setHeader("Cache-Control", "private, no-store");
+        model.addAttribute("sectionPath", ROOT);
+        model.addAttribute("sectionLabelKey", "editor.blog");
+        model.addAttribute("templatePath", sharedPath(id));
+        model.addAttribute("parentTitle", labels.parentTitle());
+        model.addAttribute("languageName", labels.languageName());
+        model.addAttribute("path", languageEditionPath(id, language));
+        model.addAttribute("referenceBackPath", languageEditionPath(id, language));
+        model.addAttribute("referenceLanguage", referenceLanguage);
+        model.addAttribute("referenceLanguageName", labels.languageName());
+        model.addAttribute("referenceStatusKey", source.status().name());
+        model.addAttribute("referenceTitle", labels.parentTitle());
+        model.addAttribute("referenceFields", List.of(
+                new LanguageEditionReferenceField("editor.field.title", copy.title(), false),
+                new LanguageEditionReferenceField("editor.field.summary", copy.summary(), false),
+                new LanguageEditionReferenceField("editor.field.body", RichText.sanitizeForRender(copy.body()), true)));
+        model.addAttribute("referenceImages", inlineImages.editorImages(id, referenceLanguage, Map.of(), Map.of()));
+        model.addAttribute("pageTitle", messages.getMessage("editor.languageEdition.reference.pageTitle",
+                new Object[]{labels.parentTitle(), labels.languageName()}, LocaleContextHolder.getLocale()));
+        return "editor/language-edition-reference";
     }
 
     @PostMapping(LANGUAGE_EDITION_PATH)
@@ -517,6 +554,11 @@ class BlogEditorController {
 
     private String languageEditionPage(long id, TourLanguage language, Principal principal, HttpSession session,
                                    Model model) {
+        return languageEditionPage(id, language, principal, session, model, null);
+    }
+
+    private String languageEditionPage(long id, TourLanguage language, Principal principal, HttpSession session,
+                                       Model model, TourLanguage copyFromLanguage) {
         var preview = editor.languageEditionPreview(id, language);
         var current = preview.values();
         String revision = preview.revision();
@@ -526,6 +568,13 @@ class BlogEditorController {
         }
         if (!model.containsAttribute("form")) {
             Copy copy = current.map(LanguageEditionValues::copy).orElseGet(() -> new Copy(null, null, null));
+            if (current.isEmpty() && copyFromLanguage != null && copyFromLanguage != language) {
+                var source = editor.languageEditionPreview(id, copyFromLanguage).values();
+                if (source.isPresent()) {
+                    copy = source.orElseThrow().copy();
+                    model.addAttribute("copiedFromLanguage", copyFromLanguage);
+                }
+            }
             model.addAttribute("form", new LanguageEditionForm(copy.title(), copy.summary(),
                     RichText.sanitize(copy.body()), revision));
         } else if (model.getAttribute("form") instanceof LanguageEditionForm submitted) {
@@ -545,6 +594,8 @@ class BlogEditorController {
         model.addAttribute("languageName", labels.languageName());
         model.addAttribute("pageTitle", labels.pageTitle());
         model.addAttribute("languageEditions", preview.editions());
+        model.addAttribute("copySources", preview.editions().stream()
+                .filter(edition -> edition.language() != language && edition.status() != null).toList());
         model.addAttribute("copyFields", List.of("summary", "body"));
         model.addAttribute("richTextFields", Set.of("body"));
         model.addAttribute("language", language);

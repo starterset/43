@@ -34,6 +34,9 @@ function createHarness() {
             if (selector === "[data-language-switch-stay]" && this.dataset.languageSwitchStay !== undefined) {
                 return this;
             }
+            if (selector === "[data-edition-auxiliary-control]" && this.dataset.editionAuxiliaryControl !== undefined) {
+                return this;
+            }
             return null;
         }
 
@@ -73,6 +76,7 @@ function createHarness() {
 
     const form = new FakeForm();
     const input = new FakeElement({insideWorkspace: true});
+    const auxiliaryControl = new FakeElement({insideWorkspace: true, dataset: {editionAuxiliaryControl: ""}});
     const dialog = {
         open: false,
         showModal() {
@@ -151,7 +155,7 @@ function createHarness() {
         return {prevented, returnValue: event.returnValue};
     }
 
-    return {buttons, dialog, dispatch, dispatchWindow, form, input, link, navigations};
+    return {auxiliaryControl, buttons, dialog, dispatch, dispatchWindow, form, input, link, navigations};
 }
 
 test("enhances no-JavaScript language links and prompts only for dirty editions", () => {
@@ -194,4 +198,14 @@ test("discards to the requested language or stays on the current edition", () =>
     discard.dispatch("click", discard.buttons.discard);
     assert.deepEqual(discard.navigations, [discard.link.href]);
     assert.equal(discard.dialog.open, false);
+});
+
+test("keeps copy and read-only reference controls outside editor dirty tracking", () => {
+    const harness = createHarness();
+    harness.dispatch("input", harness.auxiliaryControl);
+    harness.dispatch("change", harness.auxiliaryControl);
+    assert.equal(harness.dispatchWindow("beforeunload").prevented, false);
+
+    harness.dispatch("input", harness.input);
+    assert.equal(harness.dispatchWindow("beforeunload").prevented, true);
 });

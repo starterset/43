@@ -36,7 +36,7 @@
 
     function trackChanges(event) {
         const element = event.target;
-        if (!isInWorkspace(element) || element.matches(
+        if (!isInWorkspace(element) || element.closest("[data-edition-auxiliary-control]") || element.matches(
             "button, input[type=button], input[type=submit], input[type=reset], input[type=hidden]"
         )) {
             return;

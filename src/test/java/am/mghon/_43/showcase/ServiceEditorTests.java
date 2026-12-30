@@ -191,6 +191,30 @@ class ServiceEditorTests {
     }
 
     @Test
+    void shouldPrefillANewServiceEditionFromASavedSiblingWithoutPersistingUntilSave() throws Exception {
+        String shared = createService("editor");
+        String armenian = shared + "/editions/HY";
+        String english = shared + "/editions/EN";
+        saveCompleteCopy(armenian, "Armenian service", "editor");
+
+        var page = Jsoup.parse(mvc.perform(get(english).with(user("editor")).param("lang", "en")
+                        .param("copyFromLanguage", "HY"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+
+        assertThat(page.select("#title").val()).isEqualTo("Armenian service");
+        assertThat(page.select("#summary").text()).contains("Complete summary");
+        assertThat(page.select("#description").text()).contains("Complete description");
+        assertThat(page.select("#callToAction").text()).contains("Complete callToAction");
+        assertThat(editor.languageEdition(id(shared), EN)).isEmpty();
+
+        mvc.perform(get(english + "/reference/HY").with(user("editor")).param("lang", "en"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "private, no-store"))
+                .andExpect(content().string(containsString("Armenian service")));
+        mvc.perform(get(english + "/reference/RU").with(user("editor")).param("lang", "en"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void shouldSaveServiceAndSwitchToRequestedLanguage() throws Exception {
         String shared = createService("editor");
         String english = shared + "/editions/EN";

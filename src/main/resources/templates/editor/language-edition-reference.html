@@ -1,0 +1,51 @@
+<!doctype html>
+<html th:replace="~{staff/layout :: page(${pageTitle}, ~{::section}, ${path}, 'editor-main staff-entity-workbench')}"
+      xmlns:th="http://www.thymeleaf.org">
+<section class="staff-entity-workbench-page staff-language-edition-reference space-y-4"
+         th:lang="${#strings.toLowerCase(referenceLanguage.name())}">
+    <th:block th:replace="~{staff/fragments :: languageEditionBreadcrumbs(
+        ${sectionPath}, #{${sectionLabelKey}}, ${templatePath}, ${parentTitle}, ${referenceLanguageName})}"></th:block>
+    <th:block th:replace="~{staff/fragments :: pageHeader(${referenceTitle + ' — ' + referenceLanguageName}, ${pageTitle}, null)}"></th:block>
+    <div class="staff-edition-reference-meta">
+        <span class="staff-publication-status" th:attr="data-status=${referenceStatusKey}"
+              th:text="#{${'editor.status.' + referenceStatusKey}}"></span>
+        <span th:text="#{editor.languageEdition.reference.readOnly}"></span>
+    </div>
+    <div id="language-edition-reference-content">
+        <div class="staff-edition-reference-fields">
+            <section class="staff-edition-reference-field" th:each="field : ${referenceFields}">
+                <h2 th:text="#{${field.labelKey}}"></h2>
+                <div class="staff-edition-reference-rich-text"
+                     th:if="${field.richText and !#strings.isEmpty(field.value)}" th:utext="${field.value}"></div>
+                <p th:if="${!field.richText and !#strings.isEmpty(field.value)}" th:text="${field.value}"></p>
+                <p class="text-small" th:if="${#strings.isEmpty(field.value)}"
+                   th:text="#{editor.languageEdition.reference.emptyField}"></p>
+            </section>
+        </div>
+        <section aria-labelledby="language-edition-reference-images-title"
+                 class="staff-edition-reference-images" th:if="${!#lists.isEmpty(referenceImages)}">
+            <h2 id="language-edition-reference-images-title" th:text="#{editor.languageEdition.reference.images}"></h2>
+            <div class="staff-edition-reference-image" th:each="image : ${referenceImages}">
+                <img loading="lazy" th:alt="${image.altText}" th:height="${image.height}"
+                     th:src="@{${image.previewUrl}}" th:width="${image.width}">
+                <div>
+                    <p class="text-small">
+                        <strong th:text="#{editor.languageEdition.reference.altText}"></strong>
+                        <span th:if="${!#strings.isEmpty(image.altText)}" th:text="${image.altText}"></span>
+                        <span th:if="${#strings.isEmpty(image.altText)}"
+                              th:text="#{editor.languageEdition.reference.emptyField}"></span>
+                    </p>
+                    <p class="text-small">
+                        <strong th:text="#{editor.languageEdition.reference.caption}"></strong>
+                        <span th:if="${!#strings.isEmpty(image.caption)}" th:text="${image.caption}"></span>
+                        <span th:if="${#strings.isEmpty(image.caption)}"
+                              th:text="#{editor.languageEdition.reference.emptyField}"></span>
+                    </p>
+                </div>
+            </div>
+        </section>
+    </div>
+    <a class="button-secondary staff-edition-reference-back" th:href="@{${referenceBackPath}}"
+       th:text="#{editor.languageEdition.reference.back}"></a>
+</section>
+</html>

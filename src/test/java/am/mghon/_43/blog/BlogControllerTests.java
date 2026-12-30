@@ -2022,12 +2022,61 @@ class BlogControllerTests {
                 .containsExactly(0, 1);
     }
 
+    @Test
+    void shouldPrefillANewBlogEditionFromASavedSiblingAndExposeItsReadOnlyReference() throws Exception {
+        BlogArticle article = articles.save(new BlogArticle(DATE));
+        long armenianImageId = addGalleryImage(article.id(), HY, 1, "Armenian alt text", "Armenian caption");
+        long englishImageId = addGalleryImage(article.id(), EN, 2, "English target alt", "English target caption");
+        UUID armenianImage = media.articleBodyImages(article.id(), HY).stream()
+                .filter(image -> image.imageId() == armenianImageId).findFirst().orElseThrow().publicId();
+        UUID englishImage = media.articleBodyImages(article.id(), EN).stream()
+                .filter(image -> image.imageId() == englishImageId).findFirst().orElseThrow().publicId();
+        String body = "<p>Armenian body [image:" + armenianImage + "] [image:" + englishImage + "]</p>";
+        translations.save(new BlogLanguageEdition(article, HY, "Armenian article", "Armenian summary", body));
+        String english = languageEditionPath(article.id(), "EN");
+
+        var page = Jsoup.parse(mvc.perform(get(english).with(user("editor")).param("lang", "en")
+                        .param("copyFromLanguage", "HY"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+
+        assertThat(page.select("#title").val()).isEqualTo("Armenian article");
+        assertThat(page.select("#summary").val()).isEqualTo("Armenian summary");
+        assertThat(page.select("#body").text()).contains("Armenian body");
+        assertThat(page.select("input[name='inlineAltTexts[" + armenianImage + "]']").val()).isEmpty();
+        assertThat(page.select("input[name='inlineCaptions[" + armenianImage + "]']").val()).isEmpty();
+        assertThat(page.select("input[name='inlineAltTexts[" + englishImage + "]']").val())
+                .isEqualTo("English target alt");
+        assertThat(page.select("input[name='inlineCaptions[" + englishImage + "]']").val())
+                .isEqualTo("English target caption");
+        assertThat(page.select("[data-edition-copy-form] option").eachText())
+                .anySatisfy(text -> assertThat(text).contains("Armenian", "Draft"));
+        assertThat(page.select("a.staff-edition-reference-open[data-edition-reference-link][href='"
+                + english + "/reference/HY']")).hasSize(1);
+        assertThat(page.select("nav.staff-edition-reference-mobile a[data-edition-reference-link]"))
+                .hasSize(1);
+        assertThat(translations.findByArticleIdAndLanguage(article.id(), EN)).isEmpty();
+
+        var reference = Jsoup.parse(mvc.perform(get(english + "/reference/HY").with(user("editor")).param("lang", "en"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "private, no-store"))
+                .andReturn().getResponse().getContentAsString());
+        assertThat(reference.select("h1").text()).isEqualTo("Armenian article — Armenian");
+        assertThat(reference.select("title").text()).contains("Armenian article", "Armenian");
+        assertThat(reference.select(".staff-breadcrumbs li[aria-current=page]").text()).isEqualTo("Armenian");
+        assertThat(reference.text()).contains("Armenian body", "Armenian alt text", "Armenian caption");
+        mvc.perform(get(english + "/reference/RU").with(user("editor")).param("lang", "en"))
+                .andExpect(status().isNotFound());
+    }
+
     private long addGalleryImage(long articleId, int source) {
+        return addGalleryImage(articleId, EN, source, "Stored alt text", "Stored caption");
+    }
+
+    private long addGalleryImage(long articleId, TourLanguage language, int source, String altText, String caption) {
         byte[] bytes = {(byte) source};
         var prepared = new MediaUpload.PreparedImage(bytes.length, "%064x".formatted(source), false, List.of(
                 new MediaUpload.Variant(MediaVariantKind.INLINE_SMALL, 640, 480, 80, bytes),
                 new MediaUpload.Variant(MediaVariantKind.INLINE, 800, 600, 80, bytes)), null);
-        return media.addArticleBodyImage(articleId, EN, prepared, "Stored alt text", "Stored caption");
+        return media.addArticleBodyImage(articleId, language, prepared, altText, caption);
     }
 
     private String revision(String path) throws Exception {

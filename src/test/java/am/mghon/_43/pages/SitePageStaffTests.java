@@ -191,6 +191,29 @@ class SitePageStaffTests {
     }
 
     @Test
+    void shouldPrefillANewFixedPageEditionFromASavedSiblingAndKeepReferenceReadOnly() throws Exception {
+        String armenian = ROOT + "/about/editions/HY";
+        mvc.perform(submit(armenian, "editor", revision(armenian, "editor")).param("title", "Armenian about")
+                        .param("curators", "Armenian about curators").param("selection", "Armenian about selection"))
+                .andExpect(redirectedUrl(armenian));
+
+        var page = Jsoup.parse(html(mvc.perform(get(ABOUT_COPY).with(user("editor")).param("lang", "en")
+                        .param("copyFromLanguage", "HY"))
+                .andExpect(status().isOk()).andReturn()));
+
+        assertThat(page.select("#title").attr("value")).isEqualTo("Armenian about");
+        assertThat(page.select("#curators").text()).contains("Armenian about curators");
+        assertThat(page.select("#selection").text()).contains("Armenian about selection");
+        assertThat(editor.languageEdition(ABOUT, EN)).isEmpty();
+
+        mvc.perform(get(ABOUT_COPY + "/reference/HY").with(user("editor")).param("lang", "en"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "private, no-store"))
+                .andExpect(content().string(containsString("Armenian about")));
+        mvc.perform(get(ABOUT_COPY + "/reference/RU").with(user("editor")).param("lang", "en"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void shouldPublishTheSubmittedFixedPageCopyFromTheStickyActionBar() throws Exception {
         mvc.perform(aboutCopy("editor", revision(ABOUT_COPY, "editor"), "Saved about"))
                 .andExpect(redirectedUrl(ABOUT_COPY));

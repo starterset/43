@@ -513,6 +513,135 @@
     min-inline-size: 0;
   }
 
+  .staff-shell .staff-edition-copy-panel,
+  .staff-shell .staff-edition-reference-details {
+    display: grid;
+    gap: 0.75rem;
+    padding: 1rem;
+    border: 1px solid var(--staff-border);
+    border-radius: 0.75rem;
+    background: var(--color-white);
+  }
+
+  .staff-shell .staff-edition-copy-panel form {
+    display: flex;
+    min-inline-size: 0;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 0.75rem;
+  }
+
+  .staff-shell .staff-edition-copy-panel form > div {
+    min-inline-size: min(100%, 16rem);
+    flex: 1 1 16rem;
+  }
+
+  .staff-shell .staff-edition-copy-panel form button {
+    flex: 0 1 auto;
+  }
+
+  .staff-shell .staff-edition-reference-details > summary {
+    display: grid;
+    gap: 0.25rem;
+    cursor: pointer;
+  }
+
+  .staff-shell .staff-edition-reference-heading {
+    font-weight: 700;
+  }
+
+  .staff-shell .staff-edition-reference-sources {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+    gap: 0.5rem;
+    margin-block-start: 0.75rem;
+  }
+
+  .staff-shell .staff-edition-reference-source {
+    display: grid;
+    min-inline-size: 0;
+    gap: 0.375rem;
+  }
+
+  .staff-shell .staff-edition-reference-source > button {
+    display: flex;
+    min-inline-size: 0;
+    justify-content: space-between;
+    gap: 0.75rem;
+    text-align: start;
+  }
+
+  .staff-shell .staff-edition-reference-open {
+    min-block-size: 2rem;
+    justify-content: flex-start;
+    font-size: 0.875rem;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  .staff-shell .staff-edition-reference-mobile {
+    display: none;
+  }
+
+  .staff-shell .staff-edition-reference-panel .staff-edition-reference-content {
+    margin-block-start: 0.75rem;
+    padding-block-start: 0.75rem;
+    border-block-start: 1px solid var(--staff-border);
+  }
+
+  .staff-shell .staff-edition-reference-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+  }
+
+  .staff-shell .staff-edition-reference-fields {
+    display: grid;
+    gap: 1rem;
+  }
+
+  .staff-shell .staff-edition-reference-field {
+    display: grid;
+    min-inline-size: 0;
+    gap: 0.5rem;
+    padding-block-end: 1rem;
+    border-block-end: 1px solid var(--staff-border);
+  }
+
+  .staff-shell .staff-edition-reference-rich-text {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .staff-shell .staff-edition-reference-images {
+    display: grid;
+    gap: 0.75rem;
+    margin-block-start: 1.25rem;
+  }
+
+  .staff-shell .staff-edition-reference-image {
+    display: grid;
+    grid-template-columns: minmax(0, 12rem) minmax(0, 1fr);
+    align-items: start;
+    gap: 0.75rem;
+  }
+
+  .staff-shell .staff-edition-reference-image img {
+    inline-size: 100%;
+    block-size: auto;
+    border-radius: 0.5rem;
+  }
+
+  .staff-shell .staff-edition-reference-image > div {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .staff-shell .staff-edition-reference-back {
+    justify-content: center;
+  }
+
   .staff-shell .staff-language-switch-dialog {
     inline-size: min(34rem, calc(100% - 2rem));
     max-block-size: calc(100dvh - 2rem);
@@ -1120,6 +1249,33 @@
   }
 
   @media (max-width: 40rem) {
+    .staff-shell .staff-edition-copy-panel form {
+      display: grid;
+    }
+
+    .staff-shell .staff-edition-copy-panel form button {
+      inline-size: 100%;
+    }
+
+    .staff-shell .staff-edition-reference-details,
+    .staff-shell .staff-edition-reference-panel .staff-edition-reference-content {
+      display: none;
+    }
+
+    .staff-shell .staff-edition-reference-mobile {
+      display: grid;
+      gap: 0.5rem;
+    }
+
+    .staff-shell .staff-edition-reference-mobile a {
+      justify-content: flex-start;
+      text-align: start;
+    }
+
+    .staff-shell .staff-edition-reference-image {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
     .staff-shell .staff-auth-topbar-inner {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;

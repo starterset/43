@@ -159,7 +159,11 @@ class StaffIntegrationTests {
             assertThat(editorDocument.select(".site-header, .site-tailor-link, .site-footer")).isEmpty();
         } else {
             for (String path : List.of("/staff/editor/destinations", "/staff/editor/tours",
-                    "/staff/editor/services", "/staff/editor/blog")) {
+                    "/staff/editor/services", "/staff/editor/blog",
+                    "/staff/editor/tours/00000000-0000-0000-0000-000000000003/editions/EN/reference/HY",
+                    "/staff/editor/services/00000000-0000-0000-0000-000000000003/editions/EN/reference/HY",
+                    "/staff/editor/blog/00000000-0000-0000-0000-000000000003/article/EN/reference/HY",
+                    "/staff/editor/pages/about/editions/EN/reference/HY")) {
                 mvc.perform(get(path).session(session)).andExpect(status().isForbidden());
             }
         }

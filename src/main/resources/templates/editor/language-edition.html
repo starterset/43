@@ -34,6 +34,67 @@
     <div th:if="${transition != null}" th:object="${transition}">
         <th:block th:replace="~{editor/layout :: errors('*')}"></th:block>
     </div>
+    <section aria-labelledby="language-edition-copy-title" class="staff-edition-copy-panel"
+             th:if="${translationStatus == null}">
+        <div>
+            <h2 id="language-edition-copy-title" th:text="#{editor.languageEdition.copy.title}"></h2>
+            <p th:text="#{editor.languageEdition.copy.description}"></p>
+        </div>
+        <form data-edition-auxiliary-control data-edition-copy-form method="get" th:action="@{${path}}"
+              th:if="${!#lists.isEmpty(copySources)}">
+            <div>
+                <label for="copyFromLanguage" th:text="#{editor.languageEdition.copy.label}"></label>
+                <select class="field" id="copyFromLanguage" name="copyFromLanguage" required>
+                    <option value="" th:selected="${copiedFromLanguage == null}"
+                            th:text="#{editor.languageEdition.copy.choose}"></option>
+                    <option th:each="edition : ${copySources}"
+                            th:selected="${copiedFromLanguage == edition.language()}"
+                            th:text="${#messages.msg('editor.languageName.' + #strings.toLowerCase(edition.language().name())) + ' · ' + #messages.msg('editor.status.' + edition.status().name())}"
+                            th:value="${edition.language().name()}"></option>
+                </select>
+            </div>
+            <button class="button-secondary" th:text="#{editor.languageEdition.copy.load}" type="submit"></button>
+        </form>
+        <p class="text-small" th:if="${#lists.isEmpty(copySources)}"
+           th:text="#{editor.languageEdition.copy.none}"></p>
+        <p class="text-small" role="status" th:if="${copiedFromLanguage != null}"
+           th:text="#{editor.languageEdition.copy.loaded}"></p>
+    </section>
+    <section aria-labelledby="language-edition-reference-title" class="staff-edition-reference-panel"
+             th:if="${!#lists.isEmpty(copySources)}">
+        <details class="staff-edition-reference-details">
+            <summary>
+                <span class="staff-edition-reference-heading" id="language-edition-reference-title"
+                      th:text="#{editor.languageEdition.reference.title}"></span>
+                <span class="text-small" th:text="#{editor.languageEdition.reference.description}"></span>
+            </summary>
+            <nav class="staff-edition-reference-sources" th:aria-label="#{editor.languageEdition.reference.title}">
+                <div class="staff-edition-reference-source" th:each="edition : ${copySources}">
+                    <button class="button-secondary" data-edition-auxiliary-control
+                            th:attr="aria-controls='language-edition-reference-content',hx-get=${path + '/reference/' + edition.language().name()}"
+                            hx-select="#language-edition-reference-content" hx-swap="outerHTML"
+                            hx-target="#language-edition-reference-content" type="button">
+                        <span th:text="${#messages.msg('editor.languageName.' + #strings.toLowerCase(edition.language().name()))}"></span>
+                        <span class="staff-publication-status" th:attr="data-status=${edition.status().name()}"
+                              th:text="#{${'editor.status.' + edition.status().name()}}"></span>
+                    </button>
+                    <a class="staff-edition-reference-open" data-edition-auxiliary-control
+                       data-edition-reference-link rel="noopener" target="_blank"
+                       th:href="@{${path + '/reference/' + edition.language().name()}}"
+                       th:text="#{editor.languageEdition.reference.open(${#messages.msg('editor.languageName.' + #strings.toLowerCase(edition.language().name()))})}"></a>
+                </div>
+            </nav>
+        </details>
+        <nav class="staff-edition-reference-mobile" th:aria-label="#{editor.languageEdition.reference.mobileLabel}">
+            <a class="button-secondary" data-edition-auxiliary-control data-edition-reference-link
+               rel="noopener" target="_blank" th:each="edition : ${copySources}"
+               th:href="@{${path + '/reference/' + edition.language().name()}}"
+               th:text="#{editor.languageEdition.reference.open(${#messages.msg('editor.languageName.' + #strings.toLowerCase(edition.language().name()))})}"></a>
+        </nav>
+        <div aria-live="polite" class="staff-edition-reference-content" id="language-edition-reference-content">
+            <p th:text="#{editor.languageEdition.reference.choose}"></p>
+        </div>
+    </section>
     <form class="space-y-4" data-language-edition-form method="post" th:action="@{${path}}"
           th:attr="data-initially-dirty=${#fields.hasErrors('*') or domainError != null},
                    enctype=${inlineImagePath != null or bodyReplacementPath != null ? 'multipart/form-data' : null}"
