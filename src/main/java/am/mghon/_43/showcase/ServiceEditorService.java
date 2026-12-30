@@ -5,6 +5,7 @@ import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.catalog.LanguageEditionStatus;
 import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.LanguageEditionSummary;
+import am.mghon._43.foundation.PublicationReadiness;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.inquiry.InquiryRepository;
 import am.mghon._43.media.*;
@@ -80,6 +81,13 @@ public class ServiceEditorService {
     }
 
     private static void validatePublication(ServiceTemplate template, Copy copy) {
+        List<String> missing = missingPublicationFields(template, copy);
+        if (!missing.isEmpty()) {
+            throw new CatalogEditException(REQUIRED_FOR_PUBLICATION, missing);
+        }
+    }
+
+    private static List<String> missingPublicationFields(ServiceTemplate template, Copy copy) {
         List<String> missing = new ArrayList<>();
         if (blank(template.serviceKey())) {
             missing.add("serviceKey");
@@ -96,9 +104,7 @@ public class ServiceEditorService {
         if (RichText.isBlank(copy.callToAction())) {
             missing.add("callToAction");
         }
-        if (!missing.isEmpty()) {
-            throw new CatalogEditException(REQUIRED_FOR_PUBLICATION, missing);
-        }
+        return missing;
     }
 
     private static boolean blank(String value) {
@@ -276,6 +282,70 @@ public class ServiceEditorService {
         }
         translation.changeCopy(copy.title(), copy.summary(), copy.description(), copy.callToAction());
         inlineImages.saveBodyText(SERVICE, id, language, altTexts, captions, "description");
+    }
+
+    @Transactional
+    void saveAndPublishLanguageEdition(long id, TourLanguage language, String original, Copy copy,
+                                       Map<UUID, String> altTexts, Map<UUID, String> submittedCaptions,
+                                       InlineCaptionConflicts.State captionConflicts, Map<UUID, String> captionChoices) {
+        ServiceTemplate template = lockTemplate(id);
+        var current = currentLanguageEdition(id, language);
+        var currentValues = current.map(LanguageEditionValues::from);
+        String currentRevision = languageEditionRevision(id, currentValues);
+        Map<UUID, String> captions = submittedCaptions;
+        if (captionConflicts == null) {
+            requireOriginal(original, currentRevision);
+        } else {
+            String normalizedBodyRevision = media.bodyRevision(SERVICE, id,
+                    inlineImages.captionOverrides(SERVICE, id, captionConflicts, language));
+            String normalizedRevision = languageEditionRevision(id, currentValues, normalizedBodyRevision);
+            captions = inlineImages.resolveCaptionConflicts(SERVICE, id, language, original, currentRevision,
+                    normalizedBodyRevision, normalizedRevision, captionConflicts, submittedCaptions, captionChoices);
+        }
+        ServiceLanguageEdition translation = current.orElseThrow(() -> new CatalogEditException(INVALID_TRANSITION));
+        if (translation.status() != DRAFT && translation.status() != WITHDRAWN) {
+            throw new CatalogEditException(INVALID_TRANSITION);
+        }
+
+        Copy canonical = copy.sanitized();
+        ImageMarkers.Parsed parsedDescription = validateMarkers(canonical);
+        inlineImages.validateBody(SERVICE, id, language, parsedDescription.imageIds(), altTexts, captions, true,
+                "description");
+        validatePublication(template, canonical);
+
+        translation.changeCopy(canonical.title(), canonical.summary(), canonical.description(), canonical.callToAction());
+        inlineImages.saveBodyText(SERVICE, id, language, altTexts, captions, "description");
+        translation.changeStatus(PUBLISHED);
+    }
+
+    @Transactional(readOnly = true)
+    List<String> publicationBlockers(long id, TourLanguage language, Copy copy,
+                                     Map<UUID, String> altTexts, Map<UUID, String> captions) {
+        ServiceTemplate template = templates.findById(id).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
+        var blockers = new LinkedHashSet<String>();
+        Copy canonical = copy.sanitized();
+        ImageMarkers.Parsed parsedDescription = null;
+        try {
+            parsedDescription = validateMarkers(canonical);
+        } catch (CatalogEditException invalidMarkers) {
+            blockers.add("editor.readiness.validMarkers");
+        }
+        if (parsedDescription != null) {
+            try {
+                missingPublicationFields(template, canonical).stream()
+                        .map(PublicationReadiness::fieldKey).forEach(blockers::add);
+            } catch (CatalogEditException invalidMarkers) {
+                blockers.add("editor.readiness.validMarkers");
+            }
+            try {
+                inlineImages.validateBody(SERVICE, id, language, parsedDescription.imageIds(), altTexts, captions, true,
+                        "description");
+            } catch (CatalogEditException error) {
+                blockers.add(error.code() == REQUIRED_FOR_PUBLICATION
+                        ? "editor.readiness.inlineAlt" : "editor.readiness.validMedia");
+            }
+        }
+        return List.copyOf(blockers);
     }
 
     @Transactional

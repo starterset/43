@@ -234,6 +234,10 @@ public class InlineImageService {
         return editorImages(MediaService.CoverOwner.ARTICLE, articleId, language, altOverrides, captionOverrides);
     }
 
+    public boolean hasMissingDetailCoverAltText(MediaService.CoverOwner owner, long ownerId, TourLanguage language) {
+        return media.hasMissingDetailCoverAltText(owner, ownerId, language);
+    }
+
     public static int confirmationPosition(List<String> positions, int index, int fallback) {
         if (index < positions.size()) {
             String position = positions.get(index);

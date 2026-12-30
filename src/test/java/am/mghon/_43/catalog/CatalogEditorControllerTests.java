@@ -315,6 +315,23 @@ class CatalogEditorControllerTests {
         assertThat(page.select(".staff-edition-tab[data-language=EN] [data-status=PUBLISHED]")).hasSize(1);
         assertThat(page.select(".staff-edition-tab[data-language=RU] [data-status=NEW]")).hasSize(1);
         assertThat(page.select(".staff-language-switch-live-effect")).hasSize(1);
+        assertThat(page.select(".staff-edition-action-bar .btn-primary[data-edition-action=save]")).hasSize(1);
+        assertThat(page.select(".staff-edition-action-bar .staff-readiness-ready")).hasSize(1);
+    }
+
+    @Test
+    void shouldRenderServerEvaluatedPublicationBlockersBesideStickyActions() throws Exception {
+        when(tours.publicationBlockers(eq(3L), eq(TourLanguage.EN), any(LanguageEditionCopy.class), anyMap(), anyMap()))
+                .thenReturn(List.of("editor.readiness.countries", "editor.readiness.itineraryReferences"));
+
+        var page = Jsoup.parse(mvc.perform(get(TRANSLATION).with(user("editor")).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+
+        assertThat(page.select(".staff-edition-action-bar [data-readiness-level=blocking] h3").text())
+                .isEqualTo("! Must fix");
+        assertThat(page.select(".staff-edition-action-bar [data-readiness-level=blocking] li").eachText())
+                .containsExactly("Choose at least one country.",
+                        "Fix itinerary replacement references using the matching activities.");
     }
 
     @ParameterizedTest
@@ -849,7 +866,25 @@ class CatalogEditorControllerTests {
                 .andExpect(status().isOk()).andExpect(content().string(containsString("Reload the page")));
         verify(tours).saveLanguageEdition(3, TourLanguage.EN, "old",
                 new LanguageEditionCopy("Unsaved copy", "", "", "", ""), Map.of(), Map.of(), null, Map.of());
+        verify(tours, atLeastOnce()).publicationBlockers(anyLong(), eq(TourLanguage.EN),
+                any(LanguageEditionCopy.class), anyMap(), anyMap());
         verifyNoMoreInteractions(tours);
+    }
+
+    @Test
+    void shouldSaveTheSubmittedTourCopyBeforePublishing() throws Exception {
+        String original = "a".repeat(64);
+        mvc.perform(submit(TRANSLATION + "/publish").param("revision", original)
+                        .param("title", "Submitted tour")
+                        .param("summary", "Submitted summary")
+                        .param("whomItSuits", "Families")
+                        .param("signatureExperience", "A lake picnic")
+                        .param("itinerary", "A two-day hiking trail"))
+                .andExpect(redirectedUrl(TRANSLATION));
+
+        verify(tours).saveAndPublishLanguageEdition(3, TourLanguage.EN, original,
+                new LanguageEditionCopy("Submitted tour", "Submitted summary", "Families",
+                        "A lake picnic", "A two-day hiking trail"), Map.of(), Map.of(), null, Map.of());
     }
 
     @Test

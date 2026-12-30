@@ -4,6 +4,7 @@ import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.foundation.LanguageEditionSummary;
 import am.mghon._43.foundation.LanguageEditionWorkbenchLabels;
+import am.mghon._43.foundation.PublicationReadiness;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.context.MessageSource;
@@ -113,9 +114,26 @@ class SitePageEditorController {
                            @Valid @ModelAttribute("form") LanguageEditionForm form, BindingResult binding,
                            @RequestParam(required = false) TourLanguage switchToLanguage,
                            Model model, HttpServletResponse response) {
+        return saveLanguageEdition(key, language, form, binding, switchToLanguage, model, response, false);
+    }
+
+    @PostMapping(value = LANGUAGE_EDITION_PATH + "/publish", params = "title")
+    String publishLanguageEdition(@PathVariable String key, @PathVariable TourLanguage language,
+                                  @Valid @ModelAttribute("form") LanguageEditionForm form, BindingResult binding,
+                                  Model model, HttpServletResponse response) {
+        return saveLanguageEdition(key, language, form, binding, null, model, response, true);
+    }
+
+    private String saveLanguageEdition(String key, TourLanguage language, LanguageEditionForm form,
+                                       BindingResult binding, TourLanguage switchToLanguage,
+                                       Model model, HttpServletResponse response, boolean publish) {
         if (!binding.hasErrors()) {
             try {
-                editor.saveLanguageEdition(key, language, form.revision(), form.copy(key));
+                if (publish) {
+                    editor.saveAndPublishLanguageEdition(key, language, form.revision(), form.copy(key));
+                } else {
+                    editor.saveLanguageEdition(key, language, form.revision(), form.copy(key));
+                }
                 return "redirect:" + languageEditionPath(key,
                         switchToLanguage == null ? language : switchToLanguage);
             } catch (CatalogEditException error) {
@@ -125,7 +143,7 @@ class SitePageEditorController {
         return languageEditionPage(key, language, model);
     }
 
-    @PostMapping(LANGUAGE_EDITION_PATH + "/{action:publish|withdraw}")
+    @PostMapping(value = LANGUAGE_EDITION_PATH + "/{action:publish|withdraw}", params = "!title")
     String transition(@PathVariable String key, @PathVariable TourLanguage language, @PathVariable String action,
                       @Valid @ModelAttribute("transition") Transition form, BindingResult binding,
                       Model model, HttpServletResponse response) {
@@ -147,11 +165,15 @@ class SitePageEditorController {
                 && model.getAttribute("transition") instanceof Transition transition) {
             revision = transition.revision();
         }
+        LanguageEditionForm form;
         if (!model.containsAttribute("form")) {
             var copy = current.map(LanguageEditionValues::copy)
                     .orElseGet(() -> new SitePageLanguageEdition.Copy(null, null, null, null, null, null));
-            model.addAttribute("form", new LanguageEditionForm(copy.title(), copy.curators(), copy.selection(), copy.intro(),
-                    copy.address(), copy.hours(), revision));
+            form = new LanguageEditionForm(copy.title(), copy.curators(), copy.selection(), copy.intro(),
+                    copy.address(), copy.hours(), revision);
+            model.addAttribute("form", form);
+        } else {
+            form = (LanguageEditionForm) model.getAttribute("form");
         }
         var editions = editor.languageEditionSummaries(key);
         model.addAttribute("sectionPath", ROOT);
@@ -171,6 +193,8 @@ class SitePageEditorController {
         model.addAttribute("path", languageEditionPath(key, language));
         model.addAttribute("translationStatus", current.map(LanguageEditionValues::status).orElse(null));
         model.addAttribute("currentRevision", revision);
+        model.addAttribute("publicationReadiness", new PublicationReadiness(
+                editor.publicationBlockers(key, form.copy(key)), List.of()));
         return "editor/language-edition";
     }
 

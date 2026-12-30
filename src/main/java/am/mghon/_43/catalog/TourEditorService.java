@@ -2,6 +2,7 @@ package am.mghon._43.catalog;
 
 import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.LanguageEditionSummary;
+import am.mghon._43.foundation.PublicationReadiness;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.inquiry.InquiryRepository;
 import am.mghon._43.media.*;
@@ -70,6 +71,10 @@ public class TourEditorService {
     }
 
     private static void validatePublication(TourTemplate template, LanguageEditionCopy copy) {
+        rejectMissingFields(missingPublicationFields(template, copy));
+    }
+
+    private static List<String> missingPublicationFields(TourTemplate template, LanguageEditionCopy copy) {
         List<String> missing = missingSharedFields(template, TemplateDetails.from(template), template.tags());
         if (copy.title().isBlank()) {
             missing.add("title");
@@ -86,7 +91,7 @@ public class TourEditorService {
         if (!ImageMarkers.parse(copy.itinerary(), "itinerary").hasActualText()) {
             missing.add("itinerary");
         }
-        rejectMissingFields(missing);
+        return missing;
     }
 
     private static List<String> missingSharedFields(TourTemplate template, TemplateDetails details, Set<Tag> assigned) {
@@ -237,6 +242,87 @@ public class TourEditorService {
                     normalizedBodyRevision, normalizedRevision, captionConflicts, submittedCaptions, captionChoices);
         }
         saveLanguageEditionLocked(template, templateId, language, currentLanguageEdition, copy, altTexts, captions);
+    }
+
+    @Transactional
+    void saveAndPublishLanguageEdition(long templateId, TourLanguage language, String original,
+                                       LanguageEditionCopy copy, Map<UUID, String> altTexts,
+                                       Map<UUID, String> submittedCaptions,
+                                       InlineCaptionConflicts.State captionConflicts, Map<UUID, String> captionChoices) {
+        TourTemplate template = lockTemplate(templateId);
+        Optional<TourLanguageEdition> current = languageEditions.findByTemplateIdAndLanguage(templateId, language);
+        var currentValues = current.map(LanguageEditionValues::from);
+        String currentRevision = languageEditionRevision(templateId, currentValues);
+        Map<UUID, String> captions = submittedCaptions;
+        if (captionConflicts == null) {
+            if (!EditorRevision.matches(original, currentRevision)) {
+                throw new CatalogEditException(STALE_EDIT);
+            }
+        } else {
+            String normalizedBodyRevision = media.bodyRevision(TOUR, templateId,
+                    inlineImages.captionOverrides(TOUR, templateId, captionConflicts, language));
+            String normalizedRevision = languageEditionRevision(templateId, currentValues, normalizedBodyRevision);
+            captions = inlineImages.resolveCaptionConflicts(TOUR, templateId, language, original, currentRevision,
+                    normalizedBodyRevision, normalizedRevision, captionConflicts, submittedCaptions, captionChoices);
+        }
+        TourLanguageEdition translation = current.orElseThrow(() -> new CatalogEditException(INVALID_TRANSITION));
+        if (translation.status() != DRAFT && translation.status() != WITHDRAWN) {
+            throw new CatalogEditException(INVALID_TRANSITION);
+        }
+
+        LanguageEditionCopy canonical = copy.sanitized();
+        var placements = validateMarkers(canonical);
+        var imageIds = new LinkedHashSet<UUID>();
+        placements.values().forEach(parsed -> imageIds.addAll(parsed.imageIds()));
+        validateItineraryReferences(templateId, translation.itinerary(), canonical.itinerary());
+        inlineImages.validateBody(TOUR, templateId, language, List.copyOf(imageIds), altTexts, captions, true,
+                "itinerary");
+        validatePublication(template, canonical);
+
+        translation.changeCopy(canonical.title(), canonical.summary(), canonical.whomItSuits(),
+                canonical.signatureExperience(), canonical.itinerary());
+        inlineImages.saveBodyText(TOUR, templateId, language, altTexts, captions, "itinerary");
+        translation.changeStatus(PUBLISHED);
+    }
+
+    @Transactional(readOnly = true)
+    List<String> publicationBlockers(long templateId, TourLanguage language, LanguageEditionCopy copy,
+                                     Map<UUID, String> altTexts, Map<UUID, String> captions) {
+        TourTemplate template = templates.findById(templateId).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
+        var blockers = new LinkedHashSet<String>();
+        LanguageEditionCopy canonical = copy.sanitized();
+        Map<String, ImageMarkers.Parsed> placements = Map.of();
+        try {
+            placements = validateMarkers(canonical);
+        } catch (CatalogEditException invalidMarkers) {
+            blockers.add("editor.readiness.validMarkers");
+        }
+        try {
+            missingPublicationFields(template, canonical).stream()
+                    .map(PublicationReadiness::fieldKey).forEach(blockers::add);
+        } catch (CatalogEditException invalidMarkers) {
+            blockers.add("editor.readiness.validMarkers");
+        }
+        var current = languageEditions.findByTemplateIdAndLanguage(templateId, language);
+        if (current.isPresent()) {
+            try {
+                validateItineraryReferences(templateId, current.orElseThrow().itinerary(), canonical.itinerary());
+            } catch (CatalogEditException error) {
+                if (error.code() == ITINERARY_REFERENCE) {
+                    blockers.add("editor.readiness.itineraryReferences");
+                }
+            }
+        }
+        var imageIds = new LinkedHashSet<UUID>();
+        placements.values().forEach(parsed -> imageIds.addAll(parsed.imageIds()));
+        try {
+            inlineImages.validateBody(TOUR, templateId, language, List.copyOf(imageIds), altTexts, captions, true,
+                    "itinerary");
+        } catch (CatalogEditException error) {
+            blockers.add(error.code() == REQUIRED_FOR_PUBLICATION
+                    ? "editor.readiness.inlineAlt" : "editor.readiness.validMedia");
+        }
+        return List.copyOf(blockers);
     }
 
     @Transactional

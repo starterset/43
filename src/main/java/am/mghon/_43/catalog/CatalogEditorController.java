@@ -4,6 +4,7 @@ import am.mghon._43.foundation.DeleteConfirmationForm;
 import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.LanguageEditionSummary;
 import am.mghon._43.foundation.LanguageEditionWorkbenchLabels;
+import am.mghon._43.foundation.PublicationReadiness;
 import am.mghon._43.media.*;
 import am.mghon._43.media.InlineImageService.GalleryAction;
 import jakarta.servlet.http.HttpServletResponse;
@@ -475,14 +476,34 @@ class CatalogEditorController {
                            @Valid @ModelAttribute("form") LanguageEditionForm form, BindingResult binding, Model model,
                            @RequestParam(required = false) TourLanguage switchToLanguage,
                            Principal principal, HttpSession session, HttpServletResponse response) {
+        return saveLanguageEdition(publicId, language, form, binding, model, switchToLanguage, principal, session,
+                response, false);
+    }
+
+    @PostMapping(value = "/tours/{publicId}/editions/{language}/publish", params = "title")
+    String publishLanguageEdition(@PathVariable UUID publicId, @PathVariable TourLanguage language,
+                                  @Valid @ModelAttribute("form") LanguageEditionForm form, BindingResult binding,
+                                  Model model, Principal principal, HttpSession session, HttpServletResponse response) {
+        return saveLanguageEdition(publicId, language, form, binding, model, null, principal, session, response, true);
+    }
+
+    private String saveLanguageEdition(UUID publicId, TourLanguage language, LanguageEditionForm form,
+                                       BindingResult binding, Model model, TourLanguage switchToLanguage,
+                                       Principal principal, HttpSession session, HttpServletResponse response,
+                                       boolean publish) {
         long id = queries.templateId(publicId);
         var current = queries.languageEdition(id, language);
         if (!binding.hasErrors()) {
             try {
                 var conflicts = captionConflicts.updateInput(session, principal.getName(), MediaService.CoverOwner.TOUR,
                         id, language, form.inlineCaptions(), form.captionConflictChoices());
-                tours.saveLanguageEdition(id, language, form.revision(), form.copy(), form.inlineAltTexts(),
-                        form.inlineCaptions(), conflicts, form.captionConflictChoices());
+                if (publish) {
+                    tours.saveAndPublishLanguageEdition(id, language, form.revision(), form.copy(),
+                            form.inlineAltTexts(), form.inlineCaptions(), conflicts, form.captionConflictChoices());
+                } else {
+                    tours.saveLanguageEdition(id, language, form.revision(), form.copy(), form.inlineAltTexts(),
+                            form.inlineCaptions(), conflicts, form.captionConflictChoices());
+                }
                 captionConflicts.clear(session, principal.getName(), MediaService.CoverOwner.TOUR, id, language);
                 return redirect(languageEditionPath(publicId,
                         switchToLanguage == null ? language : switchToLanguage));
@@ -641,7 +662,7 @@ class CatalogEditorController {
         return htmx ? page + " :: gallery" : page;
     }
 
-    @PostMapping("/tours/{publicId}/editions/{language}/{action:publish|withdraw}")
+    @PostMapping(value = "/tours/{publicId}/editions/{language}/{action:publish|withdraw}", params = "!title")
     String transition(@PathVariable UUID publicId, @PathVariable TourLanguage language, @PathVariable String action,
                       @Valid @ModelAttribute("transition") RevisionForm form, BindingResult binding,
                       Principal principal, HttpSession session, Model model) {
@@ -696,9 +717,11 @@ class CatalogEditorController {
         model.addAttribute("richTextCopy", richTextCopy);
         model.addAttribute("richTextFields", richTextCopy.keySet());
         model.addAttribute("inlineMarkerFields", List.of("signatureExperience", "itinerary"));
-        model.addAttribute("itinerarySwaps", options.list(id).stream()
+        var substitutions = options.list(id).stream()
                 .filter(option -> option.values().kind() == TourOption.Kind.SUBSTITUTION
                         && option.values().activityKey() != null)
+                .toList();
+        model.addAttribute("itinerarySwaps", substitutions.stream()
                 .map(option -> {
                     var values = option.values();
                     String label = option.label(language);
@@ -715,7 +738,54 @@ class CatalogEditorController {
                     id, language, revision, bodyRevision);
         }
         model.addAttribute("captionConflicts", state == null ? List.of() : state.conflicts().values());
+        var blockers = new LinkedHashSet<>(tours.publicationBlockers(id, language, copy,
+                form.inlineAltTexts(), form.inlineCaptions()));
+        if (hasUnresolvedCaptionConflicts(state, form.captionConflictChoices())) {
+            blockers.add("editor.readiness.captionConflicts");
+        }
+        var advisories = new LinkedHashSet<String>();
+        if (inlineImages.hasMissingDetailCoverAltText(MediaService.CoverOwner.TOUR, id, language)) {
+            advisories.add("editor.readiness.coverAlt");
+        }
+        Set<UUID> placedImages = placedImages(copy.signatureExperience(), copy.itinerary());
+        if (inlineImages.editorImages(MediaService.CoverOwner.TOUR, id, language,
+                form.inlineAltTexts(), form.inlineCaptions()).stream()
+                .anyMatch(image -> image.altMissing() && !placedImages.contains(image.publicId()))) {
+            advisories.add("editor.readiness.unplacedAlt");
+        }
+        Set<String> mappedActivities = substitutions.stream()
+                .map(option -> option.values().activityKey()).collect(java.util.stream.Collectors.toSet());
+        try {
+            if (TourItinerary.activities(copy.itinerary()).keySet().stream()
+                    .anyMatch(key -> !mappedActivities.contains(key))) {
+                advisories.add("editor.readiness.unmappedSwaps");
+            }
+        } catch (CatalogEditException invalidItinerary) {
+            blockers.add("editor.readiness.itineraryReferences");
+        }
+        model.addAttribute("publicationReadiness", new PublicationReadiness(List.copyOf(blockers),
+                List.copyOf(advisories)));
         return "editor/language-edition";
+    }
+
+    private static boolean hasUnresolvedCaptionConflicts(InlineCaptionConflicts.State state,
+                                                          Map<UUID, String> choices) {
+        return state != null && state.conflicts().values().stream().anyMatch(conflict -> {
+            String choice = choices == null ? conflict.choice() : choices.getOrDefault(conflict.imageId(), conflict.choice());
+            return choice == null || choice.isBlank();
+        });
+    }
+
+    private static Set<UUID> placedImages(String... fields) {
+        var imageIds = new HashSet<UUID>();
+        for (String field : fields) {
+            try {
+                imageIds.addAll(ImageMarkers.parse(field, "readiness").imageIds());
+            } catch (CatalogEditException ignored) {
+                continue;
+            }
+        }
+        return imageIds;
     }
 
     public record ItinerarySwap(String marker, String label) {

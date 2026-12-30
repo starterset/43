@@ -190,6 +190,30 @@ class SitePageStaffTests {
                 .andExpect(redirectedUrl(ROOT + "/about/editions/RU"));
     }
 
+    @Test
+    void shouldPublishTheSubmittedFixedPageCopyFromTheStickyActionBar() throws Exception {
+        mvc.perform(aboutCopy("editor", revision(ABOUT_COPY, "editor"), "Saved about"))
+                .andExpect(redirectedUrl(ABOUT_COPY));
+
+        var page = Jsoup.parse(html(mvc.perform(get(ABOUT_COPY).with(user("editor")).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn()));
+        assertThat(page.select("[data-staff-sticky-action-bar]")).hasSize(1);
+        assertThat(page.select("[data-edition-action=save].btn-primary")).hasSize(1);
+        assertThat(page.select("[data-edition-action=publish]").attr("formaction")).isEqualTo(ABOUT_COPY + "/publish");
+
+        mvc.perform(submit(ABOUT_COPY + "/publish", "editor", revision(ABOUT_COPY, "editor"))
+                        .param("title", "Published in one submission")
+                        .param("curators", "Submitted curators")
+                        .param("selection", "Submitted selection"))
+                .andExpect(redirectedUrl(ABOUT_COPY));
+
+        var published = editor.languageEdition(ABOUT, EN).orElseThrow();
+        assertThat(published.status()).isEqualTo(PUBLISHED);
+        assertThat(published.copy().title()).isEqualTo("Published in one submission");
+        mvc.perform(get("/about").param("lang", "en")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("Published in one submission")));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"hy", "en", "ru"})
     void shouldRenderSharedContactsInTheUnifiedWorkbenchWithoutJavaScript(String language) throws Exception {

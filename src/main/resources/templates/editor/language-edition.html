@@ -516,26 +516,54 @@
                 </div>
             </div>
         </section>
-        <button class="button-primary"
-                th:text="${translationStatus == null or translationStatus.name() == 'DRAFT'} ? #{editor.draft} : #{editor.save}"
-                type="submit"></button>
+        <div class="staff-edition-action-bar" data-staff-sticky-action-bar
+             th:attr="data-status=${translationStatus == null ? 'NEW' : translationStatus.name()}"
+             th:classappend="${reloadRequired == true} ? ' is-reload-required'">
+            <section aria-labelledby="publication-readiness-title" class="staff-publication-readiness">
+                <h2 id="publication-readiness-title" th:text="#{editor.readiness.title}"></h2>
+                <p class="staff-readiness-ready" role="status"
+                   th:if="${#lists.isEmpty(publicationReadiness.blockers())}"
+                   th:text="#{editor.readiness.ready}"></p>
+                <div class="staff-readiness-group staff-readiness-blockers" data-readiness-level="blocking"
+                     th:if="${!#lists.isEmpty(publicationReadiness.blockers())}">
+                    <h3><span aria-hidden="true">!</span> <span th:text="#{editor.readiness.blockers}"></span></h3>
+                    <ul>
+                        <li th:each="item : ${publicationReadiness.blockers()}" th:text="#{${item}}"></li>
+                    </ul>
+                </div>
+                <div class="staff-readiness-group staff-readiness-advisories" data-readiness-level="advisory"
+                     th:if="${!#lists.isEmpty(publicationReadiness.advisories())}">
+                    <h3><span aria-hidden="true">i</span> <span th:text="#{editor.readiness.advisories}"></span></h3>
+                    <ul>
+                        <li th:each="item : ${publicationReadiness.advisories()}" th:text="#{${item}}"></li>
+                    </ul>
+                </div>
+                <p class="staff-publication-live-effect"
+                   th:if="${translationStatus != null and translationStatus.name() == 'PUBLISHED'}"
+                   th:text="#{editor.languageEdition.switch.publishedEffect}"></p>
+            </section>
+            <div class="staff-edition-action-buttons">
+                <button class="button-primary btn-primary" data-edition-action="save"
+                        th:disabled="${reloadRequired == true}"
+                        th:text="${translationStatus != null and translationStatus.name() == 'PUBLISHED'} ? #{editor.saveLive} : (${translationStatus != null and translationStatus.name() == 'WITHDRAWN'} ? #{editor.savePrivate} : #{editor.draft})"
+                        type="submit"></button>
+                <button class="button-secondary" data-edition-action="publish"
+                        th:formaction="@{${path + '/publish'}}"
+                        th:if="${reloadRequired != true and translationStatus != null and (translationStatus.name() == 'DRAFT' or translationStatus.name() == 'WITHDRAWN')}"
+                        th:disabled="${reloadRequired == true}"
+                        th:text="${translationStatus.name() == 'WITHDRAWN'} ? #{editor.saveAndRepublish} : #{editor.saveAndPublish}"
+                        type="submit"></button>
+                <button class="btn-danger-outline" data-edition-action="withdraw"
+                        form="language-edition-withdraw-form"
+                        th:if="${reloadRequired != true and translationStatus != null and translationStatus.name() == 'PUBLISHED'}"
+                        th:disabled="${reloadRequired == true}"
+                        th:text="#{editor.withdraw}" type="submit"></button>
+            </div>
+        </div>
     </form>
-    <form class="space-y-2" method="post"
-          th:action="@{${path + '/publish'}}"
-          th:if="${reloadRequired != true and domainError != 'editor.error.STALE_EDIT' and translationStatus != null
-                  and (translationStatus.name() == 'DRAFT' or translationStatus.name() == 'WITHDRAWN')}">
-        <input data-gallery-transition-revision name="revision"
-               th:value="${galleryRequest == true ? form.revision : currentRevision}" type="hidden">
-        <p th:text="#{editor.publish.help}"></p>
-        <button class="button-secondary" th:text="#{editor.publish}" type="submit"></button>
-    </form>
-    <form class="space-y-2" method="post"
-          th:action="@{${path + '/withdraw'}}"
-          th:if="${reloadRequired != true and domainError != 'editor.error.STALE_EDIT' and translationStatus != null
-                  and translationStatus.name() == 'PUBLISHED'}">
-        <input data-gallery-transition-revision name="revision"
-               th:value="${galleryRequest == true ? form.revision : currentRevision}" type="hidden">
-        <button class="button-secondary" th:text="#{editor.withdraw}" type="submit"></button>
+    <form id="language-edition-withdraw-form" method="post" th:action="@{${path + '/withdraw'}}"
+          th:if="${reloadRequired != true and translationStatus != null and translationStatus.name() == 'PUBLISHED'}">
+        <input name="revision" th:value="${galleryRequest == true ? form.revision : currentRevision}" type="hidden">
     </form>
     <dialog aria-describedby="language-switch-description" aria-labelledby="language-switch-title"
             class="staff-language-switch-dialog" data-language-switch-dialog>

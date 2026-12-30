@@ -4,6 +4,7 @@ import am.mghon._43.catalog.CatalogEditException;
 import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.catalog.LanguageEditionStatus;
 import am.mghon._43.foundation.LanguageEditionSummary;
+import am.mghon._43.foundation.PublicationReadiness;
 import jakarta.mail.internet.AddressException;
 import jakarta.mail.internet.InternetAddress;
 import org.springframework.stereotype.Service;
@@ -12,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -60,6 +62,16 @@ public class SitePageEditorService {
     }
 
     private static void validatePublication(String key, SitePageLanguageEdition.Copy copy, SitePage.Contacts contacts) {
+        List<String> missing = missingPublicationFields(key, copy);
+        if (!missing.isEmpty()) {
+            throw new CatalogEditException(REQUIRED_FOR_PUBLICATION, missing);
+        }
+        if (CONTACTS.equals(key)) {
+            validateChannels(contacts);
+        }
+    }
+
+    private static List<String> missingPublicationFields(String key, SitePageLanguageEdition.Copy copy) {
         List<String> missing = new ArrayList<>();
         requireText(missing, "title", copy.title());
         if (CONTACTS.equals(key)) {
@@ -68,12 +80,7 @@ public class SitePageEditorService {
             requireText(missing, "curators", copy.curators());
             requireText(missing, "selection", copy.selection());
         }
-        if (!missing.isEmpty()) {
-            throw new CatalogEditException(REQUIRED_FOR_PUBLICATION, missing);
-        }
-        if (CONTACTS.equals(key)) {
-            validateChannels(contacts);
-        }
+        return missing;
     }
 
     private static void requireText(List<String> missing, String field, String value) {
@@ -173,6 +180,37 @@ public class SitePageEditorService {
             validatePublication(key, copy, page.contacts());
         }
         translation.changeCopy(copy);
+    }
+
+    @Transactional
+    void saveAndPublishLanguageEdition(String key, TourLanguage language, String original,
+                                       SitePageLanguageEdition.Copy copy) {
+        SitePage page = lockPage(key);
+        var current = languageEditions.findByPageKeyAndLanguage(key, language);
+        requireOriginal(original, languageEditionRevision(current.map(LanguageEditionValues::from)));
+        SitePageLanguageEdition translation = current.orElseThrow(() -> new CatalogEditException(INVALID_TRANSITION));
+        if (translation.status() != DRAFT && translation.status() != WITHDRAWN) {
+            throw new CatalogEditException(INVALID_TRANSITION);
+        }
+        validatePublication(key, copy, page.contacts());
+        translation.changeCopy(copy);
+        translation.changeStatus(PUBLISHED);
+    }
+
+    @Transactional(readOnly = true)
+    List<String> publicationBlockers(String key, SitePageLanguageEdition.Copy copy) {
+        SitePage page = pages.findById(key).orElseThrow(() -> new CatalogEditException(NOT_FOUND));
+        var blockers = new LinkedHashSet<String>();
+        missingPublicationFields(key, copy).stream().map(PublicationReadiness::fieldKey).forEach(blockers::add);
+        if (CONTACTS.equals(key)) {
+            try {
+                validateChannels(page.contacts());
+            } catch (CatalogEditException invalidChannels) {
+                blockers.add(invalidChannels.code() == REQUIRED_FOR_PUBLICATION
+                        ? "editor.readiness.contactChannels" : "editor.readiness.validChannels");
+            }
+        }
+        return List.copyOf(blockers);
     }
 
     @Transactional

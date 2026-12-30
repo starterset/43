@@ -5,6 +5,7 @@ import am.mghon._43.catalog.TourLanguage;
 import am.mghon._43.catalog.LanguageEditionStatus;
 import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.LanguageEditionSummary;
+import am.mghon._43.foundation.PublicationReadiness;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.media.*;
 import am.mghon._43.media.InlineImageService.GalleryAction;
@@ -139,6 +140,13 @@ public class BlogEditorService {
     }
 
     private static void validatePublication(BlogArticle article, Copy copy, boolean hasBodyText) {
+        List<String> missing = missingPublicationFields(article, copy, hasBodyText);
+        if (!missing.isEmpty()) {
+            throw new CatalogEditException(REQUIRED_FOR_PUBLICATION, missing);
+        }
+    }
+
+    private static List<String> missingPublicationFields(BlogArticle article, Copy copy, boolean hasBodyText) {
         List<String> missing = new ArrayList<>();
         if (article.articleDate() == null) {
             missing.add("articleDate");
@@ -152,9 +160,7 @@ public class BlogEditorService {
         if (!hasBodyText) {
             missing.add("body");
         }
-        if (!missing.isEmpty()) {
-            throw new CatalogEditException(REQUIRED_FOR_PUBLICATION, missing);
-        }
+        return missing;
     }
 
     private static boolean blank(String value) {
@@ -320,6 +326,80 @@ public class BlogEditorService {
         if (inlineImages != null) {
             inlineImages.saveArticleText(id, language, submittedAltTexts, captions);
         }
+    }
+
+    @Transactional
+    void saveAndPublishLanguageEdition(long id, TourLanguage language, String original, Copy copy,
+                                       Map<UUID, String> submittedAltTexts, Map<UUID, String> submittedCaptions,
+                                       InlineCaptionConflicts.State captionConflicts, Map<UUID, String> captionChoices) {
+        BlogArticle article = lockArticle(id);
+        var current = currentLanguageEdition(id, language);
+        String currentRevision = languageEditionRevision(id, current.map(LanguageEditionValues::from));
+        Map<UUID, String> captions = submittedCaptions;
+        if (captionConflicts == null) {
+            requireOriginal(original, currentRevision);
+        } else {
+            String normalizedBodyRevision = media.bodyRevision(ARTICLE, id,
+                    inlineImages.captionOverrides(ARTICLE, id, captionConflicts, language));
+            String normalizedRevision = languageEditionRevision(id, current.map(LanguageEditionValues::from),
+                    normalizedBodyRevision);
+            captions = inlineImages.resolveCaptionConflicts(ARTICLE, id, language, original, currentRevision,
+                    normalizedBodyRevision, normalizedRevision, captionConflicts, submittedCaptions, captionChoices);
+        }
+        BlogLanguageEdition translation = current.orElseThrow(() -> new CatalogEditException(INVALID_TRANSITION));
+        if (translation.status() != DRAFT && translation.status() != WITHDRAWN) {
+            throw new CatalogEditException(INVALID_TRANSITION);
+        }
+
+        Copy canonical = new Copy(copy.title(), copy.summary(), RichText.sanitize(copy.body()));
+        if (ImageMarkers.containsCandidate(canonical.title())) {
+            throw new CatalogEditException(INVALID_VALUE, "title");
+        }
+        if (ImageMarkers.containsCandidate(canonical.summary())) {
+            throw new CatalogEditException(INVALID_VALUE, "summary");
+        }
+        var parsedBody = ImageMarkers.parse(canonical.body(), "body");
+        if (inlineImages != null) {
+            inlineImages.validateArticleBody(id, language, parsedBody.imageIds(), submittedAltTexts, captions, true);
+        }
+        validatePublication(article, canonical, parsedBody.hasActualText());
+
+        translation.changeCopy(canonical.title(), canonical.summary(), canonical.body());
+        if (inlineImages != null) {
+            inlineImages.saveArticleText(id, language, submittedAltTexts, captions);
+        }
+        translation.changeStatus(PUBLISHED);
+    }
+
+    @Transactional(readOnly = true)
+    List<String> publicationBlockers(long id, TourLanguage language, Copy copy,
+                                     Map<UUID, String> submittedAltTexts, Map<UUID, String> submittedCaptions) {
+        BlogArticle article = article(id);
+        var blockers = new LinkedHashSet<String>();
+        Copy canonical = new Copy(copy.title(), copy.summary(), RichText.sanitize(copy.body()));
+        ImageMarkers.Parsed parsedBody = null;
+        if (ImageMarkers.containsCandidate(canonical.title()) || ImageMarkers.containsCandidate(canonical.summary())) {
+            blockers.add("editor.readiness.validMarkers");
+        }
+        try {
+            parsedBody = ImageMarkers.parse(canonical.body(), "body");
+        } catch (CatalogEditException invalidMarkers) {
+            blockers.add("editor.readiness.validMarkers");
+        }
+        if (parsedBody != null) {
+            missingPublicationFields(article, canonical, parsedBody.hasActualText()).stream()
+                    .map(PublicationReadiness::fieldKey).forEach(blockers::add);
+            if (inlineImages != null) {
+                try {
+                    inlineImages.validateArticleBody(id, language, parsedBody.imageIds(), submittedAltTexts,
+                            submittedCaptions, true);
+                } catch (CatalogEditException error) {
+                    blockers.add(error.code() == REQUIRED_FOR_PUBLICATION
+                            ? "editor.readiness.inlineAlt" : "editor.readiness.validMedia");
+                }
+            }
+        }
+        return List.copyOf(blockers);
     }
 
     @Transactional

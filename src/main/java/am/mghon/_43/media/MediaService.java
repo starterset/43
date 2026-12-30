@@ -440,6 +440,14 @@ public class MediaService {
                 image.id, image.displayOrder, image.role, image.sourceSha256, image.modifiedAt, allVariants, localized)));
     }
 
+    public boolean hasMissingDetailCoverAltText(CoverOwner owner, long id, TourLanguage language) {
+        return coverImage(owner, id)
+                .filter(image -> variants.findVariants(image.id).stream()
+                        .anyMatch(variant -> variant.kind() == MediaVariantKind.DETAIL))
+                .map(image -> !ImageMarkers.hasVisibleText(altText(image.id, language)))
+                .orElse(false);
+    }
+
     @Transactional(propagation = Propagation.MANDATORY)
     public void changeCover(CoverOwner owner, long id, List<TourLanguage> published, CoverChange change) {
         if (change.approved() == null && !change.remove()) {

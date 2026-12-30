@@ -1427,6 +1427,27 @@ class BlogControllerTests {
         assertVisibility(id);
     }
 
+    @Test
+    void shouldPublishTheSubmittedArticleCopyInOneSubmission() throws Exception {
+        long id = articles.save(new BlogArticle(DATE)).id();
+        String path = languageEditionPath(id, "EN");
+        saveCompleteCopy(path, revision(path), "Saved draft");
+        String original = revision(path);
+
+        mvc.perform(submit(path + "/publish").param("revision", original)
+                        .param("title", "Submitted title")
+                        .param("summary", "Submitted summary")
+                        .param("body", "Submitted body"))
+                .andExpect(redirectedUrl(path));
+
+        assertThat(translations.findByArticleIdAndLanguage(id, EN).orElseThrow())
+                .extracting(BlogLanguageEdition::title, BlogLanguageEdition::summary, BlogLanguageEdition::body)
+                .containsExactly("Submitted title", "Submitted summary", "Submitted body");
+        mvc.perform(get(publicPath(id)).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Submitted body")));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"2030-01-03", "", "invalid"})
     void shouldPreserveTheSubmittedDateWhenASharedEditIsStale(String losingDate) throws Exception {

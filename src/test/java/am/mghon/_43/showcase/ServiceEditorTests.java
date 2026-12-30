@@ -200,6 +200,30 @@ class ServiceEditorTests {
     }
 
     @Test
+    void shouldSaveTheSubmittedServiceCopyBeforePublishing() throws Exception {
+        String shared = createService("editor");
+        String path = shared + "/editions/EN";
+        saveCompleteCopy(path, "Saved service", "editor");
+        String original = revision(path);
+
+        mvc.perform(submit(path + "/publish", "editor").param("revision", original)
+                        .param("title", "Submitted service")
+                        .param("summary", "Submitted summary")
+                        .param("description", "Submitted description")
+                        .param("callToAction", "Request a callback"))
+                .andExpect(redirectedUrl(path));
+
+        var published = editor.languageEdition(id(shared), EN).orElseThrow();
+        assertThat(published.status()).isEqualTo(PUBLISHED);
+        assertThat(published.copy().title()).isEqualTo("Submitted service");
+        assertThat(published.copy().summary()).isEqualTo("Submitted summary");
+        assertThat(published.copy().description()).isEqualTo("Submitted description");
+        mvc.perform(get("/services/" + publicId(shared)).param("lang", "en"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Submitted service")));
+    }
+
+    @Test
     void shouldCreatePublishAndEditWithAnIncompleteSiblingThenWithdrawAndRepublishAtTheSameId() throws Exception {
         String shared = createService("both");
         UUID publicId = publicId(shared);

@@ -6,6 +6,7 @@ import am.mghon._43.foundation.DeleteConfirmationForm;
 import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.LanguageEditionSummary;
 import am.mghon._43.foundation.LanguageEditionWorkbenchLabels;
+import am.mghon._43.foundation.PublicationReadiness;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.media.*;
 import am.mghon._43.media.InlineImageService.GalleryAction;
@@ -226,6 +227,21 @@ class ServiceEditorController {
                            @Valid @ModelAttribute("form") LanguageEditionForm form, BindingResult binding,
                            @RequestParam(required = false) TourLanguage switchToLanguage,
                            Principal principal, HttpSession session, Model model, HttpServletResponse response) {
+        return saveLanguageEdition(reference, language, form, binding, switchToLanguage, principal, session, model,
+                response, false);
+    }
+
+    @PostMapping(value = LANGUAGE_EDITION_PATH + "/publish", params = "title")
+    String publishLanguageEdition(@PathVariable("id") String reference, @PathVariable TourLanguage language,
+                                  @Valid @ModelAttribute("form") LanguageEditionForm form, BindingResult binding,
+                                  Principal principal, HttpSession session, Model model, HttpServletResponse response) {
+        return saveLanguageEdition(reference, language, form, binding, null, principal, session, model, response, true);
+    }
+
+    private String saveLanguageEdition(String reference, TourLanguage language, LanguageEditionForm form,
+                                       BindingResult binding, TourLanguage switchToLanguage, Principal principal,
+                                       HttpSession session, Model model, HttpServletResponse response,
+                                       boolean publish) {
         UUID publicId = parsePublicId(reference);
         var template = editor.template(publicId);
         long id = template.id();
@@ -233,8 +249,13 @@ class ServiceEditorController {
             try {
                 var conflicts = captionConflicts.updateInput(session, principal.getName(), MediaService.CoverOwner.SERVICE,
                         id, language, form.inlineCaptions(), form.captionConflictChoices());
-                editor.saveLanguageEdition(id, language, form.revision(), form.copy(),
-                        form.inlineAltTexts(), form.inlineCaptions(), conflicts, form.captionConflictChoices());
+                if (publish) {
+                    editor.saveAndPublishLanguageEdition(id, language, form.revision(), form.copy(),
+                            form.inlineAltTexts(), form.inlineCaptions(), conflicts, form.captionConflictChoices());
+                } else {
+                    editor.saveLanguageEdition(id, language, form.revision(), form.copy(),
+                            form.inlineAltTexts(), form.inlineCaptions(), conflicts, form.captionConflictChoices());
+                }
                 captionConflicts.clear(session, principal.getName(), MediaService.CoverOwner.SERVICE, id, language);
                 return "redirect:" + languageEditionPath(publicId,
                         switchToLanguage == null ? language : switchToLanguage);
@@ -391,7 +412,7 @@ class ServiceEditorController {
         return htmx ? page + " :: gallery" : page;
     }
 
-    @PostMapping(LANGUAGE_EDITION_PATH + "/{action:publish|withdraw}")
+    @PostMapping(value = LANGUAGE_EDITION_PATH + "/{action:publish|withdraw}", params = "!title")
     String transition(@PathVariable("id") String reference, @PathVariable TourLanguage language,
                       @PathVariable String action,
                       @Valid @ModelAttribute("transition") Transition form, BindingResult binding,
@@ -496,7 +517,44 @@ class ServiceEditorController {
                     id, language, revision, bodyRevision);
         }
         model.addAttribute("captionConflicts", state == null ? List.of() : state.conflicts().values());
+        var blockers = new LinkedHashSet<>(editor.publicationBlockers(id, language, form.copy(),
+                form.inlineAltTexts(), form.inlineCaptions()));
+        if (hasUnresolvedCaptionConflicts(state, form.captionConflictChoices())) {
+            blockers.add("editor.readiness.captionConflicts");
+        }
+        var advisories = new LinkedHashSet<String>();
+        if (inlineImages.hasMissingDetailCoverAltText(MediaService.CoverOwner.SERVICE, id, language)) {
+            advisories.add("editor.readiness.coverAlt");
+        }
+        Set<UUID> placedImages = placedImages(form.description());
+        if (inlineImages.editorImages(MediaService.CoverOwner.SERVICE, id, language,
+                form.inlineAltTexts(), form.inlineCaptions()).stream()
+                .anyMatch(image -> image.altMissing() && !placedImages.contains(image.publicId()))) {
+            advisories.add("editor.readiness.unplacedAlt");
+        }
+        model.addAttribute("publicationReadiness", new PublicationReadiness(List.copyOf(blockers),
+                List.copyOf(advisories)));
         return "editor/language-edition";
+    }
+
+    private static boolean hasUnresolvedCaptionConflicts(InlineCaptionConflicts.State state,
+                                                          Map<UUID, String> choices) {
+        return state != null && state.conflicts().values().stream().anyMatch(conflict -> {
+            String choice = choices == null ? conflict.choice() : choices.getOrDefault(conflict.imageId(), conflict.choice());
+            return choice == null || choice.isBlank();
+        });
+    }
+
+    private static Set<UUID> placedImages(String... fields) {
+        var imageIds = new HashSet<UUID>();
+        for (String field : fields) {
+            try {
+                imageIds.addAll(ImageMarkers.parse(field, "readiness").imageIds());
+            } catch (CatalogEditException ignored) {
+                continue;
+            }
+        }
+        return imageIds;
     }
 
     @ExceptionHandler(CatalogEditException.class)

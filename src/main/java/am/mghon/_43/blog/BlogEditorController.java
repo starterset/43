@@ -6,6 +6,7 @@ import am.mghon._43.foundation.DeleteConfirmationForm;
 import am.mghon._43.foundation.EditorRevision;
 import am.mghon._43.foundation.LanguageEditionSummary;
 import am.mghon._43.foundation.LanguageEditionWorkbenchLabels;
+import am.mghon._43.foundation.PublicationReadiness;
 import am.mghon._43.foundation.RichText;
 import am.mghon._43.media.*;
 import am.mghon._43.media.InlineImageService.GalleryAction;
@@ -228,13 +229,33 @@ class BlogEditorController {
                            @Valid @ModelAttribute("form") LanguageEditionForm form, BindingResult binding,
                            @RequestParam(required = false) TourLanguage switchToLanguage,
                            Principal principal, HttpSession session, Model model, HttpServletResponse response) {
+        return saveLanguageEdition(publicId, language, form, binding, switchToLanguage, principal, session, model,
+                response, false);
+    }
+
+    @PostMapping(value = LANGUAGE_EDITION_PATH + "/publish", params = "title")
+    String publishLanguageEdition(@PathVariable UUID publicId, @PathVariable TourLanguage language,
+                                  @Valid @ModelAttribute("form") LanguageEditionForm form, BindingResult binding,
+                                  Principal principal, HttpSession session, Model model, HttpServletResponse response) {
+        return saveLanguageEdition(publicId, language, form, binding, null, principal, session, model, response, true);
+    }
+
+    private String saveLanguageEdition(UUID publicId, TourLanguage language, LanguageEditionForm form,
+                                       BindingResult binding, TourLanguage switchToLanguage, Principal principal,
+                                       HttpSession session, Model model, HttpServletResponse response,
+                                       boolean publish) {
         long id = editor.internalId(publicId);
         if (!binding.hasErrors()) {
             try {
                 var conflicts = captionConflicts.updateInput(session, principal.getName(), MediaService.CoverOwner.ARTICLE,
                         id, language, form.inlineCaptions(), form.captionConflictChoices());
-                editor.saveLanguageEdition(id, language, form.revision(), form.copy(), form.inlineAltTexts(),
-                        form.inlineCaptions(), conflicts, form.captionConflictChoices());
+                if (publish) {
+                    editor.saveAndPublishLanguageEdition(id, language, form.revision(), form.copy(),
+                            form.inlineAltTexts(), form.inlineCaptions(), conflicts, form.captionConflictChoices());
+                } else {
+                    editor.saveLanguageEdition(id, language, form.revision(), form.copy(), form.inlineAltTexts(),
+                            form.inlineCaptions(), conflicts, form.captionConflictChoices());
+                }
                 captionConflicts.clear(session, principal.getName(), MediaService.CoverOwner.ARTICLE, id, language);
                 return "redirect:" + languageEditionPath(id,
                         switchToLanguage == null ? language : switchToLanguage);
@@ -452,7 +473,7 @@ class BlogEditorController {
         return htmx ? page + " :: gallery" : page;
     }
 
-    @PostMapping(LANGUAGE_EDITION_PATH + "/{action:publish|withdraw}")
+    @PostMapping(value = LANGUAGE_EDITION_PATH + "/{action:publish|withdraw}", params = "!title")
     String transition(@PathVariable UUID publicId, @PathVariable TourLanguage language, @PathVariable String action,
                       @Valid @ModelAttribute("transition") Transition form, BindingResult binding,
                       Principal principal, HttpSession session, Model model, HttpServletResponse response) {
@@ -553,9 +574,45 @@ class BlogEditorController {
                     id, language, revision, currentBodyRevision);
         }
         model.addAttribute("captionConflicts", state == null ? List.of() : state.conflicts().values());
+        var blockers = new LinkedHashSet<>(editor.publicationBlockers(id, language, imageForm.copy(),
+                imageForm.inlineAltTexts(), imageForm.inlineCaptions()));
+        if (hasUnresolvedCaptionConflicts(state, imageForm.captionConflictChoices())) {
+            blockers.add("editor.readiness.captionConflicts");
+        }
+        var advisories = new LinkedHashSet<String>();
+        if (inlineImages.hasMissingDetailCoverAltText(MediaService.CoverOwner.ARTICLE, id, language)) {
+            advisories.add("editor.readiness.coverAlt");
+        }
+        Set<UUID> placedImages = placedImages(imageForm.body());
+        if (inlineImages.editorImages(id, language, imageForm.inlineAltTexts(), imageForm.inlineCaptions()).stream()
+                .anyMatch(image -> image.altMissing() && !placedImages.contains(image.publicId()))) {
+            advisories.add("editor.readiness.unplacedAlt");
+        }
+        model.addAttribute("publicationReadiness", new PublicationReadiness(List.copyOf(blockers),
+                List.copyOf(advisories)));
         model.addAttribute("translationStatus", current.map(LanguageEditionValues::status).orElse(null));
         model.addAttribute("currentRevision", revision);
         return "editor/language-edition";
+    }
+
+    private static boolean hasUnresolvedCaptionConflicts(InlineCaptionConflicts.State state,
+                                                          Map<UUID, String> choices) {
+        return state != null && state.conflicts().values().stream().anyMatch(conflict -> {
+            String choice = choices == null ? conflict.choice() : choices.getOrDefault(conflict.imageId(), conflict.choice());
+            return choice == null || choice.isBlank();
+        });
+    }
+
+    private static Set<UUID> placedImages(String... fields) {
+        var imageIds = new HashSet<UUID>();
+        for (String field : fields) {
+            try {
+                imageIds.addAll(ImageMarkers.parse(field, "readiness").imageIds());
+            } catch (CatalogEditException ignored) {
+                continue;
+            }
+        }
+        return imageIds;
     }
 
     @ExceptionHandler(CatalogEditException.class)

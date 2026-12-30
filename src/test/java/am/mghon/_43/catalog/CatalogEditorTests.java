@@ -133,6 +133,40 @@ class CatalogEditorTests {
     }
 
     @Test
+    void shouldSaveSubmittedTourCopyBeforePublishing() {
+        long templateId = readyTemplate();
+        var draft = editor.saveLanguageEdition(templateId, EN, Optional.empty(), COPY);
+        var submitted = new LanguageEditionCopy("Submitted tour", "Submitted summary", "Families",
+                "A lake picnic", "A two-day hiking trail");
+
+        editor.saveAndPublishLanguageEdition(templateId, EN,
+                editor.languageEditionRevision(templateId, Optional.of(draft)), submitted,
+                Map.of(), Map.of(), null, Map.of());
+
+        var published = translations.findByTemplateIdAndLanguage(templateId, EN)
+                .map(LanguageEditionValues::from).orElseThrow();
+        assertThat(published.status()).isEqualTo(PUBLISHED);
+        assertThat(published.copy()).isEqualTo(submitted);
+    }
+
+    @Test
+    void shouldKeepTourDraftUnchangedWhenSubmittedCopyCannotPublish() {
+        long templateId = readyTemplate();
+        var submitted = new LanguageEditionCopy("Saved tour", "Saved summary", "Families",
+                "A lake picnic", "A two-day hiking trail");
+        var draft = editor.saveLanguageEdition(templateId, EN, Optional.empty(), submitted);
+        var incomplete = new LanguageEditionCopy("Unpublished replacement", "", "Families",
+                "A lake picnic", "A two-day hiking trail");
+        assertEditError(REQUIRED_FOR_PUBLICATION, () -> editor.saveAndPublishLanguageEdition(templateId, EN,
+                editor.languageEditionRevision(templateId, Optional.of(draft)), incomplete,
+                Map.of(), Map.of(), null, Map.of()), "summary");
+        var unchanged = translations.findByTemplateIdAndLanguage(templateId, EN)
+                .map(LanguageEditionValues::from).orElseThrow();
+        assertThat(unchanged.status()).isEqualTo(DRAFT);
+        assertThat(unchanged.copy()).isEqualTo(submitted);
+    }
+
+    @Test
     void shouldRejectPublishingNullEmptyAndWhitespaceCopy() {
         long templateId = readyTemplate();
         var incomplete = new LanguageEditionCopy(null, "", "  ", "\t\n", " \n ");

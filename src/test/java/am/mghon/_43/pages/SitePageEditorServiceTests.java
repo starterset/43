@@ -104,6 +104,28 @@ class SitePageEditorServiceTests {
         assertThat(published.copy()).isEqualTo(VALID.forPage(key));
     }
 
+    @Test
+    void shouldSaveSubmittedFixedPageCopyBeforePublishing() {
+        var translation = languageEdition(ABOUT, DRAFT, VALID.about());
+        var submitted = new SitePageLanguageEdition.Copy("Submitted about", "New curators", "New selection",
+                null, null, null);
+
+        editor.saveAndPublishLanguageEdition(ABOUT, EN, original(ABOUT), submitted);
+
+        assertThat(translation.status()).isEqualTo(PUBLISHED);
+        assertThat(translation.copy()).isEqualTo(submitted);
+    }
+
+    @Test
+    void shouldKeepFixedPageDraftUnchangedWhenSubmittedCopyCannotPublish() {
+        var draft = languageEdition(ABOUT, DRAFT, VALID.about());
+        var incomplete = new SitePageLanguageEdition.Copy("Incomplete replacement", "", "Selection", null, null, null);
+        assertThatThrownBy(() -> editor.saveAndPublishLanguageEdition(ABOUT, EN, original(ABOUT), incomplete))
+                .hasMessage("REQUIRED_FOR_PUBLICATION");
+        assertThat(draft.status()).isEqualTo(DRAFT);
+        assertThat(draft.copy()).isEqualTo(VALID.about());
+    }
+
     @ParameterizedTest
     @MethodSource("validChannels")
     void shouldPublishContactsWithAnyOneValidChannel(SitePage.Contacts channels) {
