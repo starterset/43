@@ -313,7 +313,9 @@ class BlogEditorController {
     String replaceBodyImage(@PathVariable UUID publicId, @PathVariable TourLanguage language, @PathVariable UUID imageId,
                             @Valid @ModelAttribute("form") LanguageEditionForm form, BindingResult binding,
                             @Valid @ModelAttribute("bodyReplacement") BodyReplacementForm replacement,
-                            BindingResult replacementBinding, Principal principal, HttpSession session,
+                            BindingResult replacementBinding,
+                            @RequestParam MultiValueMap<String, MultipartFile> bodyReplacementFiles,
+                            Principal principal, HttpSession session,
                             Model model, HttpServletResponse response) {
         long id = editor.internalId(publicId);
         response.setHeader("Cache-Control", "private, no-store");
@@ -324,11 +326,12 @@ class BlogEditorController {
         }
         try {
             var preview = inlineImages.reviewBodyReplacement(MediaService.CoverOwner.ARTICLE, id, imageId,
-                    replacement, principal.getName(), form.revision(),
+                    replacement, bodyReplacementFiles.getFirst("bodyReplacementFiles[" + imageId + "]"),
+                    principal.getName(), form.revision(),
                     Arrays.asList(form.title(), form.summary(), form.body(), form.inlineAltTexts(),
                             form.inlineCaptions(), form.captionConflictChoices()), editor.publishedBodyFields(id));
             if (preview.cancelled()) {
-                model.addAttribute("bodyReplacement", new BodyReplacementForm(null, null, "preview", Map.of()));
+                model.addAttribute("bodyReplacement", new BodyReplacementForm(null, "preview", Map.of()));
                 model.addAttribute("bodyReplacementImageId", null);
                 model.addAttribute("bodyReplacementLanguages", List.of());
                 model.addAttribute("bodyReplacementPreviewUrl", null);
@@ -339,7 +342,7 @@ class BlogEditorController {
                         preview.review() == null ? null : preview.review().previewUrl());
                 model.addAttribute("bodyReplacementError", preview.errorKey());
                 model.addAttribute("bodyReplacementDuplicateImageId", preview.duplicateImageId());
-                model.addAttribute("bodyReplacement", new BodyReplacementForm(null,
+                model.addAttribute("bodyReplacement", new BodyReplacementForm(
                         preview.review() == null ? null : preview.review().token(), "confirm",
                         replacement.bodyReplacementReview()));
                 if ("confirm".equals(replacement.bodyReplacementAction())
@@ -365,7 +368,7 @@ class BlogEditorController {
                     model.addAttribute("form", new LanguageEditionForm(form.title(), form.summary(), form.body(),
                             savedRevision, form.inlineAltTexts(), form.inlineCaptions(),
                             form.captionConflictChoices()));
-                    model.addAttribute("bodyReplacement", new BodyReplacementForm(null, null, "preview", Map.of()));
+                    model.addAttribute("bodyReplacement", new BodyReplacementForm(null, "preview", Map.of()));
                     model.addAttribute("bodyReplacementImageId", null);
                     model.addAttribute("bodyReplacementLanguages", List.of());
                     model.addAttribute("bodyReplacementPreviewUrl", null);
@@ -603,7 +606,7 @@ class BlogEditorController {
         model.addAttribute("inlineImagePath", languageEditionPath(id, language) + "/inline-image");
         model.addAttribute("bodyReplacementPath", languageEditionPath(id, language) + "/media");
         if (!model.containsAttribute("bodyReplacement")) {
-            model.addAttribute("bodyReplacement", new BodyReplacementForm(null, null, "preview", Map.of()));
+            model.addAttribute("bodyReplacement", new BodyReplacementForm(null, "preview", Map.of()));
         }
         var imageForm = (LanguageEditionForm) model.getAttribute("form");
         model.addAttribute("inlineImages", inlineImages.editorImages(id, language, imageForm.inlineAltTexts(),

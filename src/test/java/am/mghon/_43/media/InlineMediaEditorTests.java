@@ -167,6 +167,69 @@ class InlineMediaEditorTests {
     }
 
     @Test
+    void shouldRenderEachReplacementInputInsideItsGalleryCard() throws Exception {
+        Fixture fixture = createPublishedFixture();
+        var page = Jsoup.parse(mvc.perform(get(fixture.english()).with(user(EDITOR)).locale(Locale.ENGLISH)
+                        .cookie(new Cookie("language", "en")).session(session))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+
+        var gallery = page.selectFirst("#inline-gallery");
+        assertThat(gallery).isNotNull();
+        var uploadPanel = gallery.selectFirst("[data-inline-upload-panel]");
+        var firstCard = gallery.selectFirst(".gallery-item-card");
+        assertThat(uploadPanel).isNotNull();
+        assertThat(firstCard).isNotNull();
+        assertThat(gallery.children().indexOf(uploadPanel)).isLessThan(gallery.children().indexOf(firstCard));
+        assertThat(page.select("#bodyReplacementFile")).isEmpty();
+
+        for (long imageId : fixture.imageIds()) {
+            String publicId = imagePublicId(imageId).toString();
+            var card = page.selectFirst(".gallery-item-card[data-image-id='" + publicId + "']");
+            assertThat(card).isNotNull();
+            assertThat(card.select("input[type=file][name='bodyReplacementFiles[" + publicId + "]']"))
+                    .hasSize(1);
+        }
+        assertThat(page.select("button:not([type])")).isEmpty();
+        List<String> ids = page.select("[id]").eachAttr("id");
+        assertThat(new HashSet<>(ids)).hasSize(ids.size());
+    }
+
+    @Test
+    void shouldReplaceTheImageSelectedByItsCardInAMultiImageGallery() throws Exception {
+        Fixture fixture = createPublishedFixture();
+        long firstImageId = fixture.imageIds().getFirst();
+        long targetImageId = fixture.imageIds().getLast();
+        String firstDigest = media.articleBodyImages(fixture.articleId(), TourLanguage.EN).getFirst().sourceDigest();
+        String targetDigest = media.articleBodyImages(fixture.articleId(), TourLanguage.EN).getLast().sourceDigest();
+
+        var previewRequest = replacementRequest(fixture, targetImageId, revision(fixture.english()), Color.BLUE,
+                "preview", null, pendingCaptions(fixture.imageIds()), Map.of(), session);
+        previewRequest.file(replacementFile("untargeted.png", Color.MAGENTA,
+                "bodyReplacementFiles[" + imagePublicId(firstImageId) + "]"));
+        var preview = mvc.perform(previewRequest)
+                .andExpect(status().isOk()).andReturn();
+        var previewPage = Jsoup.parse(preview.getResponse().getContentAsString());
+        String confirmation = previewPage.select("input[name=bodyReplacementConfirmation]").val();
+        Map<TourLanguage, ReviewInput> review = Map.of(
+                TourLanguage.EN, new ReviewInput(
+                        previewPage.select("input[name='bodyReplacementReview[EN].altText']").val(),
+                        previewPage.select("input[name='bodyReplacementReview[EN].caption']").val(), true),
+                TourLanguage.HY, new ReviewInput(
+                        previewPage.select("input[name='bodyReplacementReview[HY].altText']").val(),
+                        previewPage.select("input[name='bodyReplacementReview[HY].caption']").val(), true));
+
+        mvc.perform(replacementRequest(fixture, targetImageId, revision(fixture.english()), Color.BLUE,
+                        "confirm", confirmation, pendingCaptions(fixture.imageIds()), review, session))
+                .andExpect(status().isOk());
+
+        var images = media.articleBodyImages(fixture.articleId(), TourLanguage.EN);
+        assertThat(images.getFirst().imageId()).isEqualTo(firstImageId);
+        assertThat(images.getFirst().sourceDigest()).isEqualTo(firstDigest);
+        assertThat(images.getLast().imageId()).isEqualTo(targetImageId);
+        assertThat(images.getLast().sourceDigest()).isNotEqualTo(targetDigest);
+    }
+
+    @Test
     void shouldConfirmReplacementAfterAcknowledgingDisplayedReview() throws Exception {
         Fixture fixture = createPublishedFixture();
         long imageId = fixture.imageIds().getFirst();
@@ -254,6 +317,8 @@ class InlineMediaEditorTests {
         assertThat(confirmedPage.select("input[name='inlineCaptions[" + imagePublicId(imageId) + "]']").val())
                 .isEqualTo(pendingCaptions.get(imageId));
         assertThat(confirmedPage.select("[data-caption-conflict]")).hasSize(1);
+        assertThat(confirmedPage.select("[data-caption-conflict] img[width=48][height=48]"))
+                .hasSize(1);
 
         var englishImages = media.articleBodyImages(fixture.articleId(), TourLanguage.EN);
         var armenianImages = media.articleBodyImages(fixture.articleId(), TourLanguage.HY);
@@ -442,7 +507,8 @@ class InlineMediaEditorTests {
                 .map(id -> "<p>[image:" + imagePublicId(id) + "]</p>")
                 .collect(java.util.stream.Collectors.joining());
         var request = multipart(fixture.english() + "/media/" + imagePublicId(imageId) + "/replace")
-                .file(replacementFile("replacement.png", color)).param("revision", revision)
+                .file(replacementFile("replacement.png", color,
+                        "bodyReplacementFiles[" + imagePublicId(imageId) + "]")).param("revision", revision)
                 .param("title", "English story").param("summary", "English story summary")
                 .param("body", body).param("bodyReplacementAction", action)
                 .with(user(EDITOR)).with(csrf()).locale(Locale.ENGLISH).cookie(new Cookie("language", "en"))

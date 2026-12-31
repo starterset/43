@@ -5,13 +5,11 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
-import org.springframework.web.multipart.MultipartFile;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 public record BodyReplacementForm(
-        MultipartFile bodyReplacementFile,
         String bodyReplacementConfirmation,
         @NotBlank(message = "{editor.validation.required}")
         @Pattern(regexp = "preview|confirm|cancel", message = "{editor.validation.invalid}")

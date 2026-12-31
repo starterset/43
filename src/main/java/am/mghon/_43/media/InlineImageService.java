@@ -59,8 +59,9 @@ public class InlineImageService {
     }
 
     public BodyReplacementPreview reviewBodyReplacement(MediaService.CoverOwner owner, long ownerId, UUID publicId,
-                                                        BodyReplacementForm form, String editor, String revision,
-                                                        Object formValues, List<GalleryField> publishedFields) {
+                                                        BodyReplacementForm form, MultipartFile replacementFile,
+                                                        String editor, String revision, Object formValues,
+                                                        List<GalleryField> publishedFields) {
         if ("cancel".equals(form.bodyReplacementAction())) {
             confirmations.discard(form.bodyReplacementConfirmation(), editor);
             return new BodyReplacementPreview(null, List.of(), null, null, null, 0, true);
@@ -72,7 +73,7 @@ public class InlineImageService {
         var reviewed = languages.stream().map(language -> List.of(language.language(), language.altText(),
                 language.caption())).toList();
         try {
-            Review review = confirmations.reviewInline(form.bodyReplacementFile(),
+            Review review = confirmations.reviewInline(replacementFile,
                     form.bodyReplacementConfirmation(), editor, ownerId, revision,
                     Arrays.asList(owner, imageId, contextRevision, formValues, reviewed),
                     !"confirm".equals(form.bodyReplacementAction()),

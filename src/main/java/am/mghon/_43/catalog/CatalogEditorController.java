@@ -12,11 +12,13 @@ import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.util.MultiValueMap;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.security.Principal;
 import java.time.Month;
@@ -572,7 +574,9 @@ class CatalogEditorController {
     String replaceBodyImage(@PathVariable UUID publicId, @PathVariable TourLanguage language, @PathVariable UUID imageId,
                             @Valid @ModelAttribute("form") LanguageEditionForm form, BindingResult binding,
                             @Valid @ModelAttribute("bodyReplacement") BodyReplacementForm replacement,
-                            BindingResult replacementBinding, Principal principal, HttpSession session,
+                            BindingResult replacementBinding,
+                            @RequestParam MultiValueMap<String, MultipartFile> bodyReplacementFiles,
+                            Principal principal, HttpSession session,
                             Model model, HttpServletResponse response) {
         long id = queries.templateId(publicId);
         response.setHeader("Cache-Control", "private, no-store");
@@ -583,12 +587,13 @@ class CatalogEditorController {
         }
         try {
             var preview = inlineImages.reviewBodyReplacement(MediaService.CoverOwner.TOUR, id, imageId,
-                    replacement, principal.getName(), form.revision(),
+                    replacement, bodyReplacementFiles.getFirst("bodyReplacementFiles[" + imageId + "]"),
+                    principal.getName(), form.revision(),
                     Arrays.asList(form.title(), form.summary(), form.whomItSuits(), form.signatureExperience(),
                             form.itinerary(), form.inlineAltTexts(), form.inlineCaptions(),
                             form.captionConflictChoices()), tours.publishedBodyFields(id));
             if (preview.cancelled()) {
-                model.addAttribute("bodyReplacement", new BodyReplacementForm(null, null, "preview", Map.of()));
+                model.addAttribute("bodyReplacement", new BodyReplacementForm(null, "preview", Map.of()));
                 model.addAttribute("bodyReplacementImageId", null);
                 model.addAttribute("bodyReplacementLanguages", List.of());
                 model.addAttribute("bodyReplacementPreviewUrl", null);
@@ -599,7 +604,7 @@ class CatalogEditorController {
                         preview.review() == null ? null : preview.review().previewUrl());
                 model.addAttribute("bodyReplacementError", preview.errorKey());
                 model.addAttribute("bodyReplacementDuplicateImageId", preview.duplicateImageId());
-                model.addAttribute("bodyReplacement", new BodyReplacementForm(null,
+                model.addAttribute("bodyReplacement", new BodyReplacementForm(
                         preview.review() == null ? null : preview.review().token(), "confirm",
                         replacement.bodyReplacementReview()));
                 if ("confirm".equals(replacement.bodyReplacementAction())
@@ -625,7 +630,7 @@ class CatalogEditorController {
                     model.addAttribute("form", new LanguageEditionForm(form.title(), form.summary(), form.whomItSuits(),
                             form.signatureExperience(), form.itinerary(), form.inlineAltTexts(),
                             form.inlineCaptions(), form.captionConflictChoices(), savedRevision));
-                    model.addAttribute("bodyReplacement", new BodyReplacementForm(null, null, "preview", Map.of()));
+                    model.addAttribute("bodyReplacement", new BodyReplacementForm(null, "preview", Map.of()));
                     model.addAttribute("bodyReplacementImageId", null);
                     model.addAttribute("bodyReplacementLanguages", List.of());
                     model.addAttribute("bodyReplacementPreviewUrl", null);
@@ -752,7 +757,7 @@ class CatalogEditorController {
         model.addAttribute("path", languageEditionPath(publicId, language));
         model.addAttribute("bodyReplacementPath", languageEditionPath(publicId, language) + "/media");
         if (!model.containsAttribute("bodyReplacement")) {
-            model.addAttribute("bodyReplacement", new BodyReplacementForm(null, null, "preview", Map.of()));
+            model.addAttribute("bodyReplacement", new BodyReplacementForm(null, "preview", Map.of()));
         }
         model.addAttribute("translationStatus", current.map(LanguageEditionValues::status).orElse(null));
         String revision = languageEditionRevision(id, current);

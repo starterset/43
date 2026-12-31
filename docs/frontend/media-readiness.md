@@ -1,9 +1,26 @@
-# M7 integrated media verification · 23 December 2026
+# M7 integrated media verification · evidence updated 30 December 2026
 
 **Hold F8 sign-off.** [Issue #19](https://github.com/starterset/43/issues/19) remains open.
-The service and tour editors lacked a first-upload control. The simulated maximum-size Home page exceeded
-the [parent issue](https://github.com/starterset/43/issues/1) budget without JavaScript. The deployment,
-screen reader, real-photo and Armenia recovery checks below still need evidence.
+The 23 December run found that service and tour editors lacked a first-upload control and that its simulated
+maximum-size Home page exceeded the [parent issue](https://github.com/starterset/43/issues/1) budget without
+JavaScript. The public smoke matrix below does not recheck those editor and transfer findings. Deployment,
+screen-reader, real-photo and Armenia recovery checks below still need evidence.
+
+## 30 December 2026 checkout check
+
+At `b3c8d73f6054dbf0bdeb250a354990e020ee9d7f`, Temurin JDK 25.0.4 and the pinned Gradle 9.9.2
+wrapper, `JAVA_HOME=/home/vahe/.sdkman/candidates/java/current bash ./gradlew testClasses test check`
+passed. The suite reported 997 tests passed, zero failures and zero skipped; `check` also passed. None
+of the nine historical frontend failures recurred. Node.js was 26.15.1.
+
+The local Playwright smoke runner passed 72 checks against the server already responding at
+`http://127.0.0.1:8080`: four public routes (`/`, `/tours`, `/services`, `/blog`), three locales, JavaScript
+on and off, and three viewports. It found no HTTP errors, horizontal overflow, page errors or console errors.
+A fresh app launch on port 8081 with the supplied disposable datasource settings failed PostgreSQL password
+authentication for user `vahe`, so the existing server's database cannot be confirmed as that disposable fixture.
+The IDE Browser could not connect after the smoke run. This matrix did not exercise staff editors, uploads,
+screen-reader output, or transfer measurements; it does not close the outstanding acceptance items below. Keep
+F8 sign-off on hold.
 
 ## Reproduce the local run
 

@@ -683,8 +683,12 @@
             editable.setAttribute("aria-invalid", "true");
         }
         const describedBy = textarea.getAttribute("aria-describedby");
-        if (describedBy && !describedBy.startsWith("editor-source-help-")) {
-            editable.setAttribute("aria-describedby", describedBy);
+        if (describedBy) {
+            const accessibleDescriptions = describedBy.split(/\s+/)
+                .filter((id) => id && !id.startsWith("editor-source-help-"));
+            if (accessibleDescriptions.length > 0) {
+                editable.setAttribute("aria-describedby", accessibleDescriptions.join(" "));
+            }
         }
 
         quill.on("text-change", (_delta, _oldDelta, source) => {

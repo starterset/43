@@ -275,14 +275,15 @@
                         <div class="rich-text-editor" data-rich-text-editor></div>
                     </div>
                     <textarea class="field" data-rich-text-source rows="8" th:attr="aria-invalid=${hasFieldErr or hasDomainErr ? true : null},
-                                       aria-describedby=${hasFieldErr ? 'editor-error-' + field : (hasDomainErr ? 'editor-domain-error' : 'editor-source-help-' + field)}"
+                                       aria-describedby=${hasFieldErr or hasDomainErr or isRichText or (inlineMarkerFields != null and inlineMarkerFields.contains(field)) or (inlineImagePath != null and field == 'body') ? #strings.trim((hasFieldErr ? 'editor-error-' + field + ' ' : '') + (hasDomainErr ? 'editor-domain-error ' : '') + (isRichText ? 'editor-source-help-' + field + ' ' : '') + (((inlineMarkerFields != null and inlineMarkerFields.contains(field)) or (inlineImagePath != null and field == 'body')) ? 'editor-inline-marker-help-' + field : '')) : null}"
                               th:id="${field}" th:if="${richTextCopy != null}" th:name="${field}"
                               th:text="${richTextCopy.get(field)}"></textarea>
                     <textarea class="field" data-rich-text-source rows="8" th:attr="aria-invalid=${hasFieldErr or hasDomainErr ? true : null},
-                                       aria-describedby=${hasFieldErr ? 'editor-error-' + field : (hasDomainErr ? 'editor-domain-error' : 'editor-source-help-' + field)}"
+                                       aria-describedby=${hasFieldErr or hasDomainErr or isRichText or (inlineMarkerFields != null and inlineMarkerFields.contains(field)) or (inlineImagePath != null and field == 'body') ? #strings.trim((hasFieldErr ? 'editor-error-' + field + ' ' : '') + (hasDomainErr ? 'editor-domain-error ' : '') + (isRichText ? 'editor-source-help-' + field + ' ' : '') + (((inlineMarkerFields != null and inlineMarkerFields.contains(field)) or (inlineImagePath != null and field == 'body')) ? 'editor-inline-marker-help-' + field : '')) : null}"
                               th:field="*{__${field}__}"
                               th:unless="${richTextCopy != null}"></textarea>
-                    <p class="text-small" data-rich-text-source-help
+                    <p class="text-small" data-inline-marker-help data-rich-text-source-help
+                       th:id="${'editor-inline-marker-help-' + field}"
                        th:if="${(inlineMarkerFields != null and inlineMarkerFields.contains(field)) or (inlineImagePath != null and field == 'body')}"
                        th:text="#{editor.inline.markerHelp}"></p>
                 </div>
@@ -338,144 +339,8 @@
             <p class="text-small" role="status"
                th:text="#{editor.gallery.capacity(${12 - #lists.size(inlineImages)})}"></p>
             <p class="text-small" th:if="${inlineImagePath != null}" th:text="#{editor.blog.inline.help}"></p>
-            <div class="space-y-2" th:if="${bodyReplacementPath != null}">
-                <label for="bodyReplacementFile" th:text="#{editor.mediaReplacement.file}"></label>
-                <input accept="image/jpeg,image/png" class="field" id="bodyReplacementFile"
-                       name="bodyReplacementFile" type="file">
-                <p class="field-error" role="alert" th:if="${bodyReplacementError != null}"
-                   th:text="#{${bodyReplacementError}}"></p>
-                <p class="text-small" role="status" th:if="${bodyReplacementComplete == true}"
-                   th:text="#{editor.mediaReplacement.complete}"></p>
-                <img class="max-w-full" th:alt="#{editor.mediaReplacement.previewLabel}"
-                     th:if="${bodyReplacementPreviewUrl != null}" th:src="@{${bodyReplacementPreviewUrl}}">
-                <p class="text-small" th:if="${bodyReplacementPreviewUrl != null}"
-                   th:text="#{editor.mediaReplacement.reselect}"></p>
-                <input name="bodyReplacementConfirmation" th:if="${bodyReplacement.bodyReplacementConfirmation != null}"
-                       th:value="${bodyReplacement.bodyReplacementConfirmation}" type="hidden">
-            </div>
-            <div class="editor-actions" data-inline-gallery-image th:attr="data-image-id=${image.publicId}"
-                 th:each="image, row : ${inlineImages}"
-                 th:with="galleryPath=${path + '/gallery/' + image.publicId + '/'}">
-                <img class="w-32" loading="lazy" th:alt="${image.altText}" th:height="${image.height}"
-                     th:src="@{${image.previewUrl}}" th:width="${image.width}">
-                <code th:text="${image.marker}"></code>
-                <button class="button-secondary" data-inline-image-insert hidden
-                        th:attr="data-image-id=${image.publicId}"
-                        th:text="#{editor.gallery.insertPlacement}" type="button"></button>
-                <label th:for="${'inline-alt-' + image.publicId}" th:text="#{editor.blog.inline.altLabel}"></label>
-                <input class="field" hx-preserve maxlength="250" th:id="${'inline-alt-' + image.publicId}"
-                       th:attr="aria-invalid=${domainError == 'editor.error.REQUIRED_FOR_PUBLICATION' and image.altMissing ? true : null},
-                                aria-describedby=${domainError == 'editor.error.REQUIRED_FOR_PUBLICATION' and image.altMissing ? 'editor-domain-error' : null}"
-                       th:name="${'inlineAltTexts[' + image.publicId + ']'}"
-                       th:value="${image.altText}">
-                <p class="text-small" th:if="${image.altMissing}"
-                   th:text="#{editor.blog.inline.altWarning}"></p>
-                <label th:for="${'inline-caption-' + image.publicId}"
-                       th:text="#{editor.blog.inline.captionLabel}"></label>
-                <input class="field" hx-preserve maxlength="500" th:id="${'inline-caption-' + image.publicId}"
-                       th:name="${'inlineCaptions[' + image.publicId + ']'}" th:value="${image.caption}">
-                <div class="editor-actions">
-                    <th:block
-                            th:replace="~{::galleryButton(${galleryPath + 'UP'}, 'editor.gallery.up', ${row.first or reloadRequired == true})}"></th:block>
-                    <th:block
-                            th:replace="~{::galleryButton(${galleryPath + 'DOWN'}, 'editor.gallery.down', ${row.last or reloadRequired == true})}"></th:block>
-                    <th:block
-                            th:replace="~{::galleryButton(${galleryPath + 'DELETE'}, 'editor.gallery.delete', ${reloadRequired == true})}"></th:block>
-                    <button class="button-secondary" name="bodyReplacementAction"
-                            th:disabled="${reloadRequired == true}"
-                            th:formaction="@{${bodyReplacementPath + '/' + image.publicId + '/replace'}}"
-                            th:if="${bodyReplacementPath != null}"
-                            th:text="#{editor.mediaReplacement.preview}"
-                            type="submit"
-                            value="preview"></button>
-                    <button class="button-primary" name="bodyReplacementAction" th:disabled="${reloadRequired == true}"
-                            th:formaction="@{${bodyReplacementPath + '/' + image.publicId + '/replace'}}"
-                            th:if="${bodyReplacementPreviewUrl != null and bodyReplacementImageId == image.publicId}"
-                            th:text="#{editor.mediaReplacement.confirm}"
-                            type="submit"
-                            value="confirm"></button>
-                </div>
-                <div class="space-y-2"
-                     th:if="${galleryResult != null and galleryResult.confirmation != null and galleryImageId == image.publicId}">
-                    <p th:text="#{editor.gallery.confirm(${image.marker})}"></p>
-                    <p th:if="${galleryResult.pendingCaption}" th:text="#{editor.gallery.pendingCaption}"></p>
-                    <input name="galleryConfirmation" th:value="${galleryResult.confirmation}" type="hidden">
-                    <div class="editor-actions">
-                        <th:block
-                                th:replace="~{::galleryButton(${galleryPath + 'CONFIRM'}, 'editor.gallery.confirmDelete', false)}"></th:block>
-                        <th:block
-                                th:replace="~{::galleryButton(${galleryPath + 'CANCEL'}, 'editor.blog.inline.cancel', false)}"></th:block>
-                    </div>
-                </div>
-            </div>
-            <section class="space-y-2" data-caption-conflict
-                     th:attr="data-caption-conflict=${conflict.imageId}"
-                     th:each="conflict : ${captionConflicts}">
-                <h3 class="font-semibold" th:text="#{editor.gallery.captionConflict.title(${conflict.imageId})}"></h3>
-                <p th:text="#{editor.gallery.captionConflict.pending(${conflict.pendingCaption})}"></p>
-                <p th:text="#{editor.gallery.captionConflict.reviewed(${conflict.reviewedCaption})}"></p>
-                <label th:for="${'caption-conflict-choice-' + conflict.imageId}"
-                       th:text="#{editor.gallery.captionConflict.choiceLabel}"></label>
-                <select class="field" th:id="${'caption-conflict-choice-' + conflict.imageId}"
-                        th:name="${'captionConflictChoices[' + conflict.imageId + ']'}">
-                    <option th:selected="${conflict.choice == null or conflict.choice == ''}"
-                            th:text="#{editor.gallery.captionConflict.choose}"
-                            value=""></option>
-                    <option th:selected="${conflict.choice == 'KEEP_MY_EDIT'}"
-                            th:text="#{editor.gallery.captionConflict.keep}"
-                            value="KEEP_MY_EDIT"></option>
-                    <option th:selected="${conflict.choice == 'USE_REVIEWED'}"
-                            th:text="#{editor.gallery.captionConflict.useReviewed}"
-                            value="USE_REVIEWED"></option>
-                    <option th:selected="${conflict.choice == 'EDIT_MANUALLY'}"
-                            th:text="#{editor.gallery.captionConflict.manual}"
-                            value="EDIT_MANUALLY"></option>
-                </select>
-            </section>
-            <p class="field-error" role="alert" th:if="${captionConflictStale == true}"
-               th:text="#{editor.gallery.captionConflict.stale}"></p>
-            <section class="space-y-2" data-body-replacement-review
-                     th:attr="data-body-replacement-language=${review.language.name()}"
-                     th:each="review : ${bodyReplacementLanguages}">
-                <h3 class="font-semibold"
-                    th:text="#{editor.mediaReplacement.language(#{${'language.' + #strings.toLowerCase(review.language.name())}})}"></h3>
-                <p th:each="field : ${review.fields}"
-                   th:text="#{editor.mediaReplacement.reference(#{${'editor.field.' + field}})}"></p>
-                <label th:for="${'body-replacement-alt-' + review.language.name()}"
-                       th:text="#{editor.blog.inline.altLabel}"></label>
-                <input class="field" maxlength="250"
-                       th:id="${'body-replacement-alt-' + review.language.name()}"
-                       th:name="${'bodyReplacementReview[' + review.language.name() + '].altText'}"
-                       th:value="${review.altText}">
-                <label th:for="${'body-replacement-caption-' + review.language.name()}"
-                       th:text="#{editor.blog.inline.captionLabel}"></label>
-                <input class="field" maxlength="500"
-                       th:id="${'body-replacement-caption-' + review.language.name()}"
-                       th:name="${'bodyReplacementReview[' + review.language.name() + '].caption'}"
-                       th:value="${review.caption}">
-                <label class="flex items-center gap-2">
-                    <input th:checked="${review.acknowledged}"
-                           th:name="${'bodyReplacementReview[' + review.language.name() + '].acknowledged'}"
-                           type="checkbox" value="true">
-                    <span th:text="#{editor.mediaReplacement.acknowledge}"></span>
-                </label>
-            </section>
-            <div class="editor-actions"
-                 th:if="${bodyReplacementLanguages != null and !#lists.isEmpty(bodyReplacementLanguages)}">
-                <button class="button-secondary" name="bodyReplacementAction"
-                        th:formaction="@{${bodyReplacementPath + '/' + bodyReplacementImageId + '/replace'}}"
-                        th:if="${bodyReplacementImageId != null}"
-                        th:text="#{editor.mediaReplacement.refresh}"
-                        type="submit"
-                        value="preview"></button>
-                <button class="button-secondary" name="bodyReplacementAction"
-                        th:formaction="@{${bodyReplacementPath + '/' + bodyReplacementImageId + '/replace'}}"
-                        th:if="${bodyReplacementImageId != null}"
-                        th:text="#{editor.mediaReplacement.cancel}"
-                        type="submit"
-                        value="cancel"></button>
-            </div>
-            <div class="space-y-2" th:if="${inlineImagePath != null}">
+            <div class="space-y-4 rounded-xl border border-gray-300 bg-white p-4" data-inline-upload-panel
+                 th:if="${inlineImagePath != null}">
                 <label for="inlineImages" th:text="#{editor.blog.inline.uploadLabel}"></label>
                 <input accept="image/jpeg,image/png" class="field" id="inlineImages" multiple name="inlineImage"
                        hx-preserve type="file">
@@ -514,9 +379,11 @@
                              th:if="${result.previewUrl != null}" th:src="@{${result.previewUrl}}">
                         <p data-gallery-reselect th:if="${result.previewUrl != null}"
                            th:text="#{editor.blog.inline.reselect}"></p>
-                        <div class="editor-actions" id="gallery-duplicate" th:each="image : ${inlineImages}"
-                             th:if="${result.duplicateImageId != null and result.duplicateImageId == image.publicId}">
-                            <img class="w-32" th:alt="${image.altText}" th:src="@{${image.previewUrl}}">
+                        <div class="flex items-center gap-3" th:each="image : ${inlineImages}"
+                             th:if="${result.duplicateImageId != null and result.duplicateImageId == image.publicId}"
+                             th:id="${'gallery-duplicate-' + result.position + '-' + image.publicId}">
+                            <img class="h-12 w-12 rounded-md object-cover" height="48" th:alt="${image.altText}"
+                                 th:src="@{${image.previewUrl}}" width="48">
                             <code th:text="${image.marker}"></code>
                         </div>
                         <input name="inlineImageConfirmation"
@@ -537,37 +404,32 @@
                                th:value="${result.confirmationPosition}" type="hidden">
                     </li>
                 </ol>
-                <div class="editor-actions"
+                <div class="flex flex-wrap gap-2"
                      th:with="retryBlocked=${reloadRequired == true or (inlineRetryList != null and inlineRetryList.inProgress)
                          or (inlineBatchHasConfirmation == true and (inlineBatchHasRetry != true or inlineRetryTokenId != inlineRetryId))}">
-                    <button class="button-secondary" name="inlineImageAction" th:formaction="@{${inlineImagePath}}"
-                            data-inline-upload-action="preview" formnovalidate
+                    <button class="button-secondary btn-secondary" name="inlineImageAction"
+                            th:formaction="@{${inlineImagePath}}" data-inline-upload-action="preview" formnovalidate
                             hx-vals='{"inlineImageAction":"preview"}'
                             th:if="${inlineBatchHasConfirmation != true}" th:text="#{editor.blog.inline.previewAction}"
                             th:attr="hx-post=@{${inlineImagePath}}"
                             th:disabled="${reloadRequired == true or #lists.size(inlineImages) >= 12}"
                             type="submit" value="preview"></button>
-                    <button class="button-primary" name="inlineImageAction" th:formaction="@{${inlineImagePath}}"
-                            data-inline-upload-action="confirm" formnovalidate
+                    <button class="button-primary btn-primary" name="inlineImageAction"
+                            th:formaction="@{${inlineImagePath}}" data-inline-upload-action="confirm" formnovalidate
                             hx-vals='{"inlineImageAction":"confirm"}'
                             th:if="${inlineBatchHasConfirmation == true}" th:text="#{editor.blog.inline.confirm}"
                             th:attr="hx-post=@{${inlineImagePath}}" th:disabled="${reloadRequired == true}"
-                            type="submit"
-                            value="confirm"></button>
-                    <button class="button-secondary" name="inlineImageAction" th:formaction="@{${inlineImagePath}}"
-                            data-inline-upload-action="retry" formnovalidate
+                            type="submit" value="confirm"></button>
+                    <button class="button-secondary btn-secondary" name="inlineImageAction"
+                            th:formaction="@{${inlineImagePath}}" data-inline-upload-action="retry" formnovalidate
                             hx-vals='{"inlineImageAction":"retry"}'
                             th:attr="data-retry-blocked=${retryBlocked},
                                      data-retry-delay=${inlineRetryDelaySeconds}, hx-post=@{${inlineImagePath}}"
-                            th:disabled="${retryBlocked}"
-                            th:if="${inlineRetryId != null}"
-                            th:text="#{editor.blog.inline.retry}"
-                            type="submit" value="retry"></button>
-                    <button class="button-secondary" data-inline-upload-action="cancel"
-                            formenctype="application/x-www-form-urlencoded"
-                            formnovalidate hx-params="not inlineImage"
-                            hx-vals='{"inlineImageAction":"cancel"}'
-                            name="inlineImageAction"
+                            th:disabled="${retryBlocked}" th:if="${inlineRetryId != null}"
+                            th:text="#{editor.blog.inline.retry}" type="submit" value="retry"></button>
+                    <button class="button-secondary btn-secondary" data-inline-upload-action="cancel"
+                            formenctype="application/x-www-form-urlencoded" formnovalidate hx-params="not inlineImage"
+                            hx-vals='{"inlineImageAction":"cancel"}' name="inlineImageAction"
                             th:attr="hx-post=@{${inlineImagePath}}"
                             th:disabled="${inlineRetryList != null and inlineRetryList.inProgress}"
                             th:formaction="@{${inlineImagePath}}"
@@ -576,6 +438,156 @@
                             type="submit" value="cancel"></button>
                 </div>
             </div>
+            <p class="staff-alert-success" role="status" th:if="${bodyReplacementComplete == true}"
+               th:text="#{editor.mediaReplacement.complete}"></p>
+            <article class="gallery-item-card grid gap-4 rounded-xl border border-gray-300 bg-white p-4 md:grid-cols-[6rem_minmax(0,1fr)] lg:grid-cols-[6rem_minmax(0,1fr)_auto]"
+                     data-inline-gallery-image th:attr="data-image-id=${image.publicId}"
+                     th:each="image, row : ${inlineImages}"
+                     th:with="galleryPath=${path + '/gallery/' + image.publicId + '/'}">
+                <img class="h-24 w-24 rounded-md object-cover" loading="lazy" th:alt="${image.altText}"
+                     th:height="${image.height}" th:src="@{${image.previewUrl}}" th:width="${image.width}">
+                <div class="min-w-0 space-y-3">
+                    <code th:text="${image.marker}"></code>
+                    <button class="button-secondary btn-secondary" data-inline-image-insert hidden
+                            th:attr="data-image-id=${image.publicId}"
+                            th:text="#{editor.gallery.insertPlacement}" type="button"></button>
+                    <div>
+                        <label th:for="${'inline-alt-' + image.publicId}"
+                               th:text="#{editor.blog.inline.altLabel}"></label>
+                        <input class="field" hx-preserve maxlength="250" th:id="${'inline-alt-' + image.publicId}"
+                               th:attr="aria-invalid=${domainError == 'editor.error.REQUIRED_FOR_PUBLICATION' and image.altMissing ? true : null},
+                                        aria-describedby=${image.altMissing ? (domainError == 'editor.error.REQUIRED_FOR_PUBLICATION' ? 'editor-domain-error ' : '') + 'inline-alt-warning-' + image.publicId : (domainError == 'editor.error.REQUIRED_FOR_PUBLICATION' ? 'editor-domain-error' : null)}"
+                               th:name="${'inlineAltTexts[' + image.publicId + ']'}" th:value="${image.altText}">
+                        <p class="staff-alert-warning mt-2" role="note" th:if="${image.altMissing}"
+                           th:id="${'inline-alt-warning-' + image.publicId}"
+                           th:text="#{editor.blog.inline.altWarning}"></p>
+                    </div>
+                    <div>
+                        <label th:for="${'inline-caption-' + image.publicId}"
+                               th:text="#{editor.blog.inline.captionLabel}"></label>
+                        <input class="field" hx-preserve maxlength="500" th:id="${'inline-caption-' + image.publicId}"
+                               th:name="${'inlineCaptions[' + image.publicId + ']'}" th:value="${image.caption}">
+                    </div>
+                    <section class="space-y-3 border-t border-gray-300 pt-4" th:if="${bodyReplacementPath != null}">
+                        <div>
+                            <label th:for="${'body-replacement-file-' + image.publicId}"
+                                   th:text="#{editor.mediaReplacement.file}"></label>
+                            <input accept="image/jpeg,image/png" class="field"
+                                   th:id="${'body-replacement-file-' + image.publicId}"
+                                   th:name="${'bodyReplacementFiles[' + image.publicId + ']'}"
+                                   th:attr="aria-invalid=${bodyReplacementError != null and bodyReplacementImageId == image.publicId ? true : null},
+                                            aria-describedby=${bodyReplacementImageId == image.publicId and (bodyReplacementError != null or bodyReplacementPreviewUrl != null) ? #strings.trim((bodyReplacementError != null ? 'body-replacement-error-' + image.publicId + ' ' : '') + (bodyReplacementPreviewUrl != null ? 'body-replacement-reselect-' + image.publicId : '')) : null}"
+                                   type="file">
+                            <p class="field-error mt-2" role="alert"
+                               th:if="${bodyReplacementError != null and bodyReplacementImageId == image.publicId}"
+                               th:id="${'body-replacement-error-' + image.publicId}"
+                               th:text="#{${bodyReplacementError}}"></p>
+                        </div>
+                        <img class="h-auto max-w-full rounded-lg" th:alt="#{editor.mediaReplacement.previewLabel}"
+                             th:if="${bodyReplacementPreviewUrl != null and bodyReplacementImageId == image.publicId}"
+                             th:src="@{${bodyReplacementPreviewUrl}}">
+                        <p class="text-small" th:if="${bodyReplacementPreviewUrl != null and bodyReplacementImageId == image.publicId}"
+                           th:id="${'body-replacement-reselect-' + image.publicId}"
+                           th:text="#{editor.mediaReplacement.reselect}"></p>
+                        <input name="bodyReplacementConfirmation"
+                               th:if="${bodyReplacementImageId == image.publicId and bodyReplacement.bodyReplacementConfirmation != null}"
+                               th:value="${bodyReplacement.bodyReplacementConfirmation}" type="hidden">
+                        <div class="flex flex-wrap gap-2">
+                            <button class="button-secondary btn-secondary" name="bodyReplacementAction"
+                                    th:disabled="${reloadRequired == true}"
+                                    th:formaction="@{${bodyReplacementPath + '/' + image.publicId + '/replace'}}"
+                                    th:text="#{editor.mediaReplacement.preview}" type="submit" value="preview"></button>
+                            <button class="button-primary btn-primary" name="bodyReplacementAction"
+                                    th:disabled="${reloadRequired == true}"
+                                    th:formaction="@{${bodyReplacementPath + '/' + image.publicId + '/replace'}}"
+                                    th:if="${bodyReplacementPreviewUrl != null and bodyReplacementImageId == image.publicId}"
+                                    th:text="#{editor.mediaReplacement.confirm}" type="submit" value="confirm"></button>
+                        </div>
+                        <section class="space-y-3" data-body-replacement-review
+                                 th:attr="data-body-replacement-language=${review.language.name()}"
+                                 th:each="review : ${bodyReplacementLanguages}"
+                                 th:if="${bodyReplacementImageId == image.publicId}">
+                            <h3 class="font-semibold"
+                                th:text="#{editor.mediaReplacement.language(#{${'language.' + #strings.toLowerCase(review.language.name())}})}"></h3>
+                            <p th:each="field : ${review.fields}"
+                               th:text="#{editor.mediaReplacement.reference(#{${'editor.field.' + field}})}"></p>
+                            <label th:for="${'body-replacement-alt-' + review.language.name()}"
+                                   th:text="#{editor.blog.inline.altLabel}"></label>
+                            <input class="field" maxlength="250"
+                                   th:id="${'body-replacement-alt-' + review.language.name()}"
+                                   th:name="${'bodyReplacementReview[' + review.language.name() + '].altText'}"
+                                   th:value="${review.altText}">
+                            <label th:for="${'body-replacement-caption-' + review.language.name()}"
+                                   th:text="#{editor.blog.inline.captionLabel}"></label>
+                            <input class="field" maxlength="500"
+                                   th:id="${'body-replacement-caption-' + review.language.name()}"
+                                   th:name="${'bodyReplacementReview[' + review.language.name() + '].caption'}"
+                                   th:value="${review.caption}">
+                            <label class="flex items-center gap-2">
+                                <input th:checked="${review.acknowledged}"
+                                       th:name="${'bodyReplacementReview[' + review.language.name() + '].acknowledged'}"
+                                       type="checkbox" value="true">
+                                <span th:text="#{editor.mediaReplacement.acknowledge}"></span>
+                            </label>
+                        </section>
+                        <div class="flex flex-wrap gap-2"
+                             th:if="${bodyReplacementImageId == image.publicId and bodyReplacementLanguages != null and !#lists.isEmpty(bodyReplacementLanguages)}">
+                            <button class="button-secondary btn-secondary" name="bodyReplacementAction"
+                                    th:formaction="@{${bodyReplacementPath + '/' + image.publicId + '/replace'}}"
+                                    th:text="#{editor.mediaReplacement.refresh}" type="submit" value="preview"></button>
+                            <button class="button-secondary btn-secondary" name="bodyReplacementAction"
+                                    th:formaction="@{${bodyReplacementPath + '/' + image.publicId + '/replace'}}"
+                                    th:text="#{editor.mediaReplacement.cancel}" type="submit" value="cancel"></button>
+                        </div>
+                    </section>
+                    <div class="space-y-2" th:if="${galleryResult != null and galleryResult.confirmation != null and galleryImageId == image.publicId}">
+                        <p th:text="#{editor.gallery.confirm(${image.marker})}"></p>
+                        <p th:if="${galleryResult.pendingCaption}" th:text="#{editor.gallery.pendingCaption}"></p>
+                        <input name="galleryConfirmation" th:value="${galleryResult.confirmation}" type="hidden">
+                        <div class="flex flex-wrap gap-2">
+                            <th:block
+                                    th:replace="~{::galleryButton(${galleryPath + 'CONFIRM'}, 'editor.gallery.confirmDelete', false, 'btn-danger')}"></th:block>
+                            <th:block
+                                    th:replace="~{::galleryButton(${galleryPath + 'CANCEL'}, 'editor.blog.inline.cancel', false, 'btn-secondary')}"></th:block>
+                        </div>
+                    </div>
+                </div>
+                <div class="flex flex-wrap content-start gap-2 lg:flex-col">
+                    <th:block
+                            th:replace="~{::galleryButton(${galleryPath + 'UP'}, 'editor.gallery.up', ${row.first or reloadRequired == true}, 'btn-secondary')}"></th:block>
+                    <th:block
+                            th:replace="~{::galleryButton(${galleryPath + 'DOWN'}, 'editor.gallery.down', ${row.last or reloadRequired == true}, 'btn-secondary')}"></th:block>
+                    <th:block
+                            th:replace="~{::galleryButton(${galleryPath + 'DELETE'}, 'editor.gallery.delete', ${reloadRequired == true}, 'btn-danger-outline')}"></th:block>
+                </div>
+            </article>
+            <section class="staff-alert-warning flex flex-col gap-3 rounded-lg p-4 md:flex-row" data-caption-conflict
+                     role="alert" th:attr="data-caption-conflict=${conflict.imageId}"
+                     th:each="conflict : ${captionConflicts}">
+                <img class="h-12 w-12 shrink-0 rounded-md object-cover" height="48" loading="lazy" alt=""
+                     th:each="image : ${inlineImages}" th:if="${image.publicId == conflict.imageId}"
+                     th:src="@{${image.previewUrl}}" width="48">
+                <div class="min-w-0 flex-1 space-y-2">
+                    <h3 class="font-semibold" th:text="#{editor.gallery.captionConflict.title(${conflict.imageId})}"></h3>
+                    <p th:text="#{editor.gallery.captionConflict.pending(${conflict.pendingCaption})}"></p>
+                    <p th:text="#{editor.gallery.captionConflict.reviewed(${conflict.reviewedCaption})}"></p>
+                    <label th:for="${'caption-conflict-choice-' + conflict.imageId}"
+                           th:text="#{editor.gallery.captionConflict.choiceLabel}"></label>
+                    <select class="field" th:id="${'caption-conflict-choice-' + conflict.imageId}"
+                            th:name="${'captionConflictChoices[' + conflict.imageId + ']'}">
+                        <option th:selected="${conflict.choice == null or conflict.choice == ''}"
+                                th:text="#{editor.gallery.captionConflict.choose}" value=""></option>
+                        <option th:selected="${conflict.choice == 'KEEP_MY_EDIT'}"
+                                th:text="#{editor.gallery.captionConflict.keep}" value="KEEP_MY_EDIT"></option>
+                        <option th:selected="${conflict.choice == 'USE_REVIEWED'}"
+                                th:text="#{editor.gallery.captionConflict.useReviewed}" value="USE_REVIEWED"></option>
+                        <option th:selected="${conflict.choice == 'EDIT_MANUALLY'}"
+                                th:text="#{editor.gallery.captionConflict.manual}" value="EDIT_MANUALLY"></option>
+                    </select>
+                </div>
+            </section>
+            <p class="field-error" role="alert" th:if="${captionConflictStale == true}"
+               th:text="#{editor.gallery.captionConflict.stale}"></p>
         </section>
         <div class="staff-edition-action-bar" data-staff-sticky-action-bar
              th:attr="data-status=${translationStatus == null ? 'NEW' : translationStatus.name()}"
@@ -643,8 +655,8 @@
         </div>
     </dialog>
 </section>
-<button class="button-secondary" formenctype="application/x-www-form-urlencoded" formnovalidate
+<button class="button-secondary" th:classappend="${buttonClass}" formenctype="application/x-www-form-urlencoded" formnovalidate
         hx-params="not inlineImage"
         th:attr="hx-post=@{${actionPath}}" th:disabled="${disabled}" th:formaction="@{${actionPath}}"
-        th:fragment="galleryButton(actionPath, label, disabled)" th:text="#{${label}}" type="submit"></button>
+        th:fragment="galleryButton(actionPath, label, disabled, buttonClass)" th:text="#{${label}}" type="submit"></button>
 </html>

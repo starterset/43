@@ -1803,13 +1803,16 @@ class BlogControllerTests {
         assertThat(bodyImage.altText()).isEqualTo("\u00a0");
         assertThat(bodyImage.caption()).isEqualTo("Mountain view");
         var duplicate = Jsoup.parse(mvc.perform(multipart(path + "/inline-image").file(inlineImageFile())
+                        .file(inlineImageFile())
                         .param("revision", revision(path)).param("inlineImageAction", "preview")
                         .param("title", "Pending duplicate").with(user("editor")).with(csrf())
                         .cookie(new Cookie("language", "en")))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(duplicate.text()).contains("matches an image already in this gallery");
         assertThat(duplicate.select("code").eachText()).containsOnly(marker);
-        assertThat(duplicate.select("#gallery-duplicate img[src*=/staff/editor/media/]")).hasSize(1);
+        assertThat(duplicate.select("[id^=gallery-duplicate-] img[src*=/staff/editor/media/]")).hasSize(2);
+        List<String> ids = duplicate.select("[id]").eachAttr("id");
+        assertThat(ids.stream().distinct().toList()).hasSize(ids.size());
         assertThat(media.articleBodyImages(id, EN)).hasSize(1);
         var publicVariant = bodyImage.variants().getFirst();
         mvc.perform(get(publicVariant.publicUrl())).andExpect(status().isNotFound())
@@ -1881,8 +1884,14 @@ class BlogControllerTests {
             assertThat(page.select("head script[src$=/rich-text.js]")).hasSize(1);
             assertThat(page.select("script[src$=/quill.js], link[href$=/quill.snow.css]")).isEmpty();
             assertThat(page.select("label[for=body][id=editor-label-body]")).hasSize(1);
-            assertThat(page.select("textarea#body[name=body][data-rich-text-source]:not([hidden])"
-                    + "[aria-describedby=editor-source-help-body]")).hasSize(1);
+            var bodyField = page.selectFirst("textarea#body[name=body][data-rich-text-source]:not([hidden])");
+            assertThat(bodyField).isNotNull();
+            assertThat(bodyField.attr("aria-describedby").split("\\s+"))
+                    .containsExactly("editor-source-help-body", "editor-inline-marker-help-body");
+            List<String> ids = page.select("[id]").eachAttr("id");
+            assertThat(ids.stream().distinct().toList()).hasSize(ids.size());
+            assertThat(page.select("button:not([type])")).isEmpty();
+            assertThat(page.select("[style]")).isEmpty();
             Element richTextField = requireNonNull(page.selectFirst("[data-rich-text-field]"));
             assertThat(richTextField.attr("data-inline-caption-label"))
                     .isEqualTo(bundle.getString("editor.blog.inline.captionLabel"));
