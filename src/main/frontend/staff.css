@@ -281,16 +281,24 @@
     position: sticky;
     inset-block-end: 0;
     z-index: 15;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: end;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
     gap: 1rem;
-    margin-block-start: 1.5rem;
-    padding: 1rem;
-    border: 1px solid var(--staff-border);
+    margin-block-start: 0.5rem;
+    padding: 0.75rem 1rem;
     border-radius: 0.75rem;
     background: var(--color-white);
     box-shadow: 0 -0.5rem 1.25rem rgb(24 31 39 / 12%);
+  }
+
+  .staff-shell .staff-edition-action-notice {
+    flex: 1;
+    min-inline-size: 0;
+    margin: 0;
+    color: var(--staff-status-info-text);
+    font-size: 0.8125rem;
+    line-height: 1.4;
   }
 
   .staff-shell .staff-publication-readiness,
@@ -663,7 +671,7 @@
     background: color-mix(in srgb, var(--color-basalt) 50%, transparent);
   }
 
-  .staff-shell :where(.staff-language-switch-live-effect, .staff-publication-live-effect) {
+  .staff-shell .staff-language-switch-live-effect {
     padding: 0.75rem;
     border: 1px solid var(--staff-border);
     border-radius: 0.5rem;
@@ -727,7 +735,8 @@
 
   @media (width < 40rem) {
     .staff-shell .staff-edition-action-bar {
-      grid-template-columns: minmax(0, 1fr);
+      flex-direction: column;
+      align-items: stretch;
       gap: 0.75rem;
       padding: 0.75rem;
     }
@@ -735,6 +744,7 @@
     .staff-shell .staff-edition-action-buttons {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+      inline-size: 100%;
     }
 
     .staff-shell .staff-confirmation-actions {

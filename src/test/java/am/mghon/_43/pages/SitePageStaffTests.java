@@ -245,6 +245,9 @@ class SitePageStaffTests {
         var page = Jsoup.parse(html(mvc.perform(get(ABOUT_COPY).with(user("editor")).param("lang", "en"))
                 .andExpect(status().isOk()).andReturn()));
         assertThat(page.select("[data-staff-sticky-action-bar]")).hasSize(1);
+        assertThat(page.select("[data-staff-sticky-action-bar][data-status]")).isEmpty();
+        assertThat(page.select("[data-staff-sticky-action-bar] .staff-publication-readiness")).isEmpty();
+        assertThat(page.select(".staff-publication-readiness")).hasSize(1);
         assertThat(page.select("[data-edition-action=save].btn-primary")).hasSize(1);
         assertThat(page.select("[data-edition-action=publish]").attr("formaction")).isEqualTo(ABOUT_COPY + "/publish");
 

@@ -619,32 +619,31 @@
                         type="submit" value="cancel"></button>
             </div>
         </section>
+        <section aria-labelledby="publication-readiness-title" class="staff-publication-readiness">
+            <h2 id="publication-readiness-title" th:text="#{editor.readiness.title}"></h2>
+            <p class="staff-readiness-ready" role="status"
+               th:if="${#lists.isEmpty(publicationReadiness.blockers())}"
+               th:text="#{editor.readiness.ready}"></p>
+            <div class="staff-readiness-group staff-readiness-blockers" data-readiness-level="blocking"
+                 th:if="${!#lists.isEmpty(publicationReadiness.blockers())}">
+                <h3><span aria-hidden="true">!</span> <span th:text="#{editor.readiness.blockers}"></span></h3>
+                <ul>
+                    <li th:each="item : ${publicationReadiness.blockers()}" th:text="#{${item}}"></li>
+                </ul>
+            </div>
+            <div class="staff-readiness-group staff-readiness-advisories" data-readiness-level="advisory"
+                 th:if="${!#lists.isEmpty(publicationReadiness.advisories())}">
+                <h3><span aria-hidden="true">i</span> <span th:text="#{editor.readiness.advisories}"></span></h3>
+                <ul>
+                    <li th:each="item : ${publicationReadiness.advisories()}" th:text="#{${item}}"></li>
+                </ul>
+            </div>
+        </section>
         <div class="staff-edition-action-bar" data-staff-sticky-action-bar
-             th:attr="data-status=${translationStatus == null ? 'NEW' : translationStatus.name()}"
              th:classappend="${reloadRequired == true} ? ' is-reload-required'">
-            <section aria-labelledby="publication-readiness-title" class="staff-publication-readiness">
-                <h2 id="publication-readiness-title" th:text="#{editor.readiness.title}"></h2>
-                <p class="staff-readiness-ready" role="status"
-                   th:if="${#lists.isEmpty(publicationReadiness.blockers())}"
-                   th:text="#{editor.readiness.ready}"></p>
-                <div class="staff-readiness-group staff-readiness-blockers" data-readiness-level="blocking"
-                     th:if="${!#lists.isEmpty(publicationReadiness.blockers())}">
-                    <h3><span aria-hidden="true">!</span> <span th:text="#{editor.readiness.blockers}"></span></h3>
-                    <ul>
-                        <li th:each="item : ${publicationReadiness.blockers()}" th:text="#{${item}}"></li>
-                    </ul>
-                </div>
-                <div class="staff-readiness-group staff-readiness-advisories" data-readiness-level="advisory"
-                     th:if="${!#lists.isEmpty(publicationReadiness.advisories())}">
-                    <h3><span aria-hidden="true">i</span> <span th:text="#{editor.readiness.advisories}"></span></h3>
-                    <ul>
-                        <li th:each="item : ${publicationReadiness.advisories()}" th:text="#{${item}}"></li>
-                    </ul>
-                </div>
-                <p class="staff-publication-live-effect"
-                   th:if="${translationStatus != null and translationStatus.name() == 'PUBLISHED'}"
-                   th:text="#{editor.languageEdition.switch.publishedEffect}"></p>
-            </section>
+            <p class="staff-edition-action-notice"
+               th:if="${translationStatus != null and translationStatus.name() == 'PUBLISHED'}"
+               th:text="#{editor.languageEdition.switch.publishedEffect}"></p>
             <div class="staff-edition-action-buttons">
                 <button class="button-primary btn-primary" data-edition-action="save"
                         th:disabled="${reloadRequired == true}"

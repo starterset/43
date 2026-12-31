@@ -317,7 +317,8 @@ class CatalogEditorControllerTests {
         assertThat(page.select(".staff-edition-tab[data-language=RU] [data-status=NEW]")).hasSize(1);
         assertThat(page.select(".staff-language-switch-live-effect")).hasSize(1);
         assertThat(page.select(".staff-edition-action-bar .btn-primary[data-edition-action=save]")).hasSize(1);
-        assertThat(page.select(".staff-edition-action-bar .staff-readiness-ready")).hasSize(1);
+        assertThat(page.select(".staff-edition-action-bar .staff-edition-action-notice")).hasSize(1);
+        assertThat(page.select(".staff-publication-readiness .staff-readiness-ready")).hasSize(1);
     }
 
     @ParameterizedTest
@@ -389,16 +390,16 @@ class CatalogEditorControllerTests {
     }
 
     @Test
-    void shouldRenderServerEvaluatedPublicationBlockersBesideStickyActions() throws Exception {
+    void shouldRenderServerEvaluatedPublicationBlockersOutsideStickyActions() throws Exception {
         when(tours.publicationBlockers(eq(3L), eq(TourLanguage.EN), any(LanguageEditionCopy.class), anyMap(), anyMap()))
                 .thenReturn(List.of("editor.readiness.countries", "editor.readiness.itineraryReferences"));
 
         var page = Jsoup.parse(mvc.perform(get(TRANSLATION).with(user("editor")).param("lang", "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
 
-        assertThat(page.select(".staff-edition-action-bar [data-readiness-level=blocking] h3").text())
+        assertThat(page.select(".staff-publication-readiness [data-readiness-level=blocking] h3").text())
                 .isEqualTo("! Must fix");
-        assertThat(page.select(".staff-edition-action-bar [data-readiness-level=blocking] li").eachText())
+        assertThat(page.select(".staff-publication-readiness [data-readiness-level=blocking] li").eachText())
                 .containsExactly("Choose at least one country.",
                         "Fix itinerary replacement references using the matching activities.");
     }
