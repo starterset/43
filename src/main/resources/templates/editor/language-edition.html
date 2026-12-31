@@ -343,17 +343,20 @@
                  th:if="${inlineImagePath != null}">
                 <label for="inlineImages" th:text="#{editor.blog.inline.uploadLabel}"></label>
                 <input accept="image/jpeg,image/png" class="field" id="inlineImages" multiple name="inlineImage"
-                       hx-preserve type="file">
+                       hx-preserve
+                       th:attr="aria-invalid=${inlineImageError != null or inlineBatchError != null ? true : null},
+                                aria-describedby=${#strings.trim('inline-image-help ' + (inlineImageError != null ? 'inline-image-error ' : '') + (inlineBatchError != null ? 'inline-batch-error' : ''))}"
+                       type="file">
                 <label for="inlineImageAlt" th:text="#{editor.blog.inline.altLabel}"></label>
                 <input class="field" id="inlineImageAlt" maxlength="250" name="inlineImageAlt"
                        th:value="${inlineImageAlt}" type="text">
                 <label for="inlineImageCaption" th:text="#{editor.blog.inline.captionLabel}"></label>
                 <input class="field" id="inlineImageCaption" maxlength="500" name="inlineImageCaption"
                        th:value="${inlineImageCaption}" type="text">
-                <p class="text-small" th:text="#{editor.blog.inline.batchText}"></p>
-                <p class="field-error" role="alert" th:if="${inlineImageError != null}"
+                <p class="text-small" id="inline-image-help" th:text="#{editor.blog.inline.batchText}"></p>
+                <p class="field-error" id="inline-image-error" role="alert" th:if="${inlineImageError != null}"
                    th:text="#{${inlineImageError}}"></p>
-                <p class="field-error" role="alert" th:if="${inlineBatchError != null}"
+                <p class="field-error" id="inline-batch-error" role="alert" th:if="${inlineBatchError != null}"
                    th:text="#{${inlineBatchError}}"></p>
                 <span data-inline-retry-reset hidden th:if="${inlineRetryReset == true}"></span>
                 <input name="inlineImageRetryId" th:if="${inlineRetryId != null}" th:value="${inlineRetryId}"

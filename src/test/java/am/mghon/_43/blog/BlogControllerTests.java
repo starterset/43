@@ -1680,8 +1680,15 @@ class BlogControllerTests {
 
         String response = mvc.perform(inlineUploadRequest(path, original, files, "preview", null))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
-        assertThat(Jsoup.parse(response).text()).contains("Select no more than five images at a time.");
-        assertThat(Jsoup.parse(response).select("[data-inline-upload-result]")).isEmpty();
+        var page = Jsoup.parse(response);
+        assertThat(page.text()).contains("Select no more than five images at a time.");
+        var upload = page.selectFirst("#inlineImages");
+        assertThat(upload).isNotNull();
+        assertThat(upload.attr("aria-invalid")).isEqualTo("true");
+        assertThat(upload.attr("aria-describedby").split("\\s+"))
+                .containsExactly("inline-image-help", "inline-batch-error");
+        assertThat(page.select("#inline-image-help, #inline-batch-error")).hasSize(2);
+        assertThat(page.select("[data-inline-upload-result]")).isEmpty();
         assertThat(media.articleBodyImages(id, EN)).isEmpty();
     }
 
