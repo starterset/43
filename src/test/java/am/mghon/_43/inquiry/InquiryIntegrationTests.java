@@ -939,7 +939,10 @@ class InquiryIntegrationTests {
         assertThat(storedSnapshots()).isEqualTo(originalSnapshots);
 
         mvc.perform(editorPost(translation + "/withdraw", session)
-                        .param("revision", editorRevision(translation, session)))
+                        .param("revision", editorRevision(translation, session)).param("withdrawalChoice", "confirm")
+                        .param("title", "Revised forest walk").param("summary", "Walk through Lori")
+                        .param("whomItSuits", "Hikers").param("signatureExperience", "Forest picnic")
+                        .param("itinerary", "Follow the forest trail"))
                 .andExpect(redirectedUrl(translation));
         for (String language : List.of("hy", "en", "ru")) {
             assertTourUnavailable(detail, language);

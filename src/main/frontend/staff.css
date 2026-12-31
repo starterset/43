@@ -642,7 +642,7 @@
     justify-content: center;
   }
 
-  .staff-shell .staff-language-switch-dialog {
+  .staff-shell .staff-confirmation-dialog {
     inline-size: min(34rem, calc(100% - 2rem));
     max-block-size: calc(100dvh - 2rem);
     margin: auto;
@@ -654,12 +654,12 @@
     color: var(--color-basalt);
   }
 
-  .staff-shell .staff-language-switch-dialog[open] {
+  .staff-shell .staff-confirmation-dialog[open] {
     display: grid;
     gap: 1rem;
   }
 
-  .staff-shell .staff-language-switch-dialog::backdrop {
+  .staff-shell .staff-confirmation-dialog::backdrop {
     background: color-mix(in srgb, var(--color-basalt) 50%, transparent);
   }
 
@@ -671,7 +671,7 @@
     color: var(--staff-status-info-text);
   }
 
-  .staff-shell .staff-language-switch-actions {
+  .staff-shell .staff-confirmation-actions {
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
@@ -737,11 +737,11 @@
       grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
     }
 
-    .staff-shell .staff-language-switch-actions {
+    .staff-shell .staff-confirmation-actions {
       flex-direction: column;
     }
 
-    .staff-shell .staff-language-switch-actions button {
+    .staff-shell .staff-confirmation-actions button {
       inline-size: 100%;
     }
   }

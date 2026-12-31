@@ -91,6 +91,21 @@ class SitePageStaffTests {
                 .param("curators", title + " curators").param("selection", title + " selection");
     }
 
+    private MockHttpServletRequestBuilder withdrawal(String path, String login, String revision, String choice)
+            throws Exception {
+        var page = Jsoup.parse(html(mvc.perform(get(path).with(user(login)).param("lang", "en"))
+                .andExpect(status().isOk()).andReturn()));
+        var form = page.selectFirst("form[data-language-edition-form]");
+        assertThat(form).isNotNull();
+        var request = submit(path + "/withdraw", login, revision).param("withdrawalChoice", choice);
+        for (var field : form.select("input[name], textarea[name], select[name]")) {
+            if (!"revision".equals(field.attr("name"))) {
+                request.param(field.attr("name"), field.val());
+            }
+        }
+        return request;
+    }
+
     private static MockHttpServletRequestBuilder submit(String path, String login, String revision) {
         return post(path).with(user(login)).with(csrf()).cookie(new Cookie("language", "ru")).param("revision", revision);
     }
@@ -131,7 +146,16 @@ class SitePageStaffTests {
                 .andExpect(redirectedUrl(CONTACTS_COPY));
         for (String path : List.of(ABOUT_COPY, CONTACTS_COPY)) {
             for (String action : List.of("publish", "withdraw", "publish")) {
-                mvc.perform(submit(path + "/" + action, login, revision(path, login))).andExpect(redirectedUrl(path));
+                String original = revision(path, login);
+                if ("withdraw".equals(action)) {
+                    mvc.perform(submit(path + "/withdraw", login, original))
+                            .andExpect(status().isOk())
+                            .andExpect(content().string(containsString(messages.getMessage(
+                                    "editor.withdraw.confirm.title", null, Locale.forLanguageTag("ru")))));
+                    mvc.perform(withdrawal(path, login, original, "confirm")).andExpect(redirectedUrl(path));
+                } else {
+                    mvc.perform(submit(path + "/" + action, login, original)).andExpect(redirectedUrl(path));
+                }
             }
         }
         mvc.perform(get("/contacts").param("lang", "en")).andExpect(status().isOk())
@@ -340,10 +364,10 @@ class SitePageStaffTests {
                 .andExpect(redirectedUrl(ABOUT_COPY));
         String original = revision(ABOUT_COPY, "editor");
 
-        var race = race(submit(ABOUT_COPY + "/withdraw", "both", original),
+        var race = race(withdrawal(ABOUT_COPY, "both", original, "discard"),
                 aboutCopy("editor", original, "Edited copy"));
 
-        assertStale(race.loser(), original, ABOUT_COPY, "Edited copy");
+        assertStale(race.loser(), original, ABOUT_COPY, race.firstWon() ? "Edited copy" : "Published copy");
         if (race.firstWon()) {
             assertAbout(WITHDRAWN, "Published copy");
             mvc.perform(get("/about").param("lang", "en")).andExpect(status().isNotFound());
@@ -406,10 +430,24 @@ class SitePageStaffTests {
     private void assertStale(MvcResult result, String original, String path, String title) throws Exception {
         assertThat(result.getResponse().getStatus()).isEqualTo(409);
         Locale russian = Locale.forLanguageTag("ru");
-        assertThat(html(result)).contains("lang=\"ru\"", "href=\"" + path + "\"", "value=\"" + title + "\"",
-                        "value=\"" + original + "\"", messages.getMessage("editor.error.STALE_EDIT", null, russian),
-                        messages.getMessage("editor.reload", null, russian))
-                .doesNotContain("action=\"" + path + "/publish\"", "action=\"" + path + "/withdraw\"");
+        String content = html(result);
+        assertThat(content).contains("lang=\"ru\"", "href=\"" + path + "\"", "value=\"" + title + "\"",
+                "value=\"" + original + "\"", messages.getMessage("editor.error.STALE_EDIT", null, russian),
+                messages.getMessage("editor.reload", null, russian));
+        var page = Jsoup.parse(content);
+        assertThat(page.select("[data-staff-sticky-action-bar] [data-edition-action=publish], "
+                + "[data-staff-sticky-action-bar] [data-edition-action=withdraw]")).isEmpty();
+        if (Boolean.TRUE.equals(result.getModelAndView().getModel().get("withdrawalConfirmation"))) {
+            var choices = page.select("[data-withdrawal-confirmation] button[name=withdrawalChoice]");
+            assertThat(choices).isNotEmpty();
+            for (var choice : choices) {
+                if (!"cancel".equals(choice.attr("value"))) {
+                    assertThat(choice.hasAttr("disabled")).isTrue();
+                }
+            }
+        } else {
+            assertThat(page.select("[data-withdrawal-confirmation]")).isEmpty();
+        }
     }
 
     private RaceResult race(MockHttpServletRequestBuilder first, MockHttpServletRequestBuilder second) throws Exception {

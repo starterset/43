@@ -532,7 +532,8 @@ class CatalogEditorControllerTests {
             mvc.perform(get(TRANSLATION).with(user("editor")))
                     .andExpect(content().string(containsString("data-status=\"" + state + "\"")))
                     .andExpect(content().string(containsString("action=\"" + TRANSLATION + allowed + "\"")))
-                    .andExpect(content().string(not(containsString("action=\"" + TRANSLATION + unavailable + "\""))));
+                    .andExpect(content().string(not(containsString("data-edition-action=\""
+                            + unavailable.substring(1) + "\""))));
         }
     }
 
@@ -975,6 +976,13 @@ class CatalogEditorControllerTests {
         var published = new LanguageEditionValues(LanguageEditionStatus.PUBLISHED, copy);
         when(queries.languageEdition(3, TourLanguage.EN)).thenReturn(Optional.of(published));
         mvc.perform(submit(TRANSLATION + "/withdraw").param("revision", revision(TRANSLATION)))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Confirm withdrawal")));
+        verify(tours, never()).transitionLanguageEdition(3, TourLanguage.EN, copyRevision(Optional.of(published)), false);
+        mvc.perform(submit(TRANSLATION + "/withdraw").param("revision", copyRevision(Optional.of(published)))
+                        .param("withdrawalChoice", "confirm").param("title", copy.title())
+                        .param("summary", copy.summary()).param("whomItSuits", copy.whomItSuits())
+                        .param("signatureExperience", copy.signatureExperience()).param("itinerary", copy.itinerary()))
                 .andExpect(redirectedUrl(TRANSLATION));
         verify(tours).transitionLanguageEdition(3, TourLanguage.EN, copyRevision(Optional.of(published)), false);
     }

@@ -273,6 +273,25 @@ public class InlineImageService {
         }).toList();
     }
 
+    public boolean hasPendingText(MediaService.CoverOwner owner, long ownerId, TourLanguage language,
+                                  Map<UUID, String> altOverrides, Map<UUID, String> captionOverrides) {
+        List<EditorImage> saved = editorImages(owner, ownerId, language, Map.of(), Map.of());
+        List<EditorImage> submitted = editorImages(owner, ownerId, language, altOverrides, captionOverrides);
+        if (saved.size() != submitted.size()) {
+            return true;
+        }
+        for (int index = 0; index < saved.size(); index++) {
+            EditorImage savedImage = saved.get(index);
+            EditorImage submittedImage = submitted.get(index);
+            if (!savedImage.publicId().equals(submittedImage.publicId())
+                    || !Objects.equals(savedImage.altText(), submittedImage.altText())
+                    || !Objects.equals(savedImage.caption(), submittedImage.caption())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public BatchReview reviewUploads(List<MultipartFile> files, List<String> tokens, List<String> positions,
                                      String editor, long articleId, String revision, Object formValues,
                                      boolean previewRequested, int positionOffset) {

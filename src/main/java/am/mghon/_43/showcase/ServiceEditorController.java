@@ -56,6 +56,7 @@ class ServiceEditorController {
         }
         if (error.code() == STALE_EDIT) {
             response.setStatus(HttpStatus.CONFLICT.value());
+            model.addAttribute("reloadRequired", true);
         }
         model.addAttribute("domainError", "editor.error." + error.code().name());
         model.addAttribute("errorFields", error.fields());
@@ -462,6 +463,12 @@ class ServiceEditorController {
         UUID publicId = parsePublicId(reference);
         var template = editor.template(publicId);
         long id = template.id();
+        if ("withdraw".equals(action) && !binding.hasErrors()
+                && editor.languageEdition(id, language).filter(values -> values.status() == PUBLISHED).isPresent()) {
+            model.addAttribute("withdrawalConfirmation", true);
+            model.addAttribute("withdrawalHasPendingChanges", false);
+            return languageEditionPage(template, language, principal, session, model);
+        }
         if (!binding.hasErrors()) {
             try {
                 editor.transition(id, language, form.revision(), "publish".equals(action) ? PUBLISHED : WITHDRAWN);
@@ -471,6 +478,69 @@ class ServiceEditorController {
             }
         }
         return languageEditionPage(template, language, principal, session, model);
+    }
+
+    @PostMapping(value = LANGUAGE_EDITION_PATH + "/withdraw", params = "title")
+    String withdrawLanguageEdition(@PathVariable("id") String reference, @PathVariable TourLanguage language,
+                                   @Valid @ModelAttribute("form") LanguageEditionForm form, BindingResult binding,
+                                   @RequestParam(required = false) String withdrawalChoice,
+                                   Principal principal, HttpSession session, Model model, HttpServletResponse response) {
+        UUID publicId = parsePublicId(reference);
+        var template = editor.template(publicId);
+        long id = template.id();
+        var current = editor.languageEdition(id, language);
+        if (current.isEmpty() || current.orElseThrow().status() != PUBLISHED) {
+            if (!binding.hasErrors()) {
+                try {
+                    editor.transition(id, language, form.revision(), WITHDRAWN);
+                } catch (CatalogEditException error) {
+                    showError(error, model, response);
+                }
+            }
+            return languageEditionPage(template, language, principal, session, model);
+        }
+
+        var conflicts = captionConflicts.updateInput(session, principal.getName(), MediaService.CoverOwner.SERVICE,
+                id, language, form.inlineCaptions(), form.captionConflictChoices());
+        boolean hasPendingChanges = !form.copy().equals(current.orElseThrow().copy())
+                || inlineImages.hasPendingText(MediaService.CoverOwner.SERVICE, id, language,
+                form.inlineAltTexts(), form.inlineCaptions())
+                || conflicts != null && !conflicts.conflicts().isEmpty();
+        model.addAttribute("withdrawalHasPendingChanges", hasPendingChanges);
+
+        if ("cancel".equals(withdrawalChoice)) {
+            model.addAttribute("withdrawalConfirmation", false);
+            return languageEditionPage(template, language, principal, session, model);
+        }
+        boolean explicitConfirmation = "discard".equals(withdrawalChoice)
+                || "keep".equals(withdrawalChoice)
+                || "confirm".equals(withdrawalChoice) && !hasPendingChanges;
+        if (!explicitConfirmation || binding.hasErrors()) {
+            model.addAttribute("withdrawalConfirmation", true);
+            return languageEditionPage(template, language, principal, session, model);
+        }
+
+        try {
+            editor.transition(id, language, form.revision(), WITHDRAWN);
+            if ("keep".equals(withdrawalChoice)) {
+                current = editor.languageEdition(id, language);
+                String revision = editor.languageEditionRevision(id, current);
+                captionConflicts.rebase(session, principal.getName(), MediaService.CoverOwner.SERVICE, id, language,
+                        revision, inlineImages.bodyRevision(MediaService.CoverOwner.SERVICE, id));
+                model.addAttribute("form", new LanguageEditionForm(form.title(), form.summary(), form.description(),
+                        form.callToAction(), form.inlineAltTexts(), form.inlineCaptions(),
+                        form.captionConflictChoices(), revision));
+                model.addAttribute("withdrawalConfirmation", false);
+                return languageEditionPage(template, language, principal, session, model);
+            }
+            captionConflicts.clear(session, principal.getName(), MediaService.CoverOwner.SERVICE, id, language);
+            return "redirect:" + languageEditionPath(publicId, language);
+        } catch (CatalogEditException error) {
+            showError(error, model, response);
+            model.addAttribute("withdrawalConfirmation", error.code() == STALE_EDIT);
+            model.addAttribute("withdrawalHasPendingChanges", hasPendingChanges);
+            return languageEditionPage(template, language, principal, session, model);
+        }
     }
 
     private String sharedPage(SharedPreview preview, Locale locale, Model model) {

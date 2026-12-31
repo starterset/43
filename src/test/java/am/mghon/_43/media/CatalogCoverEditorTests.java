@@ -388,8 +388,17 @@ class CatalogCoverEditorTests {
 
     private void withdraw(String shared, String language) throws Exception {
         String translation = shared + "/editions/" + language;
-        mvc.perform(post(translation + "/withdraw").with(user("editor")).with(csrf())
-                        .param("revision", revision(translation)))
+        String html = editorPage(translation);
+        var form = Jsoup.parse(html).selectFirst("form[data-language-edition-form]");
+        assertThat(form).isNotNull();
+        var request = post(translation + "/withdraw").with(user("editor")).with(csrf())
+                .param("revision", revision(translation)).param("withdrawalChoice", "confirm");
+        for (var field : form.select("input[name], textarea[name], select[name]")) {
+            if (!Set.of("revision", "_csrf").contains(field.attr("name"))) {
+                request.param(field.attr("name"), field.val());
+            }
+        }
+        mvc.perform(request)
                 .andExpect(redirectedUrl(translation));
     }
 

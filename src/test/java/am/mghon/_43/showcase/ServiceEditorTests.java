@@ -305,6 +305,12 @@ class ServiceEditorTests {
         mvc.perform(get("/callback").param("serviceId", Long.toString(internalId)).param("lang", "en"))
                 .andExpect(status().isBadRequest());
 
+        String withdrawalRevision = revision(hy);
+        mvc.perform(submit(hy + "/withdraw", "editor").param("revision", withdrawalRevision))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Confirm withdrawal")));
+        assertThat(editor.languageEdition(internalId, am.mghon._43.catalog.TourLanguage.HY).orElseThrow().status())
+                .isEqualTo(PUBLISHED);
         changeStatus(hy, "withdraw", "editor");
         mvc.perform(get(publicPath)).andExpect(status().isNotFound());
         mvc.perform(get(publicPath).param("lang", "en")).andExpect(status().isOk());
@@ -732,8 +738,21 @@ class ServiceEditorTests {
     }
 
     private void changeStatus(String path, String action, String login) throws Exception {
-        mvc.perform(submit(path + "/" + action, login).param("revision", revision(path)))
-                .andExpect(redirectedUrl(path));
+        String revision = revision(path);
+        if ("withdraw".equals(action)) {
+            long templateId = id(path.substring(0, path.indexOf("/editions/")));
+            var copy = editor.languageEdition(templateId,
+                    am.mghon._43.catalog.TourLanguage.valueOf(path.substring(path.lastIndexOf('/') + 1)))
+                    .orElseThrow().copy();
+            mvc.perform(submit(path + "/withdraw", login).param("revision", revision)
+                            .param("withdrawalChoice", "confirm").param("title", copy.title())
+                            .param("summary", copy.summary()).param("description", copy.description())
+                            .param("callToAction", copy.callToAction()))
+                    .andExpect(redirectedUrl(path));
+        } else {
+            mvc.perform(submit(path + "/" + action, login).param("revision", revision))
+                    .andExpect(redirectedUrl(path));
+        }
     }
 
     private void assertInvalidAction(String path, String action) throws Exception {

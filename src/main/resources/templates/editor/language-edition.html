@@ -95,8 +95,10 @@
             <p th:text="#{editor.languageEdition.reference.choose}"></p>
         </div>
     </section>
-    <form class="space-y-4" data-language-edition-form method="post" th:action="@{${path}}"
-          th:attr="data-initially-dirty=${#fields.hasErrors('*') or domainError != null},
+    <form class="space-y-4" data-language-edition-form id="language-edition-form" method="post"
+          th:action="@{${path}}"
+          th:attr="data-initially-dirty=${#fields.hasErrors('*') or domainError != null or withdrawalHasPendingChanges == true},
+                   data-withdrawal-pending=${withdrawalHasPendingChanges == true},
                    enctype=${inlineImagePath != null or bodyReplacementPath != null ? 'multipart/form-data' : null}"
           th:object="${form}">
         <input name="switchToLanguage" type="hidden" value="">
@@ -592,6 +594,31 @@
             <p class="field-error" role="alert" th:if="${captionConflictStale == true}"
                th:text="#{editor.gallery.captionConflict.stale}"></p>
         </section>
+        <section aria-labelledby="withdrawal-confirmation-title"
+                 class="staff-alert-warning flex flex-col gap-3 rounded-lg p-4" data-withdrawal-confirmation
+                 role="alert" th:if="${withdrawalConfirmation == true}">
+            <div class="space-y-2">
+                <h2 class="font-semibold" id="withdrawal-confirmation-title"
+                    th:text="#{editor.withdraw.confirm.title}"></h2>
+                <p th:text="${withdrawalHasPendingChanges == true} ? #{editor.withdraw.confirm.pending} : #{editor.withdraw.confirm.clean}"></p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+                <button class="btn-primary" formnovalidate name="withdrawalChoice" th:disabled="${reloadRequired == true}"
+                        th:formaction="@{${path + '/withdraw'}}" th:if="${withdrawalHasPendingChanges == true}"
+                        th:text="#{editor.withdraw.keepEditing}" type="submit" value="keep"></button>
+                <button class="btn-danger-outline" formnovalidate name="withdrawalChoice"
+                        th:disabled="${reloadRequired == true}" th:formaction="@{${path + '/withdraw'}}"
+                        th:if="${withdrawalHasPendingChanges == true}"
+                        th:text="#{editor.withdraw.discardChanges}" type="submit" value="discard"></button>
+                <button class="btn-danger-outline" formnovalidate name="withdrawalChoice"
+                        th:disabled="${reloadRequired == true}" th:formaction="@{${path + '/withdraw'}}"
+                        th:if="${withdrawalHasPendingChanges != true}"
+                        th:text="#{editor.withdraw}" type="submit" value="confirm"></button>
+                <button class="btn-ghost" formnovalidate name="withdrawalChoice"
+                        th:formaction="@{${path + '/withdraw'}}" th:text="#{editor.withdraw.cancel}"
+                        type="submit" value="cancel"></button>
+            </div>
+        </section>
         <div class="staff-edition-action-bar" data-staff-sticky-action-bar
              th:attr="data-status=${translationStatus == null ? 'NEW' : translationStatus.name()}"
              th:classappend="${reloadRequired == true} ? ' is-reload-required'">
@@ -630,31 +657,56 @@
                         th:text="${translationStatus.name() == 'WITHDRAWN'} ? #{editor.saveAndRepublish} : #{editor.saveAndPublish}"
                         type="submit"></button>
                 <button class="btn-danger-outline" data-edition-action="withdraw"
-                        form="language-edition-withdraw-form"
                         th:disabled="${reloadRequired == true}"
+                        th:formaction="@{${path + '/withdraw'}}"
                         th:if="${reloadRequired != true and translationStatus != null and translationStatus.name() == 'PUBLISHED'}"
                         th:text="#{editor.withdraw}" type="submit"></button>
             </div>
         </div>
     </form>
-    <form id="language-edition-withdraw-form" method="post" th:action="@{${path + '/withdraw'}}"
-          th:if="${reloadRequired != true and translationStatus != null and translationStatus.name() == 'PUBLISHED'}">
-        <input name="revision" th:value="${galleryRequest == true ? form.revision : currentRevision}" type="hidden">
-    </form>
     <dialog aria-describedby="language-switch-description" aria-labelledby="language-switch-title"
-            class="staff-language-switch-dialog" data-language-switch-dialog>
+            class="staff-confirmation-dialog staff-language-switch-dialog" data-language-switch-dialog>
         <h2 id="language-switch-title" th:text="#{editor.languageEdition.switch.title}"></h2>
         <p id="language-switch-description" th:text="#{editor.languageEdition.switch.description}"></p>
         <p class="staff-language-switch-live-effect"
            th:if="${translationStatus != null and translationStatus.name() == 'PUBLISHED'}"
            th:text="#{editor.languageEdition.switch.publishedEffect}"></p>
-        <div class="staff-language-switch-actions">
+        <div class="staff-confirmation-actions staff-language-switch-actions">
             <button class="btn-primary" data-language-switch-save
                     th:text="#{editor.languageEdition.switch.save}" type="button"></button>
             <button class="btn-danger-outline" data-language-switch-discard
                     th:text="#{editor.languageEdition.switch.discard}" type="button"></button>
             <button class="btn-ghost" data-language-switch-stay
                     th:text="#{editor.languageEdition.switch.stay}" type="button"></button>
+        </div>
+    </dialog>
+    <dialog aria-describedby="withdrawal-dialog-description" aria-labelledby="withdrawal-dialog-title"
+            class="staff-confirmation-dialog" data-withdrawal-dialog>
+        <h2 id="withdrawal-dialog-title" th:text="#{editor.withdraw.confirm.title}"></h2>
+        <p id="withdrawal-dialog-description">
+            <span data-withdrawal-clean-description th:hidden="${withdrawalHasPendingChanges == true}"
+                  th:text="#{editor.withdraw.confirm.clean}"></span>
+            <span data-withdrawal-pending-description th:hidden="${withdrawalHasPendingChanges != true}"
+                  th:text="#{editor.withdraw.confirm.pending}"></span>
+        </p>
+        <div class="staff-confirmation-actions" data-withdrawal-clean-actions
+             th:hidden="${withdrawalHasPendingChanges == true}">
+            <button class="btn-danger-outline" form="language-edition-form" formnovalidate
+                    name="withdrawalChoice" th:formaction="@{${path + '/withdraw'}}"
+                    th:text="#{editor.withdraw}" type="submit" value="confirm"></button>
+            <button class="btn-ghost" data-withdrawal-cancel th:text="#{editor.withdraw.cancel}"
+                    type="button"></button>
+        </div>
+        <div class="staff-confirmation-actions" data-withdrawal-pending-actions
+             th:hidden="${withdrawalHasPendingChanges != true}">
+            <button class="btn-primary" form="language-edition-form" formnovalidate
+                    name="withdrawalChoice" th:formaction="@{${path + '/withdraw'}}"
+                    th:text="#{editor.withdraw.keepEditing}" type="submit" value="keep"></button>
+            <button class="btn-danger-outline" form="language-edition-form" formnovalidate
+                    name="withdrawalChoice" th:formaction="@{${path + '/withdraw'}}"
+                    th:text="#{editor.withdraw.discardChanges}" type="submit" value="discard"></button>
+            <button class="btn-ghost" data-withdrawal-cancel th:text="#{editor.withdraw.cancel}"
+                    type="button"></button>
         </div>
     </dialog>
 </section>

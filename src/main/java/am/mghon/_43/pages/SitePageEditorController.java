@@ -191,6 +191,12 @@ class SitePageEditorController {
     String transition(@PathVariable String key, @PathVariable TourLanguage language, @PathVariable String action,
                       @Valid @ModelAttribute("transition") Transition form, BindingResult binding,
                       Model model, HttpServletResponse response) {
+        if ("withdraw".equals(action) && !binding.hasErrors()
+                && editor.languageEdition(key, language).filter(values -> values.status() == PUBLISHED).isPresent()) {
+            model.addAttribute("withdrawalConfirmation", true);
+            model.addAttribute("withdrawalHasPendingChanges", false);
+            return languageEditionPage(key, language, model);
+        }
         if (!binding.hasErrors()) {
             try {
                 editor.transition(key, language, form.revision(), "publish".equals(action) ? PUBLISHED : WITHDRAWN);
@@ -200,6 +206,55 @@ class SitePageEditorController {
             }
         }
         return languageEditionPage(key, language, model);
+    }
+
+    @PostMapping(value = LANGUAGE_EDITION_PATH + "/withdraw", params = "title")
+    String withdrawLanguageEdition(@PathVariable String key, @PathVariable TourLanguage language,
+                                   @Valid @ModelAttribute("form") LanguageEditionForm form, BindingResult binding,
+                                   @RequestParam(required = false) String withdrawalChoice,
+                                   Model model, HttpServletResponse response) {
+        var current = editor.languageEdition(key, language);
+        if (current.isEmpty() || current.orElseThrow().status() != PUBLISHED) {
+            if (!binding.hasErrors()) {
+                try {
+                    editor.transition(key, language, form.revision(), WITHDRAWN);
+                } catch (CatalogEditException error) {
+                    showError(error, model, response);
+                }
+            }
+            return languageEditionPage(key, language, model);
+        }
+
+        boolean hasPendingChanges = !form.copy(key).equals(current.orElseThrow().copy());
+        model.addAttribute("withdrawalHasPendingChanges", hasPendingChanges);
+        if ("cancel".equals(withdrawalChoice)) {
+            model.addAttribute("withdrawalConfirmation", false);
+            return languageEditionPage(key, language, model);
+        }
+        boolean explicitConfirmation = "discard".equals(withdrawalChoice)
+                || "keep".equals(withdrawalChoice)
+                || "confirm".equals(withdrawalChoice) && !hasPendingChanges;
+        if (!explicitConfirmation || binding.hasErrors()) {
+            model.addAttribute("withdrawalConfirmation", true);
+            return languageEditionPage(key, language, model);
+        }
+
+        try {
+            editor.transition(key, language, form.revision(), WITHDRAWN);
+            if ("keep".equals(withdrawalChoice)) {
+                current = editor.languageEdition(key, language);
+                model.addAttribute("form", new LanguageEditionForm(form.title(), form.curators(), form.selection(),
+                        form.intro(), form.address(), form.hours(), languageEditionRevision(current)));
+                model.addAttribute("withdrawalConfirmation", false);
+                return languageEditionPage(key, language, model);
+            }
+            return "redirect:" + languageEditionPath(key, language);
+        } catch (CatalogEditException error) {
+            showError(error, model, response);
+            model.addAttribute("withdrawalConfirmation", error.code() == STALE_EDIT);
+            model.addAttribute("withdrawalHasPendingChanges", hasPendingChanges);
+            return languageEditionPage(key, language, model);
+        }
     }
 
     private String languageEditionPage(String key, TourLanguage language, Model model) {

@@ -88,6 +88,10 @@ class BlogControllerTests {
     @Autowired
     MediaService media;
     @Autowired
+    InlineImageService inlineImages;
+    @Autowired
+    InlineCaptionConflicts captionConflicts;
+    @Autowired
     MediaRetryList retryLists;
     @MockitoBean
     Clock clock;
@@ -637,7 +641,7 @@ class BlogControllerTests {
 
         var pending = coverPreview(shared, replacement, newDate, original);
         String hy = shared + "/article/HY";
-        mvc.perform(submit(hy + "/withdraw").param("revision", revision(hy)))
+        mvc.perform(confirmedWithdrawal(hy, revision(hy)))
                 .andExpect(status().is3xxRedirection());
         var stale = mvc.perform(reviewedReplacement(shared, replacement, newDate, original,
                         field(pending, "coverConfirmation")))
@@ -793,7 +797,7 @@ class BlogControllerTests {
         mvc.perform(get(url.replace(digest, "0".repeat(64)))).andExpect(status().isNotFound())
                 .andExpect(header().string("Cache-Control", "no-store"));
 
-        mvc.perform(submit(translation + "/withdraw").param("revision", revision(translation)))
+        mvc.perform(confirmedWithdrawal(translation, revision(translation)))
                 .andExpect(status().is3xxRedirection());
         mvc.perform(get(url).header("If-None-Match", etag)).andExpect(status().isNotFound())
                 .andExpect(header().string("Cache-Control", "no-store")).andExpect(content().bytes(new byte[0]));
@@ -1320,6 +1324,124 @@ class BlogControllerTests {
                 .andExpect(handler().handlerType(BlogEditorController.class));
         mvc.perform(both.with(user("both"))).andExpect(status().isOk())
                 .andExpect(handler().handlerType(BlogEditorController.class));
+    }
+
+    @Test
+    void shouldRequireExplicitConfirmationBeforeWithdrawingAPublishedEdition() throws Exception {
+        BlogArticle article = articles.save(new BlogArticle(DATE));
+        BlogLanguageEdition edition = publish(article, EN, "Saved article");
+        String path = languageEditionPath(article.id(), "EN");
+
+        var response = mvc.perform(submit(path + "/withdraw").param("revision", revision(path)))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Confirm withdrawal"))).andReturn();
+        assertThat(Jsoup.parse(response.getResponse().getContentAsString())
+                .select("[data-withdrawal-confirmation] button[name=withdrawalChoice]").eachAttr("value"))
+                .containsExactly("confirm", "cancel");
+
+        assertThat(edition.status()).isEqualTo(PUBLISHED);
+        assertThat(edition.title()).isEqualTo("Saved article");
+    }
+
+    @Test
+    void shouldPreservePendingCopyAltTextAndCaptionsUntilWithdrawalIsConfirmed() throws Exception {
+        BlogArticle article = articles.save(new BlogArticle(DATE));
+        long imageId = addGalleryImage(article.id(), EN, 1, "Saved alt text", "Saved caption");
+        UUID imagePublicId = media.imagePublicId(imageId).orElseThrow();
+        BlogLanguageEdition edition = new BlogLanguageEdition(article, EN, "Saved article", "Saved summary",
+                "<p>Saved body [image:" + imagePublicId + "]</p>");
+        edition.changeStatus(PUBLISHED);
+        translations.save(edition);
+        String path = languageEditionPath(article.id(), "EN");
+        String originalRevision = revision(path);
+
+        var prompted = mvc.perform(pendingWithdrawal(path, originalRevision, imagePublicId, null))
+                .andExpect(status().isOk()).andReturn();
+        var promptedPage = Jsoup.parse(prompted.getResponse().getContentAsString());
+        assertThat(promptedPage.text()).contains("Confirm withdrawal", "unsaved changes", "alt text", "captions");
+        assertThat(promptedPage.select("[data-withdrawal-confirmation] button[name=withdrawalChoice]").eachAttr("value"))
+                .containsExactly("keep", "discard", "cancel");
+        var dialog = requireNonNull(promptedPage.selectFirst("[data-withdrawal-dialog]"));
+        assertThat(dialog.attr("aria-labelledby")).isEqualTo("withdrawal-dialog-title");
+        assertThat(dialog.attr("aria-describedby")).isEqualTo("withdrawal-dialog-description");
+        assertThat(dialog.select("button[form=language-edition-form][name=withdrawalChoice]").eachAttr("value"))
+                .containsExactly("confirm", "keep", "discard");
+        assertThat(dialog.select("[data-withdrawal-cancel]")).hasSize(2);
+        assertThat(promptedPage.select("#title").val()).isEqualTo("Pending article");
+        assertThat(promptedPage.select("#body").text()).contains("Pending body");
+        assertThat(promptedPage.select("input[name='inlineAltTexts[" + imagePublicId + "]']").val())
+                .isEqualTo("Pending alt text");
+        assertThat(promptedPage.select("input[name='inlineCaptions[" + imagePublicId + "]']").val())
+                .isEqualTo("Pending caption");
+        assertThat(edition.status()).isEqualTo(PUBLISHED);
+        assertThat(edition.title()).isEqualTo("Saved article");
+        assertThat(media.articleBodyImages(article.id(), EN).getFirst().altText()).isEqualTo("Saved alt text");
+        assertThat(media.articleBodyImages(article.id(), EN).getFirst().caption()).isEqualTo("Saved caption");
+
+        mvc.perform(pendingWithdrawal(path, originalRevision, imagePublicId, "cancel"))
+                .andExpect(status().isOk()).andExpect(content().string(containsString("Pending article")));
+        assertThat(edition.status()).isEqualTo(PUBLISHED);
+
+        MockHttpSession session = new MockHttpSession();
+        captionConflicts.recordReplacement(session, "editor", MediaService.CoverOwner.ARTICLE, article.id(), EN,
+                originalRevision, inlineImages.bodyRevision(MediaService.CoverOwner.ARTICLE, article.id()),
+                Map.of(imagePublicId, new InlineCaptionConflicts.CaptionChange("Saved caption", "Reviewed caption")),
+                Map.of(imagePublicId, "Pending caption"), Map.of());
+        var kept = mvc.perform(pendingWithdrawal(path, originalRevision, imagePublicId, "keep").session(session))
+                .andExpect(status().isOk()).andExpect(content().string(containsString("Pending article")))
+                .andExpect(content().string(containsString("Pending alt text")))
+                .andExpect(content().string(containsString("Pending caption"))).andReturn();
+        assertThat(edition.status()).isEqualTo(WITHDRAWN);
+        assertThat(edition.title()).isEqualTo("Saved article");
+        assertThat(media.articleBodyImages(article.id(), EN).getFirst().altText()).isEqualTo("Saved alt text");
+        assertThat(media.articleBodyImages(article.id(), EN).getFirst().caption()).isEqualTo("Saved caption");
+        assertThat(REVISION.matcher(kept.getResponse().getContentAsString()).find()).isTrue();
+        var rebasedConflict = captionConflicts.current(session, "editor", MediaService.CoverOwner.ARTICLE,
+                article.id(), EN);
+        assertThat(rebasedConflict).isNotNull();
+        assertThat(rebasedConflict.revision()).isEqualTo(revision(path));
+        assertThat(rebasedConflict.bodyRevision())
+                .isEqualTo(inlineImages.bodyRevision(MediaService.CoverOwner.ARTICLE, article.id()));
+    }
+
+    @Test
+    void shouldDiscardPendingCopyAndImageTextOnlyAfterConfirmedWithdrawal() throws Exception {
+        BlogArticle article = articles.save(new BlogArticle(DATE));
+        long imageId = addGalleryImage(article.id(), EN, 1, "Saved alt text", "Saved caption");
+        UUID imagePublicId = media.imagePublicId(imageId).orElseThrow();
+        BlogLanguageEdition edition = new BlogLanguageEdition(article, EN, "Saved article", "Saved summary",
+                "<p>Saved body [image:" + imagePublicId + "]</p>");
+        edition.changeStatus(PUBLISHED);
+        translations.save(edition);
+        String path = languageEditionPath(article.id(), "EN");
+
+        mvc.perform(pendingWithdrawal(path, revision(path), imagePublicId, "discard"))
+                .andExpect(status().is3xxRedirection());
+
+        var withdrawn = translations.findByArticleIdAndLanguage(article.id(), EN).orElseThrow();
+        assertThat(withdrawn.status()).isEqualTo(WITHDRAWN);
+        assertThat(withdrawn.title()).isEqualTo("Saved article");
+        assertThat(withdrawn.body()).contains("Saved body").doesNotContain("Pending body");
+        assertThat(media.articleBodyImages(article.id(), EN).getFirst().altText()).isEqualTo("Saved alt text");
+        assertThat(media.articleBodyImages(article.id(), EN).getFirst().caption()).isEqualTo("Saved caption");
+    }
+
+    @Test
+    void shouldRejectStaleConfirmedWithdrawalAndRedisplayPendingInput() throws Exception {
+        BlogArticle article = articles.save(new BlogArticle(DATE));
+        publish(article, EN, "Saved article");
+        String path = languageEditionPath(article.id(), "EN");
+        String originalRevision = revision(path);
+        saveCompleteCopy(path, originalRevision, "Winning article");
+
+        mvc.perform(pendingWithdrawal(path, originalRevision, null, "discard"))
+                .andExpect(status().isConflict())
+                .andExpect(content().string(containsString("Pending article")))
+                .andExpect(content().string(containsString("value=\"" + originalRevision + "\"")));
+
+        var latest = translations.findByArticleIdAndLanguage(article.id(), EN).orElseThrow();
+        assertThat(latest.status()).isEqualTo(PUBLISHED);
+        assertThat(latest.title()).isEqualTo("Winning article");
     }
 
     @Test
@@ -1867,7 +1989,7 @@ class BlogControllerTests {
         var notModified = mvc.perform(get(imageUrl).header("If-None-Match", etag))
                 .andExpect(status().isNotModified()).andReturn().getResponse();
         assertThat(notModified.getContentAsByteArray()).isEmpty();
-        mvc.perform(submit(path + "/withdraw").param("revision", revision(path)))
+        mvc.perform(confirmedWithdrawal(path, revision(path)))
                 .andExpect(redirectedUrl(path));
         mvc.perform(get(imageUrl).header("If-None-Match", etag)).andExpect(status().isNotFound())
                 .andExpect(header().string("Cache-Control", "no-store"));
@@ -2111,8 +2233,37 @@ class BlogControllerTests {
     }
 
     private void transition(String path, String action) throws Exception {
-        mvc.perform(submit(path + "/" + action).param("revision", revision(path)))
-                .andExpect(redirectedUrl(path));
+        String revision = revision(path);
+        if ("withdraw".equals(action)) {
+            mvc.perform(confirmedWithdrawal(path, revision)).andExpect(redirectedUrl(path));
+        } else {
+            mvc.perform(submit(path + "/" + action).param("revision", revision)).andExpect(redirectedUrl(path));
+        }
+    }
+
+    private MockHttpServletRequestBuilder confirmedWithdrawal(String path, String revision) {
+        int languageMarker = path.indexOf("/article/");
+        UUID publicId = UUID.fromString(path.substring(EDITOR.length() + 1, languageMarker));
+        TourLanguage language = TourLanguage.valueOf(path.substring(languageMarker + "/article/".length()));
+        BlogArticle article = articles.findByPublicId(publicId).orElseThrow();
+        BlogLanguageEdition edition = translations.findByArticleIdAndLanguage(article.id(), language).orElseThrow();
+        return submit(path + "/withdraw").param("revision", revision).param("withdrawalChoice", "confirm")
+                .param("title", edition.title()).param("summary", edition.summary()).param("body", edition.body());
+    }
+
+    private MockHttpServletRequestBuilder pendingWithdrawal(String path, String revision, UUID imagePublicId,
+                                                            String choice) {
+        String body = imagePublicId == null ? "Pending body" : "<p>Pending body [image:" + imagePublicId + "]</p>";
+        var request = submit(path + "/withdraw").param("revision", revision).param("title", "Pending article")
+                .param("summary", "Pending summary").param("body", body);
+        if (imagePublicId != null) {
+            request.param("inlineAltTexts[" + imagePublicId + "]", "Pending alt text")
+                    .param("inlineCaptions[" + imagePublicId + "]", "Pending caption");
+        }
+        if (choice != null) {
+            request.param("withdrawalChoice", choice);
+        }
+        return request;
     }
 
     private UUID publicId(long id) {

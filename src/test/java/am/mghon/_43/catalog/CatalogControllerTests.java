@@ -615,9 +615,22 @@ class CatalogControllerTests {
         String path = "/staff/editor/tours/" + tourPublicId(id) + "/editions/" + language;
         var response = mvc.perform(get(path).with(user("editor")))
                 .andExpect(status().isOk()).andReturn().getResponse();
-        var revision = REVISION.matcher(response.getContentAsString());
+        String pageHtml = response.getContentAsString();
+        var revision = REVISION.matcher(pageHtml);
         assertTrue(revision.find(), "Missing form revision for " + path);
-        mvc.perform(post(path + "/" + action).with(user("editor")).with(csrf()).param("revision", revision.group(1)))
+        var request = post(path + "/" + action).with(user("editor")).with(csrf())
+                .param("revision", revision.group(1));
+        if ("withdraw".equals(action)) {
+            request.param("withdrawalChoice", "confirm");
+            var form = Jsoup.parse(pageHtml).selectFirst("form[data-language-edition-form]");
+            assertThat(form).isNotNull();
+            for (var field : form.select("input[name], textarea[name], select[name]")) {
+                if (!List.of("revision", "_csrf").contains(field.attr("name"))) {
+                    request.param(field.attr("name"), field.val());
+                }
+            }
+        }
+        mvc.perform(request)
                 .andExpect(redirectedUrl(path));
     }
 

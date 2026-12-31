@@ -272,6 +272,64 @@ class BlogEditorController {
         return saveLanguageEdition(publicId, language, form, binding, null, principal, session, model, response, true);
     }
 
+    @PostMapping(value = LANGUAGE_EDITION_PATH + "/withdraw", params = "title")
+    String withdrawLanguageEdition(@PathVariable UUID publicId, @PathVariable TourLanguage language,
+                                   @Valid @ModelAttribute("form") LanguageEditionForm form, BindingResult binding,
+                                   @RequestParam(required = false) String withdrawalChoice,
+                                   Principal principal, HttpSession session, Model model, HttpServletResponse response) {
+        long id = editor.internalId(publicId);
+        var current = editor.languageEditionPreview(id, language).values();
+        if (current.isEmpty() || current.orElseThrow().status() != PUBLISHED) {
+            if (!binding.hasErrors()) {
+                try {
+                    editor.transition(id, language, form.revision(), WITHDRAWN);
+                } catch (CatalogEditException error) {
+                    showError(error, model, response);
+                }
+            }
+            return languageEditionPage(id, language, principal, session, model);
+        }
+
+        var conflicts = captionConflicts.updateInput(session, principal.getName(), MediaService.CoverOwner.ARTICLE,
+                id, language, form.inlineCaptions(), form.captionConflictChoices());
+        boolean hasPendingChanges = !form.copy().equals(current.orElseThrow().copy())
+                || inlineImages.hasPendingText(MediaService.CoverOwner.ARTICLE, id, language,
+                form.inlineAltTexts(), form.inlineCaptions())
+                || conflicts != null && !conflicts.conflicts().isEmpty();
+        model.addAttribute("withdrawalHasPendingChanges", hasPendingChanges);
+
+        if ("cancel".equals(withdrawalChoice)) {
+            model.addAttribute("withdrawalConfirmation", false);
+            return languageEditionPage(id, language, principal, session, model);
+        }
+        boolean explicitConfirmation = "discard".equals(withdrawalChoice)
+                || "keep".equals(withdrawalChoice)
+                || "confirm".equals(withdrawalChoice) && !hasPendingChanges;
+        if (!explicitConfirmation || binding.hasErrors()) {
+            model.addAttribute("withdrawalConfirmation", true);
+            return languageEditionPage(id, language, principal, session, model);
+        }
+
+        try {
+            editor.transition(id, language, form.revision(), WITHDRAWN);
+            if ("keep".equals(withdrawalChoice)) {
+                String revision = editor.languageEditionPreview(id, language).revision();
+                captionConflicts.rebase(session, principal.getName(), MediaService.CoverOwner.ARTICLE,
+                        id, language, revision, inlineImages.bodyRevision(MediaService.CoverOwner.ARTICLE, id));
+                model.addAttribute("form", new LanguageEditionForm(form.title(), form.summary(), form.body(),
+                        revision, form.inlineAltTexts(), form.inlineCaptions(), form.captionConflictChoices()));
+                model.addAttribute("withdrawalConfirmation", false);
+                return languageEditionPage(id, language, principal, session, model);
+            }
+            captionConflicts.clear(session, principal.getName(), MediaService.CoverOwner.ARTICLE, id, language);
+            return "redirect:" + languageEditionPath(id, language);
+        } catch (CatalogEditException error) {
+            showError(error, model, response);
+            model.addAttribute("withdrawalConfirmation", error.code() == STALE_EDIT);
+            return languageEditionPage(id, language, principal, session, model);
+        }
+    }
+
     private String saveLanguageEdition(UUID publicId, TourLanguage language, LanguageEditionForm form,
                                        BindingResult binding, TourLanguage switchToLanguage, Principal principal,
                                        HttpSession session, Model model, HttpServletResponse response,
@@ -513,6 +571,13 @@ class BlogEditorController {
                       @Valid @ModelAttribute("transition") Transition form, BindingResult binding,
                       Principal principal, HttpSession session, Model model, HttpServletResponse response) {
         long id = editor.internalId(publicId);
+        if ("withdraw".equals(action) && !binding.hasErrors()
+                && editor.languageEditionPreview(id, language).values()
+                .filter(values -> values.status() == PUBLISHED).isPresent()) {
+            model.addAttribute("withdrawalConfirmation", true);
+            model.addAttribute("withdrawalHasPendingChanges", false);
+            return languageEditionPage(id, language, principal, session, model);
+        }
         if (!binding.hasErrors()) {
             try {
                 editor.transition(id, language, form.revision(), "publish".equals(action) ? PUBLISHED : WITHDRAWN);

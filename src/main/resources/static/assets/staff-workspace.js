@@ -2,13 +2,38 @@
     "use strict";
 
     let dirty = false;
+    let withdrawalHasPendingChanges = false;
     let pendingLanguageLink = null;
     const languageEditionForm = document.querySelector("[data-language-edition-form]");
     const languageSwitchDialog = document.querySelector("[data-language-switch-dialog]");
+    const withdrawalDialog = document.querySelector("[data-withdrawal-dialog]");
+    const withdrawalCleanActions = document.querySelector("[data-withdrawal-clean-actions]");
+    const withdrawalPendingActions = document.querySelector("[data-withdrawal-pending-actions]");
+    const withdrawalCleanDescription = document.querySelector("[data-withdrawal-clean-description]");
+    const withdrawalPendingDescription = document.querySelector("[data-withdrawal-pending-description]");
+
+    function updateWithdrawalChoices() {
+        if (withdrawalCleanActions) {
+            withdrawalCleanActions.hidden = withdrawalHasPendingChanges;
+        }
+        if (withdrawalPendingActions) {
+            withdrawalPendingActions.hidden = !withdrawalHasPendingChanges;
+        }
+        if (withdrawalCleanDescription) {
+            withdrawalCleanDescription.hidden = withdrawalHasPendingChanges;
+        }
+        if (withdrawalPendingDescription) {
+            withdrawalPendingDescription.hidden = !withdrawalHasPendingChanges;
+        }
+    }
 
     if (languageEditionForm?.dataset.initiallyDirty === "true") {
         dirty = true;
+        withdrawalHasPendingChanges = true;
     }
+    withdrawalHasPendingChanges = withdrawalHasPendingChanges
+        || languageEditionForm?.dataset.withdrawalPending === "true";
+    updateWithdrawalChoices();
 
     document.querySelectorAll("[data-language-switch]").forEach(link => {
         link.removeAttribute("target");
@@ -42,6 +67,10 @@
             return;
         }
         dirty = true;
+        if (languageEditionForm?.contains(element)) {
+            withdrawalHasPendingChanges = true;
+            updateWithdrawalChoices();
+        }
     }
 
     document.addEventListener("input", trackChanges, true);
@@ -49,11 +78,17 @@
     document.addEventListener("staff:form-dirty", event => {
         if (isInWorkspace(event.target)) {
             dirty = true;
+            if (languageEditionForm?.contains(event.target)) {
+                withdrawalHasPendingChanges = true;
+                updateWithdrawalChoices();
+            }
         }
     });
     document.addEventListener("staff:form-clean", event => {
         if (isInWorkspace(event.target)) {
             dirty = false;
+            withdrawalHasPendingChanges = false;
+            updateWithdrawalChoices();
         }
     });
 
@@ -67,10 +102,28 @@
             return;
         }
         dirty = false;
+        withdrawalHasPendingChanges = false;
     });
 
     document.addEventListener("click", event => {
         if (!(event.target instanceof Element)) {
+            return;
+        }
+
+        const withdrawalAction = event.target.closest("[data-edition-action=withdraw]");
+        if (withdrawalAction) {
+            if (!withdrawalDialog || typeof withdrawalDialog.showModal !== "function") {
+                return;
+            }
+            event.preventDefault();
+            updateWithdrawalChoices();
+            withdrawalDialog.showModal();
+            return;
+        }
+
+        if (event.target.closest("[data-withdrawal-cancel]")) {
+            event.preventDefault();
+            withdrawalDialog?.close();
             return;
         }
 

@@ -5,14 +5,15 @@ import vm from "node:vm";
 
 const script = readFileSync(new URL("../../main/resources/static/assets/staff-workspace.js", import.meta.url), "utf8");
 
-function createHarness() {
+function createHarness({initiallyDirty = "false", withdrawalPending = "false"} = {}) {
     const listeners = new Map();
     const workspace = {};
     const navigations = [];
 
     class FakeElement {
-        constructor({insideWorkspace = false, dataset = {}, attributes = {}} = {}) {
+        constructor({insideWorkspace = false, insideForm = false, dataset = {}, attributes = {}} = {}) {
             this.insideWorkspace = insideWorkspace;
+            this.insideForm = insideForm;
             this.dataset = dataset;
             this.attributes = {...attributes};
             this.hidden = false;
@@ -34,6 +35,12 @@ function createHarness() {
             if (selector === "[data-language-switch-stay]" && this.dataset.languageSwitchStay !== undefined) {
                 return this;
             }
+            if (selector === "[data-edition-action=withdraw]" && this.dataset.editionAction === "withdraw") {
+                return this;
+            }
+            if (selector === "[data-withdrawal-cancel]" && this.dataset.withdrawalCancel !== undefined) {
+                return this;
+            }
             if (selector === "[data-edition-auxiliary-control]" && this.dataset.editionAuxiliaryControl !== undefined) {
                 return this;
             }
@@ -51,13 +58,17 @@ function createHarness() {
 
     class FakeForm extends FakeElement {
         constructor() {
-            super({insideWorkspace: true});
+            super({insideWorkspace: true, dataset: {initiallyDirty, withdrawalPending}});
             this.requestSubmitCount = 0;
             this.switchLanguage = {value: ""};
         }
 
         querySelector(selector) {
             return selector === "[name=switchToLanguage]" ? this.switchLanguage : null;
+        }
+
+        contains(element) {
+            return element === this || element?.insideForm === true;
         }
 
         requestSubmit() {
@@ -75,7 +86,7 @@ function createHarness() {
     link.querySelector = selector => selector === "[data-language-switch-new-tab]" ? link.newTabLabel : null;
 
     const form = new FakeForm();
-    const input = new FakeElement({insideWorkspace: true});
+    const input = new FakeElement({insideWorkspace: true, insideForm: true});
     const auxiliaryControl = new FakeElement({insideWorkspace: true, dataset: {editionAuxiliaryControl: ""}});
     const dialog = {
         open: false,
@@ -86,10 +97,25 @@ function createHarness() {
             this.open = false;
         }
     };
+    const withdrawalDialog = {
+        open: false,
+        showModal() {
+            this.open = true;
+        },
+        close() {
+            this.open = false;
+        }
+    };
+    const withdrawalCleanActions = {hidden: false};
+    const withdrawalPendingActions = {hidden: true};
+    const withdrawalCleanDescription = {hidden: false};
+    const withdrawalPendingDescription = {hidden: true};
     const buttons = {
         save: new FakeElement({dataset: {languageSwitchSave: ""}}),
         discard: new FakeElement({dataset: {languageSwitchDiscard: ""}}),
-        stay: new FakeElement({dataset: {languageSwitchStay: ""}})
+        stay: new FakeElement({dataset: {languageSwitchStay: ""}}),
+        withdraw: new FakeElement({dataset: {editionAction: "withdraw"}}),
+        withdrawalCancel: new FakeElement({dataset: {withdrawalCancel: ""}})
     };
     const document = {
         body: {dataset: {unsavedChangesMessage: "Unsaved changes"}},
@@ -105,6 +131,21 @@ function createHarness() {
             }
             if (selector === "[data-language-switch-dialog]") {
                 return dialog;
+            }
+            if (selector === "[data-withdrawal-dialog]") {
+                return withdrawalDialog;
+            }
+            if (selector === "[data-withdrawal-clean-actions]") {
+                return withdrawalCleanActions;
+            }
+            if (selector === "[data-withdrawal-pending-actions]") {
+                return withdrawalPendingActions;
+            }
+            if (selector === "[data-withdrawal-clean-description]") {
+                return withdrawalCleanDescription;
+            }
+            if (selector === "[data-withdrawal-pending-description]") {
+                return withdrawalPendingDescription;
             }
             return null;
         },
@@ -155,7 +196,11 @@ function createHarness() {
         return {prevented, returnValue: event.returnValue};
     }
 
-    return {auxiliaryControl, buttons, dialog, dispatch, dispatchWindow, form, input, link, navigations};
+    return {
+        auxiliaryControl, buttons, dialog, dispatch, dispatchWindow, form, input, link, navigations,
+        withdrawalCleanActions, withdrawalCleanDescription, withdrawalDialog, withdrawalPendingActions,
+        withdrawalPendingDescription
+    };
 }
 
 test("enhances no-JavaScript language links and prompts only for dirty editions", () => {
@@ -198,6 +243,31 @@ test("discards to the requested language or stays on the current edition", () =>
     discard.dispatch("click", discard.buttons.discard);
     assert.deepEqual(discard.navigations, [discard.link.href]);
     assert.equal(discard.dialog.open, false);
+});
+
+test("opens withdrawal confirmation with clean or pending choices and supports cancel", () => {
+    const clean = createHarness();
+    assert.equal(clean.dispatch("click", clean.buttons.withdraw), true);
+    assert.equal(clean.withdrawalDialog.open, true);
+    assert.equal(clean.withdrawalCleanActions.hidden, false);
+    assert.equal(clean.withdrawalPendingActions.hidden, true);
+    assert.equal(clean.withdrawalCleanDescription.hidden, false);
+    assert.equal(clean.withdrawalPendingDescription.hidden, true);
+    clean.dispatch("click", clean.buttons.withdrawalCancel);
+    assert.equal(clean.withdrawalDialog.open, false);
+
+    const pending = createHarness();
+    pending.dispatch("input", pending.input);
+    assert.equal(pending.dispatch("click", pending.buttons.withdraw), true);
+    assert.equal(pending.withdrawalCleanActions.hidden, true);
+    assert.equal(pending.withdrawalPendingActions.hidden, false);
+    assert.equal(pending.withdrawalCleanDescription.hidden, true);
+    assert.equal(pending.withdrawalPendingDescription.hidden, false);
+
+    const redisplayed = createHarness({initiallyDirty: "true"});
+    redisplayed.dispatch("click", redisplayed.buttons.withdraw);
+    assert.equal(redisplayed.withdrawalCleanActions.hidden, true);
+    assert.equal(redisplayed.withdrawalPendingActions.hidden, false);
 });
 
 test("keeps copy and read-only reference controls outside editor dirty tracking", () => {
