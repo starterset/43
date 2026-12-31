@@ -684,8 +684,9 @@
         }
         const describedBy = textarea.getAttribute("aria-describedby");
         if (describedBy) {
+            const sourceHelpIds = new Set(Array.from(sourceHelp, (help) => help.id));
             const accessibleDescriptions = describedBy.split(/\s+/)
-                .filter((id) => id && !id.startsWith("editor-source-help-"));
+                .filter((id) => id && !sourceHelpIds.has(id));
             if (accessibleDescriptions.length > 0) {
                 editable.setAttribute("aria-describedby", accessibleDescriptions.join(" "));
             }
