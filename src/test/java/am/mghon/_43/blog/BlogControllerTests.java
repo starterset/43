@@ -1426,6 +1426,27 @@ class BlogControllerTests {
         assertThat(media.articleBodyImages(article.id(), EN).getFirst().caption()).isEqualTo("Saved caption");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"keep", "discard"})
+    void shouldAllowExplicitWithdrawalChoiceWhenPendingCopyIsInvalid(String choice) throws Exception {
+        BlogArticle article = articles.save(new BlogArticle(DATE));
+        BlogLanguageEdition edition = publish(article, EN, "Saved article");
+        String path = languageEditionPath(article.id(), "EN");
+        var request = submit(path + "/withdraw").param("revision", revision(path))
+                .param("title", "").param("summary", "Pending summary").param("body", "Pending body")
+                .param("withdrawalChoice", choice);
+
+        if ("keep".equals(choice)) {
+            var response = mvc.perform(request).andExpect(status().isOk()).andReturn();
+            assertThat(Jsoup.parse(response.getResponse().getContentAsString()).select("#title").val()).isEmpty();
+        } else {
+            mvc.perform(request).andExpect(status().is3xxRedirection());
+        }
+
+        assertThat(edition.status()).isEqualTo(WITHDRAWN);
+        assertThat(edition.title()).isEqualTo("Saved article");
+    }
+
     @Test
     void shouldRejectStaleConfirmedWithdrawalAndRedisplayPendingInput() throws Exception {
         BlogArticle article = articles.save(new BlogArticle(DATE));

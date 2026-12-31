@@ -234,7 +234,7 @@ class SitePageEditorController {
         boolean explicitConfirmation = "discard".equals(withdrawalChoice)
                 || "keep".equals(withdrawalChoice)
                 || "confirm".equals(withdrawalChoice) && !hasPendingChanges;
-        if (!explicitConfirmation || binding.hasErrors()) {
+        if (!explicitConfirmation) {
             model.addAttribute("withdrawalConfirmation", true);
             return languageEditionPage(key, language, model);
         }
